@@ -22,11 +22,11 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+artifacts/
 
 # .NET Core
 project.lock.json
 project.fragment.lock.json
-artifacts/
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
@@ -38,6 +38,22 @@ ScaffoldingReadMe.txt
 
 # dotenv environment variables file
 .env
+
+# IDE - Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.pubxml.user
+
+# IDE - Rider / JetBrains
+.idea/
+*.DotSettings.user
+
+# IDE - VS Code（本机个人配置；团队共享配置如需入库用 !.vscode/settings.json 放行）
+.vscode/
 
 # Others
 ~$*
@@ -55,3 +71,10 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Verify 快照（未核对的 received 文件不入库）
+*.received.*
+
+# OS
+.DS_Store
+Thumbs.db

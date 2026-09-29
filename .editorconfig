@@ -1,0 +1,31 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.cs]
+csharp_new_line_before_open_brace = all
+csharp_style_var_when_type_is_apparent = true:suggestion
+# 未使用的 using 随清理移除
+dotnet_diagnostic.IDE0005.severity = warning
+
+# 接口 I 前缀（其余命名沿用 .NET 默认约定）
+dotnet_naming_rule.interfaces_must_be_prefixed_with_i.severity = suggestion
+dotnet_naming_rule.interfaces_must_be_prefixed_with_i.symbols = interface_symbol
+dotnet_naming_rule.interfaces_must_be_prefixed_with_i.style = i_pascal_case
+dotnet_naming_symbols.interface_symbol.applicable_kinds = interface
+dotnet_naming_style.i_pascal_case.required_prefix = I
+dotnet_naming_style.i_pascal_case.capitalization = pascal_case
+
+[*.{csproj,props,targets,xml,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.sh]
+end_of_line = lf

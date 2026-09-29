@@ -1,0 +1,62 @@
+<Project>
+
+  <!--
+    loshu 仓库级公共属性（src/、tests/ 下所有项目隐式继承）。
+    这里只放仓库基线，具体项目在各自 .csproj 中按需覆盖。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+    <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
+  </PropertyGroup>
+
+  <!--
+    ninecell/protoactor fork（https://github.com/ninecell/protoactor）的本地检出路径，
+    默认指向本仓库的同级目录。引用 Proto.* 一律走 fork，例如：
+
+      <ProjectReference Include="$(ProtoactorRoot)src\Proto.Actor\Proto.Actor.csproj" />
+      <ProjectReference Include="$(ProtoactorRoot)src\Proto.Remote\Proto.Remote.csproj" />
+
+    检出位置不同时可用 -p:ProtoactorRoot=... 覆盖。
+    包引用方式（fork 包发布到 GitHub Packages 后）见 nuget.config 与 Directory.Packages.props。
+  -->
+  <PropertyGroup>
+    <ProtoactorRoot Condition="'$(ProtoactorRoot)' == ''">$(MSBuildThisFileDirectory)..\protoactor\</ProtoactorRoot>
+    <ProtoactorRoot Condition="!HasTrailingSlash('$(ProtoactorRoot)')">$(ProtoactorRoot)\</ProtoactorRoot>
+  </PropertyGroup>
+
+  <!-- Loshu.* 可打包项目的公共包元数据 -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <Authors>ninecell</Authors>
+    <Company>ninecell</Company>
+    <Product>Loshu</Product>
+    <Copyright>Copyright © ninecell</Copyright>
+    <RepositoryUrl>https://github.com/ninecell/loshu</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/ninecell/loshu</PackageProjectUrl>
+    <PackageTags>actor;game-server;loshu</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- 闭源私有包：不声明许可证表达式；发布目标是 nuget.pkg.github.com/ninecell，不进 nuget.org -->
+  </PropertyGroup>
+
+  <!--
+    版本策略：MinVer（git tag 驱动）。
+    tag 形如 1.0.100-loshu.1；未打 tag 时构建版本为 0.0.0-loshu.0。
+    MinVer 8.x 用 MinVerDefaultPreReleaseIdentifiers（早期版本的
+    MinVerDefaultPreReleasePhase 已移除）。
+  -->
+  <PropertyGroup>
+    <MinVerDefaultPreReleaseIdentifiers>loshu.0</MinVerDefaultPreReleaseIdentifiers>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReference Include="MinVer" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

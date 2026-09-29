@@ -1,0 +1,31 @@
+<Project>
+
+  <!--
+    中心包版本管理（CPM）：所有包版本只在这里登记。
+
+    Proto.* 引用规则：一律来自 ninecell fork（github.com/ninecell/protoactor）——
+      1) 本地开发默认用 ProjectReference 指向 $(ProtoactorRoot)（见 Directory.Build.props），不走包；
+      2) fork 包发布到 GitHub Packages（nuget.pkg.github.com/ninecell）后，在下方登记版本，
+         再以 PackageReference 消费。nuget.config 的 packageSourceMapping 已保证 Proto.*
+         只会从 ninecell 源解析，绝不会回落到 nuget.org 上的官方 Proto.Actor 包。
+  -->
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="MinVer" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- fork 包发布后取消注释并填入实际版本（以 fork 仓 tag 为准，形如 1.x.1yy-fork.N）：
+  <ItemGroup>
+    <PackageVersion Include="Proto.Actor" Version="0.0.0-fork.0" />
+    <PackageVersion Include="Proto.Remote" Version="0.0.0-fork.0" />
+    <PackageVersion Include="Proto.Cluster" Version="0.0.0-fork.0" />
+    <PackageVersion Include="Proto.OpenTelemetry" Version="0.0.0-fork.0" />
+  </ItemGroup>
+  -->
+
+</Project>
