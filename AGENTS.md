@@ -7,7 +7,7 @@
 - **loshu（洛书）**：ninecell 游戏服务端底层框架，基于 [ninecell/protoactor](https://github.com/ninecell/protoactor)（Proto.Actor fork）二次封装。
 - .NET 10（`global.json` 锁定 SDK）；中心包管理（CPM）；版本由 MinVer 从 git tag 推导（形如 `1.0.100-loshu.1`）。
 - 闭源私有仓库，包只发布到 `nuget.pkg.github.com/ninecell`，绝不发布 nuget.org。
-- 面向人的介绍见 `README.md`。
+- 面向人的介绍见 `README.md`；项目结构规划（讨论稿）见 `docs/structure.md`。
 
 ## 命令（验证闭环）
 

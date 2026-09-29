@@ -2,7 +2,7 @@
 
 game server kits —— ninecell 游戏服务端底层框架，基于 [ninecell/protoactor](https://github.com/ninecell/protoactor)（Proto.Actor fork）二次封装，对外不泄漏 `Proto.*` 类型。
 
-> 仓库基础设施已就绪，项目结构规划中。目标框架 **.NET 10**。
+> 仓库基础设施已就绪，项目结构规划中，规划文档见 [docs/structure.md](docs/structure.md)。目标框架 **.NET 10**。
 
 ## 仓库基线
 
