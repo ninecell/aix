@@ -1,9 +1,9 @@
 namespace Loshu.Config;
 
 /// <summary>
-/// 路径级配置覆盖层（级联第三层：运维/装机数据）。dot 路径 → 已展开的值，
-/// 如 <c>gateway.addr = "0.0.0.0:10010"</c>。由外部配置文件装载（见 <see cref="TomlConfig"/>），
-/// 装配期经 <see cref="IConfigStore.ApplyOverlay"/> 织入 options 实例，只覆盖显式写出的项。
+/// 路径级配置覆盖层：dot 路径 → 已展开的值，如 <c>gateway.addr = "0.0.0.0:10010"</c>。
+/// 通常由配置文件装载（见 <see cref="TomlConfig"/>），经 <see cref="IConfigStore.ApplyOverlay"/>
+/// 织入 options 实例；只覆盖显式写出的项。
 /// </summary>
 public sealed class ConfigOverlay
 {

@@ -62,7 +62,7 @@ public sealed class ConfigVariables
         return new ConfigVariables(values, null);
     }
 
-    /// <summary>从程序内字典构建（测试、宿主代码注入用）。</summary>
+    /// <summary>从程序内字典构建。</summary>
     public static ConfigVariables FromDictionary(IReadOnlyDictionary<string, string> values)
         => new(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
 

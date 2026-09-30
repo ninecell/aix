@@ -4,9 +4,9 @@ using Tomlyn.Model;
 namespace Loshu.Config;
 
 /// <summary>
-/// 装载 TOML 节点配置（node.toml）为 <see cref="ConfigOverlay"/>：
-/// 解析 → 对字符串值做 ${VAR} 插值 → 展平为 dot 路径。文件中永远只有占位符，密钥不落盘。
-/// 未知路径、类型不匹配在 <see cref="IConfigStore.ApplyOverlay"/> 时统一拒启。
+/// 把 TOML 配置文件（如 node.toml）装载为 <see cref="ConfigOverlay"/>：
+/// 解析 → 对字符串值做 ${VAR} 插值 → 展平为 dot 路径；插值使敏感值可以只以占位符形式存在，不必写进文件。
+/// 未知路径、类型不匹配由 <see cref="IConfigStore.ApplyOverlay"/> 统一抛出。
 /// </summary>
 public static class TomlConfig
 {
