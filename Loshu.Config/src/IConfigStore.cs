@@ -1,7 +1,7 @@
 namespace Loshu.Config;
 
 /// <summary>
-/// 进程内共享配置存储（对位 XIS 的 config C 库），承载 options 三层级联的装配结果：
+/// 进程内共享配置存储，承载 options 三层级联的装配结果：
 /// 类型默认（options record 属性初值）→ bootstrap 组合（<see cref="Set{T}"/> 写入宿主装配的终值）
 /// → 运维层（<see cref="ApplyOverlay"/> 织入路径级覆盖）。
 /// 装配期由宿主单线程写，运行期服务只读；装配完成后再写入视为编程错误。

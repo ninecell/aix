@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- L0 纯净库：不依赖 Proto.* / Loshu.*，可在任意 .NET 环境使用（对位 XIS 的 config 顶层独立库） -->
+  <!-- L0 纯净库：不依赖 Proto.* / Loshu.*，可在任意 .NET 环境使用 -->
 
   <PropertyGroup>
     <Description>Loshu 配置基座（L0）：进程内 options 级联存储（IConfigStore）、TOML 节点配置装载与 ${VAR} 变量插值</Description>

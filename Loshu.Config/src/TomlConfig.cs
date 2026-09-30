@@ -4,7 +4,7 @@ using Tomlyn.Model;
 namespace Loshu.Config;
 
 /// <summary>
-/// 装载 TOML 节点配置（node.toml，对位 XIS 的节点配置文件）为 <see cref="ConfigOverlay"/>：
+/// 装载 TOML 节点配置（node.toml）为 <see cref="ConfigOverlay"/>：
 /// 解析 → 对字符串值做 ${VAR} 插值 → 展平为 dot 路径。文件中永远只有占位符，密钥不落盘。
 /// 未知路径、类型不匹配在 <see cref="IConfigStore.ApplyOverlay"/> 时统一拒启。
 /// </summary>
