@@ -169,7 +169,8 @@ public sealed class Config
         return instance;
     }
 
-    /// <summary>推导类型的配置段名：优先 <see cref="ConfigSectionAttribute"/>，否则类型名去掉 Options 后缀后小写。</summary>
+    /// <summary>推导类型的配置段名：标注了 <see cref="ConfigSectionAttribute"/> 用注解给的；
+    /// 否则类名末尾的 Options 字样去掉后转小写，不以 Options 结尾就整个类名转小写。</summary>
     private static string SectionName(Type optionsType)
     {
         var attr = optionsType.GetCustomAttribute<ConfigSectionAttribute>();

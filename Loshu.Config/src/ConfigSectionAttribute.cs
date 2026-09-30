@@ -3,7 +3,8 @@ namespace Loshu.Config;
 /// <summary>
 /// 本注解用来提供 TOML 配置单元与 C# 结构体/类的自动映射：标注在类型上，指定它对应哪个配置段，
 /// 序列化（<see cref="Config.Set{T}(T)"/>）与反序列化（<see cref="Config.Bind{T}"/>）时按这个段名转换。
-/// 不标注时按类型名推导段名：去掉 Options 后缀后转小写。段名匹配不分大小写。
+/// 不标注时，段名从类名推导：类名末尾的 <c>Options</c> 字样去掉，剩下的部分转小写就是段名；
+/// 类名不是以 <c>Options</c> 结尾的，就整个类名转小写。段名匹配不分大小写。
 /// <code>
 /// [ConfigSection("storage")]
 /// public sealed class StorageOptions
