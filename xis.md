@@ -104,7 +104,39 @@ xis 提供了 `xis` 命令行工具，用来构建、打包、发布项目，常
 通过 `service {}` 语法，来定义服务的元属性，主要的元属性包括：  
 > name: 服务名字  
 > auto: 是否自动启动  
-> depends: 依赖的其他服务名字
+> depends: 依赖的其他服务名字  
+
+下方是定义一个 Lua 服务的样例:
+
+```lua
+
+-- game.agent.lua
+
+local service = require 'engine.core.service'
+
+local AgentService = service {
+    name = 'game.Agent',
+    depends = 'database.Manager',
+    auto = true
+}
+
+function AgentService:init()
+   -- init() 方法会被 engine>server>ServiceManager 以 Call 的形式逐个排序调用
+end
+
+function AgentService:start()
+   -- start() 方法会被 engine>server>ServiceManager 以 Send 的形式瞬间调用
+end
+
+function AgentService:stop()
+   -- 同 init()
+end
+
+function AgentService:shutdown()
+    -- 同 start()
+end
+
+```
 
 ## 服务编排
 
@@ -114,12 +146,20 @@ xis 提供了 `xis` 命令行工具，用来构建、打包、发布项目，常
 -- 引入其他配置
 include 'common.inc.component.ems'
 
+-- 有时需要有条件的做 include
+if server.ismode(modes.RUN) then
+    include 'common.inc.component.rpc'
+    include 'common.inc.component.tlog'
+end
+
 -- 不同模式下需要启动的服务列表
 
 -- 常规模式
-mode.normal.services = {
+mode.run.services = {
     'game.Agent',
     'game.Alliance',
+    -- 还可以覆盖默认配置
+    ['game.Activity'] = {depends={'xxx'}}
 }
 
 -- 装服模式
@@ -132,7 +172,50 @@ mode.upgrade.services = {
     'server.Upgrade'
 }
 
+-- 数据恢复模式
+mode.recover.services = {
+    ['game.Recover'] = { auto = true },
+    ['binlog.Service'] = { auto = true }
+}
+
 ```
+
+## include 语法
+
+`include` 语法就是专门为 `xis 组件化` 而创造的。  
+一个组件化的系统，很重要的一部分就是：每个组件自己的配置能独立配置，而且能被主配置所读取。  
+在`bootstrap`文件中使用 `include` 语法，就相当于把被 include 的文件中的配置，植入到了全局配置一样的功能。  
+
+一个被 include 的文件像这样:
+```lua
+
+-- EMS 组件自身的配置
+ems = {
+    -- 是否开启起服保护
+    protect = true,
+    -- 存盘设置
+    persist = {
+        -- 是否脏了立即存盘
+        immediate = false,
+        -- 存盘间隔
+        interval = 10,
+        -- 每次存盘的实体数量
+        batch = 20,
+    },
+
+    -- EMS BINLOG 配置
+    binlog = {
+        enabled = true,
+        datadir = 'logs/ems/binlog',
+        interval = 5,
+        exclude = { minor=true, log=true }
+    }
+}
+
+```
+
+`include` 语法糖，会将被 include 的文件中的 GLOBAL 变量，设置到 config 实例中。  
+因为 config 是一个 C 模块，进程内只有一份，因此多次 include 同一个文件，后者就会覆盖前者。  
 
 ## 节点的启动
 
