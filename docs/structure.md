@@ -241,6 +241,8 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
   Azure SDK for .NET 先例），不设仓库级 src/tests 平铺；规范写入 AGENTS.md 硬性边界第 5 条。
   根级 Directory.Build.props / Directory.Packages.props / nuget.config 按路径级联不受影响，
   且解锁按包 Directory.Build.props 覆盖点；跨包集成测试将来放顶层独立目录。
+  有性能基准需求的包可加第三目录 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，
+  仅开发不发包；Loshu.Config 首个落地，基准数据复用 tests/ 的 server.toml，结果记录在包内 results.md）。
 - **2026-09-30 · 运维层配置定为 TOML，Loshu.Config 首包落地**：节点配置 `node.toml`（对位
   XIS 的节点配置/game.cnf）是纯数据格式，与 bootstrap.csx 按信任边界分离（ops/装服工具生成的
   文件不给代码执行能力）；级联第三层为**路径级 overlay**（`gateway.addr` 只覆盖显式写出的键），

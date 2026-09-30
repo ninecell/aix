@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\Loshu.Config.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 基准数据直接复用 tests/ 的真实节点配置文件，不另造数据 -->
+    <Content Include="..\tests\server.toml" Link="server.toml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

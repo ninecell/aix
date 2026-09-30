@@ -28,6 +28,7 @@ dotnet pack <项目> -o artifacts # 打包
 4. 未经明确要求不 commit / 不 push；不主动引入新依赖与新公共 API，确需引入时先说明理由。
 5. **源码结构**：每个包一个顶层目录，自含 `src/`（主工程）与 `tests/`（对应测试工程），
    如 `Loshu.Config/src/Loshu.Config.csproj` + `Loshu.Config/tests/Loshu.Config.Tests.csproj`；
+   有性能基准需求的包可加 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，仅开发用，不发包）。
    不设仓库级 src/、tests/ 平铺，跨包集成测试放顶层独立目录。
    `Loshu.slnx` 按包名建解决方案文件夹，注意 slnx 文件夹名必须以 `/` 开头结尾（如 `/Loshu.Config/`）。
 
