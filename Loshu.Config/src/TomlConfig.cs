@@ -33,11 +33,11 @@ public static class TomlConfig
         }
         catch (TomlException e)
         {
-            throw new ConfigException($"TOML 解析失败: {e.Message}", innerException: e);
+            throw new ConfigException($"Failed to parse TOML: {e.Message}", innerException: e);
         }
         if (table is null)
         {
-            throw new ConfigException("TOML 根节点不是表（配置必须由 [段名] 组织）");
+            throw new ConfigException("TOML root is not a table (configuration must be organized in [sections])");
         }
 
         ConfigVariables vars = variables ?? ConfigVariables.Empty;
@@ -63,7 +63,7 @@ public static class TomlConfig
                     paths[path] = ExpandArray(array, vars);
                     break;
                 case null:
-                    throw new ConfigException($"配置项 \"{path}\" 为 null（TOML 不允许 null 值）", path);
+                    throw new ConfigException($"Config value \"{path}\" is null (TOML does not allow null values)", path);
                 default:
                     // 整数(long)/浮点(double)/布尔/日期、以及 [[表数组]] 原样透传，类型检查留到绑定期
                     paths[path] = value;
@@ -84,7 +84,7 @@ public static class TomlConfig
             }
             else if (item is null)
             {
-                throw new ConfigException("TOML 数组内出现 null 值");
+                throw new ConfigException("Null value inside a TOML array");
             }
             else
             {

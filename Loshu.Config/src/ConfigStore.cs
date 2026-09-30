@@ -17,7 +17,7 @@ public sealed class ConfigStore : IConfigStore
         if (!_options.TryGetValue(optionsType, out object? value))
         {
             throw new ConfigException(
-                $"配置段未注册: {optionsType.Name}（段名 \"{SectionName(optionsType)}\"）",
+                $"Config section not registered: {optionsType.Name} (section \"{SectionName(optionsType)}\")",
                 SectionName(optionsType));
         }
         return value;
@@ -45,14 +45,14 @@ public sealed class ConfigStore : IConfigStore
         if (!optionsType.IsInstanceOfType(options))
         {
             throw new ConfigException(
-                $"options 实例类型 {options.GetType().Name} 与登记类型 {optionsType.Name} 不符");
+                $"Options instance of type {options.GetType().Name} does not match the registered type {optionsType.Name}");
         }
 
         string section = SectionName(optionsType);
         if (_sections.TryGetValue(section, out Type? existing) && existing != optionsType)
         {
             throw new ConfigException(
-                $"配置段名冲突: \"{section}\" 同时被 {existing.Name} 与 {optionsType.Name} 使用", section);
+                $"Config section name conflict: \"{section}\" is claimed by both {existing.Name} and {optionsType.Name}", section);
         }
         _sections[section] = optionsType;
         _options[optionsType] = options;
@@ -66,14 +66,14 @@ public sealed class ConfigStore : IConfigStore
         {
             if (!path.Contains('.'))
             {
-                throw new ConfigException($"配置项必须位于段内（缺少段名）: \"{path}\"", path);
+                throw new ConfigException($"Config path must be prefixed with a section name: \"{path}\"", path);
             }
 
             string head = path[..path.IndexOf('.')];
             if (!_sections.TryGetValue(head, out Type? optionsType))
             {
                 throw new ConfigException(
-                    $"未知配置段 \"{head}\"（已注册: {string.Join(", ", _sections.Keys)}）", path);
+                    $"Unknown config section \"{head}\" (registered: {string.Join(", ", _sections.Keys)})", path);
             }
             OverlayBinder.Bind(_options[optionsType], path, value);
         }

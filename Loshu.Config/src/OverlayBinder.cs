@@ -26,7 +26,7 @@ internal static class OverlayBinder
         if (prop is null)
         {
             throw new ConfigException(
-                $"未知配置项 \"{path}\"（{current.GetType().Name} 无属性 {leaf}）", path);
+                $"Unknown config path \"{path}\" ({current.GetType().Name} has no property {leaf})", path);
         }
         object converted = Convert(value, prop.PropertyType, path);
         prop.SetValue(current, converted);
@@ -51,7 +51,7 @@ internal static class OverlayBinder
         if (prop is null)
         {
             throw new ConfigException(
-                $"未知配置项 \"{path}\"（{current.GetType().Name} 无属性 {segment}）", path);
+                $"Unknown config path \"{path}\" ({current.GetType().Name} has no property {segment})", path);
         }
 
         object? nested = prop.GetValue(current);
@@ -91,7 +91,7 @@ internal static class OverlayBinder
         if (instance is null)
         {
             throw new ConfigException(
-                $"无法构造 {type.Name}（缺少无参构造），路径 \"{path}\"", path);
+                $"Cannot create an instance of {type.Name} (no parameterless constructor) at \"{path}\"", path);
         }
         return instance;
     }
@@ -114,7 +114,7 @@ internal static class OverlayBinder
         catch (Exception e)
         {
             throw new ConfigException(
-                $"配置项 \"{path}\" 的值无法转换为 {type.Name}: {value}", path, innerException: e);
+                $"Value for config path \"{path}\" cannot be converted to {type.Name}: {value}", path, innerException: e);
         }
     }
 }

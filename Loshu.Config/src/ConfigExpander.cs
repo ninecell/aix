@@ -49,7 +49,7 @@ public static class ConfigExpander
                 int end = input.IndexOf('}', i + 2);
                 if (end < 0)
                 {
-                    throw new ConfigException($"未闭合的占位符: \"{input}\"");
+                    throw new ConfigException($"Unclosed placeholder: \"{input}\"");
                 }
                 string body = input.Substring(i + 2, end - i - 2);
                 (string name, bool hasDefault, string defaultValue) = SplitBody(body, input);
@@ -58,7 +58,7 @@ public static class ConfigExpander
                 {
                     if (!hasDefault)
                     {
-                        throw new ConfigException($"未定义的配置变量 ${{{name}}}");
+                        throw new ConfigException($"Undefined config variable: ${{{name}}}");
                     }
                     value = defaultValue;
                 }
@@ -83,11 +83,11 @@ public static class ConfigExpander
         }
         if (sep == 0)
         {
-            throw new ConfigException($"占位符变量名为空: \"{input}\"");
+            throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
         }
         if (body.Length == 0)
         {
-            throw new ConfigException($"占位符变量名为空: \"{input}\"");
+            throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
         }
         return (body, false, "");
     }

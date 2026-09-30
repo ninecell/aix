@@ -48,13 +48,13 @@ public sealed class ConfigVariables
             }
             if (i + 1 >= args.Count)
             {
-                throw new ConfigException("--var 缺少随后的 NAME=VALUE 参数");
+                throw new ConfigException("--var expects a following NAME=VALUE argument");
             }
             string pair = args[i + 1];
             int eq = pair.IndexOf('=');
             if (eq <= 0)
             {
-                throw new ConfigException($"--var 参数格式应为 NAME=VALUE，实际为 \"{pair}\"");
+                throw new ConfigException($"--var argument must be in NAME=VALUE form, got \"{pair}\"");
             }
             values[pair[..eq]] = pair[(eq + 1)..];
             i++;

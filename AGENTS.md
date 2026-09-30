@@ -61,6 +61,7 @@ dotnet pack <项目> -o artifacts # 打包
 
 - PascalCase 类型与成员；camelCase 参数与局部变量；`_camelCase` 私有字段。
 - 全局 nullable 已启用：集合不返回 null（返回空集合）；慎用 `!` 抑制符，使用时必须有注释佐证。
+- 框架层输出全英文：`Loshu.*` 库代码的异常信息、日志内容一律用英文；中文只出现在注释与文档。
 
 ## AI 行为准则
 
