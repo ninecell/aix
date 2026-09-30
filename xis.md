@@ -233,3 +233,57 @@ ems = {
 > stop:自身停止，此时各服务完成停止前的工作，如落盘等  
 > shutdown: 各服务退出  
 
+
+
+# 节点配置
+
+每个节点总会有一些配置，是线上服务器需要配的，这些配置在装服时配好，后面基本上不会动。  
+在xis框架中，这个配置也是 lua 格式的，其内容大致如下：
+
+```lua
+
+node = {
+    -- 节点名
+    name = 'game1001',
+    -- 节点业务 ID
+    id = 1001,
+    -- 节点唯一 ID
+    uid = 123,
+    -- 节点类型
+    type = 'game',
+    -- 是否开发环境
+    isdev = true
+}
+
+-- 网关配置: 网关是组件，其配置可以配在 inc/gateway.lua 中
+-- 但因为需要线上生成，所以基本上都会在这个配置文件中
+gateway = {
+    -- 网络协议
+    protocol = 'TCP',
+    -- 网络监听地址
+    addr = '0.0.0.0:10010',
+    -- 最大连接数
+    capacity = 1000,
+    -- nodelay 模式
+    nodelay = true
+}
+
+-- 日志配置
+logger = {
+    impl = 'engine.logger.skynet',
+    level = 'debug',
+    sql = true
+}
+
+-- 数据源配置
+datasource = {
+    -- 主库
+    main = {
+        host = '127.0.0.1:3306',
+        credential = 'xxx:yyy',
+        database = 'game1001',
+        connections = 12
+    }
+}
+
+```
