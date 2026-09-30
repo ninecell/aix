@@ -46,39 +46,40 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 ## 包结构规划
 
 ```
-src/
-│ ── L0 纯净库（不依赖 Proto.* 与 Loshu.*；TFM 同全仓库 net10.0）──
-│   ├─ Loshu.Guid                 # 分布式唯一 ID（对位 guid）
-│   ├─ Loshu.Config               # 配置管理约定（MS.Extensions.Configuration 之上）
-│   ├─ Loshu.Datasheet            # 数值表抽象：加载/校验/热更（对位 datasheet）
-│   ├─ Loshu.Ranker               # 跳表排行结构（对位 ranking/ranker）
-│   ├─ Loshu.Protocol             # 序列化/消息抽象（对位 protocol/core）
-│   ├─ Loshu.Protocol.Protobuf    # protobuf 实现
-│   └─ Loshu.Protocol.MemoryPack  # 可选实现，后置
-│
-│ ── L1 防腐核心 ──
-│   └─ Loshu.Core                 # service/message 抽象，包装 Proto.Actor；中间件挂钩
-│
-│ ── L2 组件（依赖 Core 与 L0；抽象/实现分离处）──
-│   ├─ Loshu.Cluster              # 集群抽象：membership、节点信息、grain RPC（包装 Proto.Cluster）
-│   ├─ Loshu.Cluster.Seed         # 开发用 seed provider 适配（薄）
-│   ├─ Loshu.Cluster.Kubernetes   # 生产 provider 适配（薄，后置）
-│   ├─ Loshu.Timer                # 定时/调度组件（对位 timer）
-│   ├─ Loshu.Telemetry            # OTel 默认配置 + 消息耗时统计（对位 profiler）
-│   ├─ Loshu.Ranks                # 排行榜服务（Core + Ranker；对位 ranking/ranks）
-│   ├─ Loshu.Entities             # ems 抽象：实体缓存/自动存盘/BINLOG/恢复
-│   ├─ Loshu.Entities.Sqlite      # 存储实现（开发）
-│   ├─ Loshu.Entities.MySql       # 存储实现（生产）
-│   ├─ Loshu.Data                 # DB 访问抽象 + 轻映射（对位 database + orm）
-│   ├─ Loshu.Data.MySql / .Sqlite # 驱动实现
-│   ├─ Loshu.Caching              # 缓存抽象（对位 redicache）
-│   ├─ Loshu.Caching.Redis        # StackExchange.Redis 实现
-│   ├─ Loshu.Gateway              # 客户端网关：会话/认证/路由 + 传输抽象（内置 ws 默认实现）
-│   └─ Loshu.Gateway.Kcp          # kcp 传输实现（后置）
-│
-│ ── L3 组装 ──
-│   ├─ Loshu.Hosting              # 通用宿主 Loshu.Node + Loshu.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
-│   └─ Loshu.Cli                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
+（每包一个顶层目录，自含 src/ 与 tests/；规范见 AGENTS.md「硬性边界 · 源码结构」）
+
+── L0 纯净库（不依赖 Proto.* 与 Loshu.*；TFM 同全仓库 net10.0）──
+├─ Loshu.Guid/                 # 分布式唯一 ID（对位 guid）
+├─ Loshu.Config/               # 配置基座：IConfigStore 三层级联、node.toml 装载、${VAR} 插值（已落地）
+├─ Loshu.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
+├─ Loshu.Ranker/               # 跳表排行结构（对位 ranking/ranker）
+├─ Loshu.Protocol/             # 序列化/消息抽象（对位 protocol/core）
+├─ Loshu.Protocol.Protobuf/    # protobuf 实现
+└─ Loshu.Protocol.MemoryPack/  # 可选实现，后置
+
+── L1 防腐核心 ──
+└─ Loshu.Core/                 # service/message 抽象，包装 Proto.Actor；中间件挂钩
+
+── L2 组件（依赖 Core 与 L0；抽象/实现分离处）──
+├─ Loshu.Cluster/              # 集群抽象：membership、节点信息、grain RPC（包装 Proto.Cluster）
+├─ Loshu.Cluster.Seed/         # 开发用 seed provider 适配（薄）
+├─ Loshu.Cluster.Kubernetes/   # 生产 provider 适配（薄，后置）
+├─ Loshu.Timer/                # 定时/调度组件（对位 timer）
+├─ Loshu.Telemetry/            # OTel 默认配置 + 消息耗时统计（对位 profiler）
+├─ Loshu.Ranks/                # 排行榜服务（Core + Ranker；对位 ranking/ranks）
+├─ Loshu.Entities/             # ems 抽象：实体缓存/自动存盘/BINLOG/恢复
+├─ Loshu.Entities.Sqlite/      # 存储实现（开发）
+├─ Loshu.Entities.MySql/       # 存储实现（生产）
+├─ Loshu.Data/                 # DB 访问抽象 + 轻映射（对位 database + orm）
+├─ Loshu.Data.MySql / .Sqlite/ # 驱动实现
+├─ Loshu.Caching/              # 缓存抽象（对位 redicache）
+├─ Loshu.Caching.Redis/        # StackExchange.Redis 实现
+├─ Loshu.Gateway/              # 客户端网关：会话/认证/路由 + 传输抽象（内置 ws 默认实现）
+└─ Loshu.Gateway.Kcp/          # kcp 传输实现（后置）
+
+── L3 组装 ──
+├─ Loshu.Hosting/              # 通用宿主 Loshu.Node + Loshu.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
+└─ Loshu.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
 ```
 
 ## XIS → loshu 模块对位
@@ -218,16 +219,30 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Loshu.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
-3. **Loshu.Hosting**：Loshu.Boot 启停流程、通用宿主 Loshu.Node、csx 加载与构建期校验
-4. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
-5. **Protocol + Gateway**：打通客户端接入闭环
-6. **Entities + Data**：打通存盘闭环
-7. **Ranking / Datasheet / Guid**：随上层需求落地
-8. **Loshu.Cli**：收尾
+2. **Loshu.Config**（首包，已落地骨架）：`IConfigStore` 三层级联（类型默认 → bootstrap 组合 → node.toml
+   路径 overlay）、TOML 装载与 `${VAR}` 插值、启动期 fail-fast 校验；验证全仓库发包管线
+3. **Loshu.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
+4. **Loshu.Hosting**：Loshu.Boot 启停流程、通用宿主 Loshu.Node、csx 加载与构建期校验
+5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
+6. **Protocol + Gateway**：打通客户端接入闭环
+7. **Entities + Data**：打通存盘闭环
+8. **Ranking / Datasheet / Guid**：随上层需求落地
+9. **Loshu.Cli**：收尾
 
 ## 决定记录
 
+- **2026-09-30 · 仓库布局定为每包自含**：每包顶层 `Loshu.<Package>/{src,tests}`（XIS 目录直觉同构，
+  Azure SDK for .NET 先例），不设仓库级 src/tests 平铺；规范写入 AGENTS.md 硬性边界第 5 条。
+  根级 Directory.Build.props / Directory.Packages.props / nuget.config 按路径级联不受影响，
+  且解锁按包 Directory.Build.props 覆盖点；跨包集成测试将来放顶层独立目录。
+- **2026-09-30 · 运维层配置定为 TOML，Loshu.Config 首包落地**：节点配置 `node.toml`（对位
+  XIS 的节点配置/game.cnf）是纯数据格式，与 bootstrap.csx 按信任边界分离（ops/装服工具生成的
+  文件不给代码执行能力）；级联第三层为**路径级 overlay**（`gateway.addr` 只覆盖显式写出的键），
+  未知段/路径、类型不匹配启动期拒启（与 csx 构建期校验对称）；`${VAR}` 插值（`:-` 默认、`$$`
+  转义、单次展开），变量链 `--var` → 环境变量，密钥不落盘；配置段名约定 `[ConfigSection]`
+  特性优先、否则类型名去 Options 后缀小写。解析库 **Tomlyn 2.x**（注意 v1 起改为
+  `TomlSerializer` API，旧 `TOML.Parse` 已移除）；测试栈 xunit。**不采用**
+  MS.Extensions.Configuration：级联语义自持，仅借鉴其 env/cmdline 覆盖思想（`--set` 插槽后置）。
 - **2026-09-30 · bootstrap 形态定为 csx**：编排文件为单个表达式、宿主加载求值（XIS 拓扑同构）；
   构建期校验为必须设施。同日一并收敛：服务即 actor（单例/多例，Auto 标识框架直启 vs manager
   拉起）、四阶段 Call/Send 不对称生命周期（loshu 以 WhenAll 增强广播可等待性）、Depends 条目
