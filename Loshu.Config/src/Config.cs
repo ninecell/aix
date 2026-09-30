@@ -9,16 +9,19 @@ namespace Loshu.Config;
 /// 用 <see cref="Load(string, ConfigVariables?)"/> 把 TOML 文件读进来，之后随意组合：
 /// 按路径读一个值（<see cref="Get"/>）、按路径写一个值（<see cref="Set(string, object)"/>），
 /// 或者整个类地读出一个配置段（<see cref="Bind{T}"/>）、把一个对象整个写进配置段（<see cref="Set{T}(T)"/>）。
-/// 注意：写入不加锁，所有写入都要在开始并发读取之前完成。
+/// 线程安全：读完全不加锁；写用写时复制（克隆写路径后原子换根），读写随时可以并发。
+/// 为低频更新设计——每次写都会克隆根段，高频写的数据请另选载体。
+/// Get 段拿到的嵌套表是写前快照，只能读，不要修改它。
 /// </summary>
 public sealed class Config
 {
-    private readonly Dictionary<string, object> _root;
+    // 已发布的树永不原地修改：写走写时复制，读端无锁直读
+    private Dictionary<string, object> _root = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _writeLock = new();
 
     /// <summary>创建空配置树，内容完全由程序写入。</summary>
     public Config()
     {
-        _root = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     }
 
     private Config(Dictionary<string, object> root)
@@ -63,7 +66,7 @@ public sealed class Config
         return new Config(root);
     }
 
-    /// <summary>按路径读取：叶键返回值，段键返回该段嵌套表的共享引用；路径不存在返回 null。</summary>
+    /// <summary>按路径读取：叶键返回值，段键返回该段嵌套表的写前快照（只能读）；路径不存在返回 null。</summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <returns>路径上的值；路径不存在为 null。</returns>
     public object? Get(string path) => TryGet(path, out object? value) ? value : null;
@@ -77,7 +80,7 @@ public sealed class Config
         ArgumentNullException.ThrowIfNull(path);
         value = null;
         string[] segments = path.Split('.');
-        Dictionary<string, object> current = _root;
+        Dictionary<string, object> current = Volatile.Read(ref _root);
         for (int i = 0; i < segments.Length - 1; i++)
         {
             if (current.GetValueOrDefault(segments[i]) is not Dictionary<string, object> nested)
@@ -92,6 +95,7 @@ public sealed class Config
     /// <summary>
     /// 按路径写入一个配置项：路径上缺的段自动创建。
     /// value 是标量或数组时直接替换原值；是对象或字典时会被拆开、合并进目标段，只覆盖写出来的键。
+    /// 写完之后，之前 Get 段拿到的旧表引用仍保持写前的样子。
     /// </summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <param name="value">写入的值，不可为 null。</param>
@@ -102,30 +106,30 @@ public sealed class Config
         ArgumentNullException.ThrowIfNull(value);
 
         string[] segments = path.Split('.');
-        Dictionary<string, object> current = _root;
-        for (int i = 0; i < segments.Length - 1; i++)
-        {
-            if (current.GetValueOrDefault(segments[i]) is not Dictionary<string, object> nested)
-            {
-                // 中间段原为标量时覆盖为空段（后写胜出）
-                nested = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                current[segments[i]] = nested;
-            }
-            current = nested;
-        }
-
         object decomposed = ConfigBinder.Decompose(value, path);
-        if (decomposed is Dictionary<string, object> subtree)
+
+        // 写时复制：克隆根与写路径上的段，改完原子换根；并发写由锁串行化，保证不丢写
+        lock (_writeLock)
         {
-            if (current.GetValueOrDefault(segments[^1]) is Dictionary<string, object> target)
+            var newRoot = new Dictionary<string, object>(_root, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, object> current = newRoot;
+            for (int i = 0; i < segments.Length - 1; i++)
             {
-                ConfigBinder.Merge(target, subtree);
-                return;
+                Dictionary<string, object> next = current.GetValueOrDefault(segments[i]) is Dictionary<string, object> source
+                    ? new Dictionary<string, object>(source, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase); // 中间段缺失或原为标量时盖成空段（后写胜出）
+                current[segments[i]] = next;
+                current = next;
             }
-            current[segments[^1]] = subtree;
-            return;
+
+            string leaf = segments[^1];
+            current[leaf] = decomposed is Dictionary<string, object> subtree
+                && current.GetValueOrDefault(leaf) is Dictionary<string, object> target
+                ? ConfigBinder.Merge(target, subtree)
+                : decomposed;
+
+            Volatile.Write(ref _root, newRoot);
         }
-        current[segments[^1]] = decomposed;
     }
 
     /// <summary>把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSectionAttribute"/> 或类型名约定决定。</summary>
@@ -162,7 +166,7 @@ public sealed class Config
             throw new ConfigException($"Cannot create an instance of {optionsType.Name} (no parameterless constructor)");
         }
         string section = SectionName(optionsType);
-        if (_root.GetValueOrDefault(section) is Dictionary<string, object> values)
+        if (Volatile.Read(ref _root).GetValueOrDefault(section) is Dictionary<string, object> values)
         {
             ConfigBinder.Bind(values, instance, section);
         }

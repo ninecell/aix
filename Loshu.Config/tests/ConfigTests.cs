@@ -246,4 +246,64 @@ public class ConfigTests
         Assert.Equal(20, main.Connections);
         Assert.Equal("127.0.0.1:3306", main.Host);
     }
+
+    // ---- 线程安全 ----
+
+    [Fact]
+    public void 线程安全_并发写与读不丢数据不抛错()
+    {
+        var config = LoadServer();
+        const int writers = 4;
+        const int iterations = 200;
+        var threads = new Thread[writers];
+        Exception? failure = null;
+        for (int w = 0; w < writers; w++)
+        {
+            int writer = w;
+            threads[w] = new Thread(() =>
+            {
+                try
+                {
+                    for (int i = 0; i < iterations; i++)
+                    {
+                        config.Set($"stress.k{writer}", i);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Volatile.Write(ref failure, e);
+                }
+            });
+        }
+        foreach (var t in threads)
+        {
+            t.Start();
+        }
+        // 写线程跑的同时主线程持续读路径与整体绑定，读写全程并发
+        while (threads.Any(t => t.IsAlive))
+        {
+            Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
+            _ = config.Bind<RpcOptions>();
+        }
+        foreach (var t in threads)
+        {
+            t.Join();
+        }
+        Assert.Null(failure);
+        for (int w = 0; w < writers; w++)
+        {
+            Assert.Equal(iterations - 1, config.Get($"stress.k{w}"));
+        }
+    }
+
+    [Fact]
+    public void 线程安全_写入后旧段引用仍是写前快照()
+    {
+        var config = LoadServer();
+        var before = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object>>(config.Get("rpc"));
+        config.Set("rpc.ping", 3000L);
+        // 旧引用看到的是写前快照，树里已是新值
+        Assert.Equal(5000L, before["ping"]);
+        Assert.Equal(3000L, config.Get("rpc.ping"));
+    }
 }

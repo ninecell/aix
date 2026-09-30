@@ -6,7 +6,7 @@ namespace Loshu.Config;
 
 /// <summary>
 /// 配置树与对象互转（Config 内部使用）：Decompose 把写入值分解为标量、数组或嵌套表，
-/// Merge 做段合并（同键后写胜出），Bind 把段内容绑定到实例属性并拒绝段内未知键。
+/// Merge 做段合并（同键后写胜出，返回新表、不改入参），Bind 把段内容绑定到实例属性并拒绝段内未知键。
 /// </summary>
 internal static class ConfigBinder
 {
@@ -30,20 +30,22 @@ internal static class ConfigBinder
         }
     }
 
-    public static void Merge(Dictionary<string, object> target, Dictionary<string, object> source)
+    public static Dictionary<string, object> Merge(Dictionary<string, object> target, Dictionary<string, object> source)
     {
+        var merged = new Dictionary<string, object>(target, StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in source)
         {
             if (value is Dictionary<string, object> subtree
-                && target.GetValueOrDefault(key) is Dictionary<string, object> existing)
+                && merged.GetValueOrDefault(key) is Dictionary<string, object> existing)
             {
-                Merge(existing, subtree);
+                merged[key] = Merge(existing, subtree);
             }
             else
             {
-                target[key] = value;
+                merged[key] = value;
             }
         }
+        return merged;
     }
 
     public static void Bind(Dictionary<string, object> values, object instance, string section)
