@@ -77,7 +77,7 @@ src/
 │   └─ Loshu.Gateway.Kcp          # kcp 传输实现（后置）
 │
 │ ── L3 组装 ──
-│   ├─ Loshu.Host                 # Generic Host 进程骨架、启动编排、优雅停机、http 端口
+│   ├─ Loshu.Hosting              # 通用宿主 Loshu.Node + Loshu.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
 │   └─ Loshu.Cli                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
 ```
 
@@ -87,14 +87,14 @@ src/
 |---|---|---|
 | `xis/` CLI | 缩减 | `Loshu.Cli` 只做脚手架；包管理/发布由 NuGet 体系原生替代 |
 | `ENGINE/core` | 自建 | `Loshu.Core`（防腐边界所在地） |
-| `ENGINE/booter` + `server` | 自建 | `Loshu.Host` |
+| `ENGINE/booter` + `server` | 自建 | `Loshu.Hosting`（Loshu.Boot 流程 + 通用宿主，见「服务模型与编排」章） |
 | `ENGINE/node` | 合并 | `Loshu.Cluster`（member / member kinds 表达服务分组） |
 | `ENGINE/eps` | 消失 | Proto.Cluster grain 接口 + CodeGen 即 endpoint-stub，C# 接口天然是 RPC 代理 |
 | `NETWORK/core/client/server` | 包装 | `Loshu.Cluster`（Proto.Remote 覆盖节点间通信） |
 | `NETWORK/REGISTRY` | 包装 | `Loshu.Cluster` + provider 适配包（membership gossip） |
 | `NETWORK/gateway` | 自建 | `Loshu.Gateway` |
 | `NETWORK/rpc` | 消失 | 两级调用统一：actor 消息（Core）+ grain RPC（Cluster） |
-| `NETWORK/http` | 合并 | `Loshu.Host`（Kestrel 是宿主端口，不是独立网络组件） |
+| `NETWORK/http` | 合并 | `Loshu.Hosting`（Kestrel 是宿主端口，不是独立网络组件） |
 | `NETWORK/kcp` | 拆 | `Loshu.Gateway.Kcp`（传输实现包，后置） |
 | `DATABASE/database` | 拆 | `Loshu.Data`（抽象）+ `Loshu.Data.*`（驱动） |
 | `DATABASE/orm` | 合并 | `Loshu.Data`（轻映射，选型待定） |
@@ -115,18 +115,127 @@ src/
 | `timer` | 独立 | `Loshu.Timer`（L2，依赖 Core；遵循 XIS 先例不并入 Core） |
 | `profiler` | 自建薄包 | `Loshu.Telemetry`（L2，fork 的 Proto.OpenTelemetry 埋点齐全） |
 
+## 服务模型与编排（bootstrap）
+
+> 依据 xis.md「XIS 服务定义与编排」推导，2026-09-30 收敛。
+
+### 两层概念：Service 与 Entity
+
+skynet 中一切皆 service（地址统一）；loshu 在 Proto.Actor 上显式分两层：
+
+| | Service（服务层） | Entity（实体层） |
+|---|---|---|
+| 数量 | 每进程单例，或由 manager 拉起的多例 | 海量实例（player、room…） |
+| 生命周期 | 四阶段 init/start/stop/shutdown，参与编排 | 出生/消亡（actor 原生） |
+| 寻址 | 服务名字符串，进程内注册 / 跨节点发现 | 实体 ID（cluster identity） |
+
+服务即 actor（与 XIS 同构）：名字注册、消息串行；IO 密集服务入口串行、内部自开并发。
+实体层的消息路由风格独立决策（见待拍板），与服务层正交。
+
+### 服务定义与生命周期
+
+```csharp
+[Service("game.Agent", DependsOn = "database.Manager", Auto = true)]
+public static partial class AgentService
+{
+    [Init]     static Task Init(IServiceContext ctx)      => ...;  // 串行、按拓扑序、逐个 await
+    [Start]    static Task Start(IServiceContext ctx)    => ...;  // 并发广播
+    [Stop]     static Task Stop(IServiceContext ctx)     => ...;  // 串行、逆序、逐个 await
+    [Shutdown] static Task Shutdown(IServiceContext ctx) => ...;  // 并发广播
+}
+```
+
+四阶段沿用 XIS 的 Call/Send 不对称语义：init/stop 串行等待（顺序与完成性都重要——依赖数据
+就绪、落盘逐级收尾）；start/shutdown 并发广播（init 全量完成后顺序不再重要）。loshu 增强：
+start/shutdown 用 WhenAll，广播依旧并发但可等待、异常可见。
+
+### 编排语义
+
+- `Modes[mode]` 列表 = 该模式的启动集合，列入即启动；
+- `Auto` 与列表正交：标识「框架直启」还是「由 manager 拉起」；条目覆盖可翻转
+  （recover 模式把平时由 ems 管的服务改为框架直启）；
+- `Depends` 条目级覆盖为**替换**语义；
+- 启动计划：mode 服务集 → depends 闭包 → 拓扑排序（成环启动即报错，替代 XIS 权重排序）
+  → 全量 init → 全量 start；停止反序（全量 stop → 全量 shutdown）。
+
+### bootstrap：csx 形态
+
+**架构原则：不变沉框架、可变沉业务。** 节点启动、编排对象加载、停止等不变流程沉淀于
+`Loshu.Hosting`（Loshu.Boot）；服务集合与顺序等可变项下放业务。部署模型与 XIS/skynet 同构：
+通用宿主 `Loshu.Node.exe` + 全量服务 `Game.dll` + 每节点一份 `bootstrap.csx`；
+**无每节点 csproj**，开新节点 = 拷贝产物 + 换文件 + `--mode`。
+
+```csx
+// nodes/game/bootstrap.csx —— 整个文件是一个表达式，宿主求值取值作为编排对象
+// 无类、无方法、无 Boot 调用；命名空间由宿主预导入，Mode 由宿主按 --mode 注入
+new LoshuBootstrap
+{
+    Components =
+    {
+        Common.Ems with { Persist = new() { Interval = 5 } },    // 组织基线 + 本节点微调
+        new DatabaseOptions(),
+        When(Mode.Is(Run), new RpcOptions(), new TlogOptions()), // 对位 if server.ismode(...)
+    },
+    Modes =
+    {
+        [Run]     = ["game.Agent", "game.Alliance",
+                     new("game.Activity") { Depends = ["xxx"] }],
+        [Setup]   = ["server.Setup"],
+        [Upgrade] = ["server.Upgrade"],
+        [Recover] = [new("game.Recover")   { Auto = true },
+                     new("binlog.Service") { Auto = true }],
+    },
+}
+```
+
+设计规则：
+
+- **Components 与 Modes 正交**（对位 include 与服务启动的解耦）：组件条目只写配置，
+  不注册、不启动任何服务；
+- **组件默认配置 = options record**：默认值长在属性上、随包发布（对位组件自带的 inc 片段）；
+  配置级联三层：类型默认 → bootstrap 覆盖 → 运维层（game.cnf 对位，后置），
+  每层只覆盖显式写出的项；
+- **组织基线**：`Game.Common` 静态类（对位 common 项目的 inc/component/*），各节点 bootstrap 引用；
+- **运行时 `IConfigStore`**（对位 XIS 的 config C 库）：宿主装配产物，服务 init 阶段读取；
+- 条件表达：`When(Mode.Is(...))` 数据谓词为主；csx 本身支持完整 C# 表达式（if 等）作为逃生舱；
+- 服务名 = 字符串全局标识（与 `[Service]` 定义、depends 引用同一套名字）；
+- 同名组件重复声明 → 启动期报错（不沿用 XIS 的 last-wins）。
+
+必须配套设施：**构建期校验**（build target 以与运行时相同的引用/预导入只编译不执行所有 csx，
+语法/类型错误 fail build——csx 方案成立的前提，非可选）；可选运行时哈希比对
+（部署的 csx 与构建哈希不符拒启）。
+
+接受的代价：每节点进程运行时携带 Roslyn 脚本引擎；csx 编辑期补全/跳转弱于 .cs；
+「文件最后一个表达式即编排对象」为约定；启动多一次毫秒级脚本编译。
+
+落选形态备忘：.cs builder 语句式（命令式不像配置）、.cs 静态类 Define()（类仪式 + 编排塞进
+Boot 参数）、.cs top-level 单文件节点（top-level 即入口必有交接语句，且每节点一个 csproj
+违背「不变沉框架」）、toml/yaml（无条件能力、全字符串化、include 需自造）。
+
+Loshu.Boot 的启停步骤为初步推导（日志先行、异常捕获、mode 解析、编排加载、计划计算、
+init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清单校准。
+
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Loshu.Core 定型**：防腐 API 是最难改的决定
-3. **Cluster + Host**：跑通最小多节点
-4. **Protocol + Gateway**：打通客户端接入闭环
-5. **Entities + Data**：打通存盘闭环
-6. **Ranking / Datasheet / Guid**：随上层需求落地
-7. **Loshu.Cli**：收尾
+2. **Loshu.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
+3. **Loshu.Hosting**：Loshu.Boot 启停流程、通用宿主 Loshu.Node、csx 加载与构建期校验
+4. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
+5. **Protocol + Gateway**：打通客户端接入闭环
+6. **Entities + Data**：打通存盘闭环
+7. **Ranking / Datasheet / Guid**：随上层需求落地
+8. **Loshu.Cli**：收尾
 
 ## 决定记录
 
+- **2026-09-30 · bootstrap 形态定为 csx**：编排文件为单个表达式、宿主加载求值（XIS 拓扑同构）；
+  构建期校验为必须设施。同日一并收敛：服务即 actor（单例/多例，Auto 标识框架直启 vs manager
+  拉起）、四阶段 Call/Send 不对称生命周期（loshu 以 WhenAll 增强广播可等待性）、Depends 条目
+  覆盖为替换、Components 与 Modes 正交（include 只写配置不启动服务）、组件默认配置长在
+  options record 属性上、同名组件重复声明报错、服务层 API 定型为 attribute + static 无基类。
+- **2026-09-30 · 框架/业务分离原则**：节点启动、编排对象加载、停止等不变流程沉淀框架
+  （Loshu.Hosting / Loshu.Boot）；具体服务集合与顺序等可变项下放业务（bootstrap）。
+  部署模型：通用宿主 + 全量服务程序集 + 每节点一份 bootstrap 文件，无每节点 csproj。
 - **2026-09-29 · netstandard2.1 多目标搁置**：客户端形态未定，先不管。
   全仓库单 TFM net10.0，现有 `Directory.Build.props` 基线无需调整。
   客户端形态明确（如出现 Unity 需求）时再重议——届时应从第一天就多目标，避免事后审计存量
@@ -140,7 +249,7 @@ src/
 
 ### 选型（阻塞对应里程碑）
 
-2. **Core 的 API 风格**，三个方向：
+2. **实体层消息路由的 API 风格**（服务层已定型为 attribute + static 无基类，本项仅剩实体层），三个方向：
    - A. XIS 风格 service 基类 + attribute 路由：XIS 用户零迁移成本、路由声明即文档；
      代价是继承树 + 反射路由，且要在 Proto.Actor 生命周期之上再造一套基类模型（"第二套演员模型"风险）；
    - B. 纯函数式轻封装：防腐最薄（改名词、藏类型、补约定）、性能路径直通；大服务消息分发需手写；
