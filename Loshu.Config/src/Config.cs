@@ -5,11 +5,11 @@ using Tomlyn.Model;
 namespace Loshu.Config;
 
 /// <summary>
-/// 进程内配置树：段 → 键 → 值，值可为标量、数组或嵌套段。
-/// 内容来源不设先后：TOML 文件装载（<see cref="Load(string, ConfigVariables?)"/>）、
-/// 按路径写入（<see cref="Set(string, object)"/>）、按类型整体写入（<see cref="Set{T}(T)"/>）；
-/// 读取支持按路径取值（<see cref="Get"/>）与按类型绑定（<see cref="Bind{T}"/>）。
-/// 写入不加锁：全部写入须在并发读取开始前单线程完成。
+/// 进程内共享的一棵配置树，装着这个进程的全部配置。
+/// 用 <see cref="Load(string, ConfigVariables?)"/> 把 TOML 文件读进来，之后随意组合：
+/// 按路径读一个值（<see cref="Get"/>）、按路径写一个值（<see cref="Set(string, object)"/>），
+/// 或者整个类地读出一个配置段（<see cref="Bind{T}"/>）、把一个对象整个写进配置段（<see cref="Set{T}(T)"/>）。
+/// 注意：写入不加锁，所有写入都要在开始并发读取之前完成。
 /// </summary>
 public sealed class Config
 {
@@ -90,8 +90,8 @@ public sealed class Config
     }
 
     /// <summary>
-    /// 按路径写入：中间段不存在时自动创建；值为段（字典或普通对象）时分解后合并进目标段
-    /// （只覆盖写出的键），标量与数组直接替换。
+    /// 按路径写入一个配置项：路径上缺的段自动创建。
+    /// value 是标量或数组时直接替换原值；是对象或字典时会被拆开、合并进目标段，只覆盖写出来的键。
     /// </summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <param name="value">写入的值，不可为 null。</param>
@@ -128,7 +128,7 @@ public sealed class Config
         current[segments[^1]] = decomposed;
     }
 
-    /// <summary>按类型整体写入：对象全部分解后写入该类型对应的配置段；段名规则见 <see cref="ConfigSectionAttribute"/>。</summary>
+    /// <summary>把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSectionAttribute"/> 或类型名约定决定。</summary>
     /// <typeparam name="T">options 类型。</typeparam>
     /// <param name="options">要写入的对象。</param>
     /// <exception cref="ConfigException">值无法分解（如含 null 值）。</exception>
@@ -139,9 +139,10 @@ public sealed class Config
     }
 
     /// <summary>
-    /// 按类型绑定：创建实例，把该类型对应配置段中存在的键绑定到属性；键不存在时属性保持默认值，
-    /// 段整体不存在时返回全默认值实例。段内未被任何属性匹配的键，在类型恰有一个字符串键字典属性时
-    /// 流入该属性（命名子项），否则视为未知键抛错；值无法转换时抛错。
+    /// 从配置树反序列化出一个配置对象：新建 T 的实例，把它对应配置段里的键值逐个填到属性上。
+    /// 段里没写的键保持属性默认值；整个段不存在，就返回一个全默认值的实例。
+    /// 段里出现类型上没有的键（多半是配置写错了）会抛错；唯一的例外是命名子项——
+    /// 类型里恰好有一个字符串键字典属性时，匹配不上的键都收进那个字典。
     /// </summary>
     /// <typeparam name="T">options 类型，须有无参构造。</typeparam>
     /// <returns>绑定完成的实例。</returns>

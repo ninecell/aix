@@ -1,8 +1,8 @@
 namespace Loshu.Config;
 
 /// <summary>
-/// 配置装配或读取失败（未知配置段/路径、类型不匹配、未定义变量、TOML 语法错误等）。
-/// 所有配置错误 fail-fast 的统一载体：配置与代码不匹配时，第一时间带上下文抛出。
+/// 配置相关的错误都用这个异常抛出：TOML 语法错误、变量未定义、路径/键不存在、类型转换失败等。
+/// 出错时消息会带上具体位置；和配置路径相关的错误，可以从 <see cref="Path"/> 拿到出错的路径。
 /// </summary>
 public sealed class ConfigException(
     string message,

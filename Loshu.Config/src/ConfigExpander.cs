@@ -3,10 +3,11 @@ using System.Text;
 namespace Loshu.Config;
 
 /// <summary>
-/// <c>${VAR}</c> 变量插值：数据格式（TOML 等）不具备代码能力，用本机制补齐其环境变量缺口。
-/// 语法：<c>${VAR}</c> 取变量；<c>${VAR:-默认}</c> 未定义时用默认（默认可为空串）；
-/// <c>$$</c> 转义字面 <c>$</c>；未定义且无默认抛 <see cref="ConfigException"/>（fail-fast）。
-/// 只做单次展开：变量值里再含 <c>${...}</c> 不递归（避免注入环）。
+/// <c>${VAR}</c> 变量插值：把字符串里的 <c>${VAR}</c> 替换成变量值，
+/// 让 TOML 这类纯数据格式也能引用外部值。
+/// 语法：<c>${VAR}</c> 取变量；<c>${VAR:-默认}</c> 在变量未定义时用默认值（默认可以是空串）；
+/// <c>$$</c> 表示字面上的 <c>$</c>。变量未定义又没有默认值时抛 <see cref="ConfigException"/>。
+/// 只展开一遍：变量值里再出现 <c>${...}</c> 不会继续展开，避免循环注入。
 /// </summary>
 public static class ConfigExpander
 {

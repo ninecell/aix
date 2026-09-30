@@ -3,9 +3,10 @@ using System.Collections;
 namespace Loshu.Config;
 
 /// <summary>
-/// 配置变量源：为 <c>${VAR}</c> 插值供值。来源包括环境变量（<see cref="FromEnvironment"/>）、
-/// 命令行 <c>--var NAME=VALUE</c>（<see cref="FromArgs"/>）、程序内字典（<see cref="FromDictionary"/>）。
-/// 多个源用 <see cref="Chain"/> 组成解析链，先声明者优先（嵌套链自动展平）；变量名大小写不敏感。
+/// <c>${VAR}</c> 插值的变量来源：装载配置时，字符串里的 <c>${VAR}</c> 从这里取值。
+/// 常见来源都备好了：环境变量（<see cref="FromEnvironment"/>）、
+/// 命令行 <c>--var NAME=VALUE</c>（<see cref="FromArgs"/>）、现成字典（<see cref="FromDictionary"/>）；
+/// 多个来源可以用 <see cref="Chain"/> 串成一条链，排前面的优先取，变量名不分大小写。
 /// </summary>
 public sealed class ConfigVariables
 {
