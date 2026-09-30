@@ -10,6 +10,6 @@ public sealed class ConfigException(
     Exception? innerException = null)
     : Exception(message, innerException)
 {
-    /// <summary>出错的配置路径（如 <c>gateway.addr</c>）；与路径无关的错误为 null。</summary>
+    /// <summary>出错的配置路径；与路径无关的错误为 null。</summary>
     public string? Path { get; } = path;
 }

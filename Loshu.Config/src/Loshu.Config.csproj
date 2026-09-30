@@ -3,7 +3,7 @@
   <!-- L0 纯净库：不依赖 Proto.* / Loshu.*，可在任意 .NET 环境使用 -->
 
   <PropertyGroup>
-    <Description>Loshu 配置基座（L0）：进程内 options 级联存储（IConfigStore）、TOML 节点配置装载与 ${VAR} 变量插值</Description>
+    <Description>Loshu 配置库：TOML 配置装载与 ${VAR} 变量插值、路径级读写、类型绑定（Config）</Description>
   </PropertyGroup>
 
   <ItemGroup>

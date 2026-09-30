@@ -14,4 +14,8 @@
     <ProjectReference Include="..\src\Loshu.Config.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="server.toml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

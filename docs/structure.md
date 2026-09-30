@@ -50,7 +50,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 
 ── L0 纯净库（不依赖 Proto.* 与 Loshu.*；TFM 同全仓库 net10.0）──
 ├─ Loshu.Guid/                 # 分布式唯一 ID（对位 guid）
-├─ Loshu.Config/               # 配置基座：IConfigStore 三层级联、node.toml 装载、${VAR} 插值（已落地）
+├─ Loshu.Config/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
 ├─ Loshu.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
 ├─ Loshu.Ranker/               # 跳表排行结构（对位 ranking/ranker）
 ├─ Loshu.Protocol/             # 序列化/消息抽象（对位 protocol/core）
@@ -194,10 +194,10 @@ new LoshuBootstrap
 - **Components 与 Modes 正交**（对位 include 与服务启动的解耦）：组件条目只写配置，
   不注册、不启动任何服务；
 - **组件默认配置 = options record**：默认值长在属性上、随包发布（对位组件自带的 inc 片段）；
-  配置级联三层：类型默认 → bootstrap 覆盖 → 运维层（game.cnf 对位，后置），
+  配置合成：node.toml 装载 → bootstrap（csx）`Set` 覆盖 → `Bind` 绑定时类型默认兜底未写出的键，
   每层只覆盖显式写出的项；
 - **组织基线**：`Game.Common` 静态类（对位 common 项目的 inc/component/*），各节点 bootstrap 引用；
-- **运行时 `IConfigStore`**（对位 XIS 的 config C 库）：宿主装配产物，服务 init 阶段读取；
+- **运行时 `Config` 配置树**（对位 XIS 的 config C 库）：文件装载与程序写入共用一棵树，服务 init 阶段读取；
 - 条件表达：`When(Mode.Is(...))` 数据谓词为主；csx 本身支持完整 C# 表达式（if 等）作为逃生舱；
 - 服务名 = 字符串全局标识（与 `[Service]` 定义、depends 引用同一套名字）；
 - 同名组件重复声明 → 启动期报错（不沿用 XIS 的 last-wins）。
@@ -219,8 +219,8 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Loshu.Config**（首包，已落地骨架）：`IConfigStore` 三层级联（类型默认 → bootstrap 组合 → node.toml
-   路径 overlay）、TOML 装载与 `${VAR}` 插值、启动期 fail-fast 校验；验证全仓库发包管线
+2. **Loshu.Config**（首包，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
+   验证全仓库发包管线
 3. **Loshu.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
 4. **Loshu.Hosting**：Loshu.Boot 启停流程、通用宿主 Loshu.Node、csx 加载与构建期校验
 5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
@@ -231,6 +231,12 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 
 ## 决定记录
 
+- **2026-09-30 · Config 重定位为通用配置库（文件即源）**：废弃「代码注册实例 + 文件仅覆盖」的
+  IConfigStore/overlay 模型——它把 bootstrap 用法当成了库契约，导致文件不能独立成树、
+  使用前必须先注册类型。新模型：`Config` 一棵树，`Load` 装载即得（无需预注册），
+  `Get/TryGet(path)` 路径读，`Set(path, value)` 路径写（对象分解后按写出的键合并，支持复杂对象，
+  不限于全限定名叶子），`Set<T>(obj)` 类型整体写，`Bind<T>()` 类型绑定——未写出的键由类型默认
+  兜底，段内未知键/类型不匹配抛错（给类型使用方保留 fail-fast）。
 - **2026-09-30 · 仓库布局定为每包自含**：每包顶层 `Loshu.<Package>/{src,tests}`（XIS 目录直觉同构，
   Azure SDK for .NET 先例），不设仓库级 src/tests 平铺；规范写入 AGENTS.md 硬性边界第 5 条。
   根级 Directory.Build.props / Directory.Packages.props / nuget.config 按路径级联不受影响，
