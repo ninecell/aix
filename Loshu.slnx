@@ -1,7 +1,0 @@
-<Solution>
-  <Folder Name="/Loshu.Config/">
-    <Project Path="Loshu.Config/src/Loshu.Config.csproj" />
-    <Project Path="Loshu.Config/tests/Loshu.Config.Tests.csproj" />
-    <Project Path="Loshu.Config/benchmarks/Loshu.Config.Benchmarks.csproj" />
-  </Folder>
-</Solution>

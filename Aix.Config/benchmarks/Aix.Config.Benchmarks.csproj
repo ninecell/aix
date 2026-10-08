@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Loshu.Config.csproj" />
+    <ProjectReference Include="..\src\Aix.Config.csproj" />
   </ItemGroup>
 
   <ItemGroup>

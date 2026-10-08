@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/Aix.Config/">
+    <Project Path="Aix.Config/src/Aix.Config.csproj" />
+    <Project Path="Aix.Config/tests/Aix.Config.Tests.csproj" />
+    <Project Path="Aix.Config/benchmarks/Aix.Config.Benchmarks.csproj" />
+  </Folder>
+</Solution>

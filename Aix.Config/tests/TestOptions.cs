@@ -1,4 +1,4 @@
-namespace Loshu.Config.Tests;
+namespace Aix.Config.Tests;
 
 public enum NodeType
 {

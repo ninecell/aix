@@ -1,7 +1,7 @@
 <Project>
 
   <!--
-    loshu 仓库级公共属性（仓库内所有项目隐式继承，含各包 src/、tests/）。
+    aix 仓库级公共属性（仓库内所有项目隐式继承，含各包 src/、tests/）。
     这里只放仓库基线，具体项目在各自 .csproj 中按需覆盖。
   -->
 
@@ -29,16 +29,16 @@
     <ProtoactorRoot Condition="!HasTrailingSlash('$(ProtoactorRoot)')">$(ProtoactorRoot)\</ProtoactorRoot>
   </PropertyGroup>
 
-  <!-- Loshu.* 可打包项目的公共包元数据 -->
+  <!-- Aix.* 可打包项目的公共包元数据 -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <Authors>ninecell</Authors>
     <Company>ninecell</Company>
-    <Product>Loshu</Product>
+    <Product>Aix</Product>
     <Copyright>Copyright © ninecell</Copyright>
-    <RepositoryUrl>https://github.com/ninecell/loshu</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ninecell/aix</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageProjectUrl>https://github.com/ninecell/loshu</PackageProjectUrl>
-    <PackageTags>actor;game-server;loshu</PackageTags>
+    <PackageProjectUrl>https://github.com/ninecell/aix</PackageProjectUrl>
+    <PackageTags>actor;game-server;aix</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -47,12 +47,12 @@
 
   <!--
     版本策略：MinVer（git tag 驱动）。
-    tag 形如 1.0.100-loshu.1；未打 tag 时构建版本为 0.0.0-loshu.0。
+    tag 形如 1.0.100-aix.1；未打 tag 时构建版本为 0.0.0-aix.0。
     MinVer 8.x 用 MinVerDefaultPreReleaseIdentifiers（早期版本的
     MinVerDefaultPreReleasePhase 已移除）。
   -->
   <PropertyGroup>
-    <MinVerDefaultPreReleaseIdentifiers>loshu.0</MinVerDefaultPreReleaseIdentifiers>
+    <MinVerDefaultPreReleaseIdentifiers>aix.0</MinVerDefaultPreReleaseIdentifiers>
   </PropertyGroup>
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
     <PackageReference Include="MinVer" PrivateAssets="all" />

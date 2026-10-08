@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Loshu.Config.Tests;
+namespace Aix.Config.Tests;
 
 public class ConfigVariablesTests
 {

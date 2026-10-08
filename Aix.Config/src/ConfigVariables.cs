@@ -1,6 +1,6 @@
 using System.Collections;
 
-namespace Loshu.Config;
+namespace Aix.Config;
 
 /// <summary>
 /// <c>${VAR}</c> 插值的变量来源：装载配置时，字符串里的 <c>${VAR}</c> 从这里取值。

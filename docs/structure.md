@@ -1,4 +1,4 @@
-# loshu 项目结构规划
+# aix 项目结构规划
 
 > 状态：**讨论稿**（2026-09-29）。`src/` 尚未落地，首批 csproj 落地前需先解决文末「待拍板」各项。
 > 参考材料：[xis.md](../xis.md)（现有 XIS 框架结构与配置格式）、fork 的 protoactor 项目清单。
@@ -16,7 +16,7 @@ XIS 组件化的四条原则继续适用：
 4. **按依赖引入**：C# 中由 NuGet 体系原生替代 xis 的 manifest/CLI——
    manifest = csproj + CPM（`Directory.Packages.props`）、update = restore、
    release = `dotnet pack`、upload = `dotnet nuget push`（ninecell 源，见 README）。
-   不重造包管理；`Loshu.Cli` 仅保留脚手架（对位 `xis init/new`）。
+   不重造包管理；`Aix.Cli` 仅保留脚手架（对位 `xis init/new`）。
 
 ### 拆包判据（何时必须拆出实现包）
 
@@ -36,10 +36,10 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 依赖方向严格单向 **L0 ← L1 ← L2 ← L3**（箭头表示"被依赖"）；防腐边界只存在于抽象包内部：
 任何对外 API 不得出现 `Proto.*` 类型（AGENTS 硬性边界 #1）。
 
-- **L0 纯净库**：不依赖 `Proto.*` 与 `Loshu.*`（L0 之间可有依赖）。
+- **L0 纯净库**：不依赖 `Proto.*` 与 `Aix.*`（L0 之间可有依赖）。
   TFM 与全仓库一致为 `net10.0`（多目标已搁置，见「决定记录」）；
   写作保持「少用 net10-only API」软约束，降低将来补多目标的审计成本。
-- **L1 防腐核心**：`Loshu.Core`，包装 Proto.Actor 为 service/message 抽象。
+- **L1 防腐核心**：`Aix.Core`，包装 Proto.Actor 为 service/message 抽象。
 - **L2 组件**：依赖 Core / L0；接口实现分离的主要发生地。
 - **L3 组装**：进程骨架（Host）与工具链（Cli）。
 
@@ -48,73 +48,73 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 ```
 （每包一个顶层目录，自含 src/ 与 tests/；规范见 AGENTS.md「硬性边界 · 源码结构」）
 
-── L0 纯净库（不依赖 Proto.* 与 Loshu.*；TFM 同全仓库 net10.0）──
-├─ Loshu.Guid/                 # 分布式唯一 ID（对位 guid）
-├─ Loshu.Config/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
-├─ Loshu.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
-├─ Loshu.Ranker/               # 跳表排行结构（对位 ranking/ranker）
-├─ Loshu.Protocol/             # 序列化/消息抽象（对位 protocol/core）
-├─ Loshu.Protocol.Protobuf/    # protobuf 实现
-└─ Loshu.Protocol.MemoryPack/  # 可选实现，后置
+── L0 纯净库（不依赖 Proto.* 与 Aix.*；TFM 同全仓库 net10.0）──
+├─ Aix.Guid/                 # 分布式唯一 ID（对位 guid）
+├─ Aix.Config/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
+├─ Aix.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
+├─ Aix.Ranker/               # 跳表排行结构（对位 ranking/ranker）
+├─ Aix.Protocol/             # 序列化/消息抽象（对位 protocol/core）
+├─ Aix.Protocol.Protobuf/    # protobuf 实现
+└─ Aix.Protocol.MemoryPack/  # 可选实现，后置
 
 ── L1 防腐核心 ──
-└─ Loshu.Core/                 # service/message 抽象，包装 Proto.Actor；中间件挂钩
+└─ Aix.Core/                 # service/message 抽象，包装 Proto.Actor；中间件挂钩
 
 ── L2 组件（依赖 Core 与 L0；抽象/实现分离处）──
-├─ Loshu.Cluster/              # 集群抽象：membership、节点信息、grain RPC（包装 Proto.Cluster）
-├─ Loshu.Cluster.Seed/         # 开发用 seed provider 适配（薄）
-├─ Loshu.Cluster.Kubernetes/   # 生产 provider 适配（薄，后置）
-├─ Loshu.Timer/                # 定时/调度组件（对位 timer）
-├─ Loshu.Telemetry/            # OTel 默认配置 + 消息耗时统计（对位 profiler）
-├─ Loshu.Ranks/                # 排行榜服务（Core + Ranker；对位 ranking/ranks）
-├─ Loshu.Entities/             # ems 抽象：实体缓存/自动存盘/BINLOG/恢复
-├─ Loshu.Entities.Sqlite/      # 存储实现（开发）
-├─ Loshu.Entities.MySql/       # 存储实现（生产）
-├─ Loshu.Data/                 # DB 访问抽象 + 轻映射（对位 database + orm）
-├─ Loshu.Data.MySql / .Sqlite/ # 驱动实现
-├─ Loshu.Caching/              # 缓存抽象（对位 redicache）
-├─ Loshu.Caching.Redis/        # StackExchange.Redis 实现
-├─ Loshu.Gateway/              # 客户端网关：会话/认证/路由 + 传输抽象（内置 ws 默认实现）
-└─ Loshu.Gateway.Kcp/          # kcp 传输实现（后置）
+├─ Aix.Cluster/              # 集群抽象：membership、节点信息、grain RPC（包装 Proto.Cluster）
+├─ Aix.Cluster.Seed/         # 开发用 seed provider 适配（薄）
+├─ Aix.Cluster.Kubernetes/   # 生产 provider 适配（薄，后置）
+├─ Aix.Timer/                # 定时/调度组件（对位 timer）
+├─ Aix.Telemetry/            # OTel 默认配置 + 消息耗时统计（对位 profiler）
+├─ Aix.Ranks/                # 排行榜服务（Core + Ranker；对位 ranking/ranks）
+├─ Aix.Entities/             # ems 抽象：实体缓存/自动存盘/BINLOG/恢复
+├─ Aix.Entities.Sqlite/      # 存储实现（开发）
+├─ Aix.Entities.MySql/       # 存储实现（生产）
+├─ Aix.Data/                 # DB 访问抽象 + 轻映射（对位 database + orm）
+├─ Aix.Data.MySql / .Sqlite/ # 驱动实现
+├─ Aix.Caching/              # 缓存抽象（对位 redicache）
+├─ Aix.Caching.Redis/        # StackExchange.Redis 实现
+├─ Aix.Gateway/              # 客户端网关：会话/认证/路由 + 传输抽象（内置 ws 默认实现）
+└─ Aix.Gateway.Kcp/          # kcp 传输实现（后置）
 
 ── L3 组装 ──
-├─ Loshu.Hosting/              # 通用宿主 Loshu.Node + Loshu.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
-└─ Loshu.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
+├─ Aix.Hosting/              # 通用宿主 Aix.Node + Aix.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
+└─ Aix.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
 ```
 
-## XIS → loshu 模块对位
+## XIS → aix 模块对位
 
-| XIS 模块 | 去向 | loshu 对位 |
+| XIS 模块 | 去向 | aix 对位 |
 |---|---|---|
-| `xis/` CLI | 缩减 | `Loshu.Cli` 只做脚手架；包管理/发布由 NuGet 体系原生替代 |
-| `ENGINE/core` | 自建 | `Loshu.Core`（防腐边界所在地） |
-| `ENGINE/booter` + `server` | 自建 | `Loshu.Hosting`（Loshu.Boot 流程 + 通用宿主，见「服务模型与编排」章） |
-| `ENGINE/node` | 合并 | `Loshu.Cluster`（member / member kinds 表达服务分组） |
+| `xis/` CLI | 缩减 | `Aix.Cli` 只做脚手架；包管理/发布由 NuGet 体系原生替代 |
+| `ENGINE/core` | 自建 | `Aix.Core`（防腐边界所在地） |
+| `ENGINE/booter` + `server` | 自建 | `Aix.Hosting`（Aix.Boot 流程 + 通用宿主，见「服务模型与编排」章） |
+| `ENGINE/node` | 合并 | `Aix.Cluster`（member / member kinds 表达服务分组） |
 | `ENGINE/eps` | 消失 | Proto.Cluster grain 接口 + CodeGen 即 endpoint-stub，C# 接口天然是 RPC 代理 |
-| `NETWORK/core/client/server` | 包装 | `Loshu.Cluster`（Proto.Remote 覆盖节点间通信） |
-| `NETWORK/REGISTRY` | 包装 | `Loshu.Cluster` + provider 适配包（membership gossip） |
-| `NETWORK/gateway` | 自建 | `Loshu.Gateway` |
+| `NETWORK/core/client/server` | 包装 | `Aix.Cluster`（Proto.Remote 覆盖节点间通信） |
+| `NETWORK/REGISTRY` | 包装 | `Aix.Cluster` + provider 适配包（membership gossip） |
+| `NETWORK/gateway` | 自建 | `Aix.Gateway` |
 | `NETWORK/rpc` | 消失 | 两级调用统一：actor 消息（Core）+ grain RPC（Cluster） |
-| `NETWORK/http` | 合并 | `Loshu.Hosting`（Kestrel 是宿主端口，不是独立网络组件） |
-| `NETWORK/kcp` | 拆 | `Loshu.Gateway.Kcp`（传输实现包，后置） |
-| `DATABASE/database` | 拆 | `Loshu.Data`（抽象）+ `Loshu.Data.*`（驱动） |
-| `DATABASE/orm` | 合并 | `Loshu.Data`（轻映射，选型待定） |
-| `DATABASE/ems` | 自建 | `Loshu.Entities`（抽象）+ `Loshu.Entities.*`（存储）——核心自建价值 |
+| `NETWORK/http` | 合并 | `Aix.Hosting`（Kestrel 是宿主端口，不是独立网络组件） |
+| `NETWORK/kcp` | 拆 | `Aix.Gateway.Kcp`（传输实现包，后置） |
+| `DATABASE/database` | 拆 | `Aix.Data`（抽象）+ `Aix.Data.*`（驱动） |
+| `DATABASE/orm` | 合并 | `Aix.Data`（轻映射，选型待定） |
+| `DATABASE/ems` | 自建 | `Aix.Entities`（抽象）+ `Aix.Entities.*`（存储）——核心自建价值 |
 | `DATABASE/mindb` | 裁剪 | C# 无对应问题 |
-| `DATABASE/REDIS` | 拆 | `Loshu.Caching` + `Loshu.Caching.Redis`；`rediserver` 后置再议 |
+| `DATABASE/REDIS` | 拆 | `Aix.Caching` + `Aix.Caching.Redis`；`rediserver` 后置再议 |
 | `DATABASE/migrating` | 后置 | 随数据层需求立项，避免空壳包 |
-| `protocol/core` | 拆 | `Loshu.Protocol`（抽象，L0，客户端可共用） |
-| `protocol/sproto`、`protobuff` | 拆 | `Loshu.Protocol.Protobuf` / `.MemoryPack` |
-| `ranking/ranker` | 独立 | `Loshu.Ranker`（L0 纯净结构库） |
-| `ranking/ranks` | 自建 | `Loshu.Ranks`（L2 服务） |
+| `protocol/core` | 拆 | `Aix.Protocol`（抽象，L0，客户端可共用） |
+| `protocol/sproto`、`protobuff` | 拆 | `Aix.Protocol.Protobuf` / `.MemoryPack` |
+| `ranking/ranker` | 独立 | `Aix.Ranker`（L0 纯净结构库） |
+| `ranking/ranks` | 自建 | `Aix.Ranks`（L2 服务） |
 | `xtd` | 裁剪 | BCL 覆盖；有真实共享代码沉淀再立包 |
 | `lcs` | 裁剪 | 无 Lua VM 隔离问题 |
 | `aop` | 裁剪 | Proto.Actor middleware 体系（receive/sender/starter）即 actor 级 AOP |
-| `config` | 独立 | `Loshu.Config`（L0） |
-| `datasheet` | 独立 | `Loshu.Datasheet`（L0） |
-| `guid` | 独立 | `Loshu.Guid`（L0） |
-| `timer` | 独立 | `Loshu.Timer`（L2，依赖 Core；遵循 XIS 先例不并入 Core） |
-| `profiler` | 自建薄包 | `Loshu.Telemetry`（L2，fork 的 Proto.OpenTelemetry 埋点齐全） |
+| `config` | 独立 | `Aix.Config`（L0） |
+| `datasheet` | 独立 | `Aix.Datasheet`（L0） |
+| `guid` | 独立 | `Aix.Guid`（L0） |
+| `timer` | 独立 | `Aix.Timer`（L2，依赖 Core；遵循 XIS 先例不并入 Core） |
+| `profiler` | 自建薄包 | `Aix.Telemetry`（L2，fork 的 Proto.OpenTelemetry 埋点齐全） |
 
 ## 服务模型与编排（bootstrap）
 
@@ -122,7 +122,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 
 ### 两层概念：Service 与 Entity
 
-skynet 中一切皆 service（地址统一）；loshu 在 Proto.Actor 上显式分两层：
+skynet 中一切皆 service（地址统一）；aix 在 Proto.Actor 上显式分两层：
 
 | | Service（服务层） | Entity（实体层） |
 |---|---|---|
@@ -147,7 +147,7 @@ public static partial class AgentService
 ```
 
 四阶段沿用 XIS 的 Call/Send 不对称语义：init/stop 串行等待（顺序与完成性都重要——依赖数据
-就绪、落盘逐级收尾）；start/shutdown 并发广播（init 全量完成后顺序不再重要）。loshu 增强：
+就绪、落盘逐级收尾）；start/shutdown 并发广播（init 全量完成后顺序不再重要）。aix 增强：
 start/shutdown 用 WhenAll，广播依旧并发但可等待、异常可见。
 
 ### 编排语义
@@ -162,14 +162,14 @@ start/shutdown 用 WhenAll，广播依旧并发但可等待、异常可见。
 ### bootstrap：csx 形态
 
 **架构原则：不变沉框架、可变沉业务。** 节点启动、编排对象加载、停止等不变流程沉淀于
-`Loshu.Hosting`（Loshu.Boot）；服务集合与顺序等可变项下放业务。部署模型与 XIS/skynet 同构：
-通用宿主 `Loshu.Node.exe` + 全量服务 `Game.dll` + 每节点一份 `bootstrap.csx`；
+`Aix.Hosting`（Aix.Boot）；服务集合与顺序等可变项下放业务。部署模型与 XIS/skynet 同构：
+通用宿主 `Aix.Node.exe` + 全量服务 `Game.dll` + 每节点一份 `bootstrap.csx`；
 **无每节点 csproj**，开新节点 = 拷贝产物 + 换文件 + `--mode`。
 
 ```csx
 // nodes/game/bootstrap.csx —— 整个文件是一个表达式，宿主求值取值作为编排对象
 // 无类、无方法、无 Boot 调用；命名空间由宿主预导入，Mode 由宿主按 --mode 注入
-new LoshuBootstrap
+new AixBootstrap
 {
     Components =
     {
@@ -213,21 +213,21 @@ new LoshuBootstrap
 Boot 参数）、.cs top-level 单文件节点（top-level 即入口必有交接语句，且每节点一个 csproj
 违背「不变沉框架」）、toml/yaml（无条件能力、全字符串化、include 需自造）。
 
-Loshu.Boot 的启停步骤为初步推导（日志先行、异常捕获、mode 解析、编排加载、计划计算、
+Aix.Boot 的启停步骤为初步推导（日志先行、异常捕获、mode 解析、编排加载、计划计算、
 init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清单校准。
 
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Loshu.Config**（首包，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
+2. **Aix.Config**（首包，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
    验证全仓库发包管线
-3. **Loshu.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
-4. **Loshu.Hosting**：Loshu.Boot 启停流程、通用宿主 Loshu.Node、csx 加载与构建期校验
+3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
+4. **Aix.Hosting**：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验
 5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
 6. **Protocol + Gateway**：打通客户端接入闭环
 7. **Entities + Data**：打通存盘闭环
 8. **Ranking / Datasheet / Guid**：随上层需求落地
-9. **Loshu.Cli**：收尾
+9. **Aix.Cli**：收尾
 
 ## 决定记录
 
@@ -237,13 +237,13 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
   `Get/TryGet(path)` 路径读，`Set(path, value)` 路径写（对象分解后按写出的键合并，支持复杂对象，
   不限于全限定名叶子），`Set<T>(obj)` 类型整体写，`Bind<T>()` 类型绑定——未写出的键由类型默认
   兜底，段内未知键/类型不匹配抛错（给类型使用方保留 fail-fast）。
-- **2026-09-30 · 仓库布局定为每包自含**：每包顶层 `Loshu.<Package>/{src,tests}`（XIS 目录直觉同构，
+- **2026-09-30 · 仓库布局定为每包自含**：每包顶层 `Aix.<Package>/{src,tests}`（XIS 目录直觉同构，
   Azure SDK for .NET 先例），不设仓库级 src/tests 平铺；规范写入 AGENTS.md 硬性边界第 5 条。
   根级 Directory.Build.props / Directory.Packages.props / nuget.config 按路径级联不受影响，
   且解锁按包 Directory.Build.props 覆盖点；跨包集成测试将来放顶层独立目录。
   有性能基准需求的包可加第三目录 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，
-  仅开发不发包；Loshu.Config 首个落地，基准数据复用 tests/ 的 server.toml，结果记录在包内 results.md）。
-- **2026-09-30 · 运维层配置定为 TOML，Loshu.Config 首包落地**：节点配置 `node.toml`（对位
+  仅开发不发包；Aix.Config 首个落地，基准数据复用 tests/ 的 server.toml，结果记录在包内 results.md）。
+- **2026-09-30 · 运维层配置定为 TOML，Aix.Config 首包落地**：节点配置 `node.toml`（对位
   XIS 的节点配置/game.cnf）是纯数据格式，与 bootstrap.csx 按信任边界分离（ops/装服工具生成的
   文件不给代码执行能力）；级联第三层为**路径级 overlay**（`gateway.addr` 只覆盖显式写出的键），
   未知段/路径、类型不匹配启动期拒启（与 csx 构建期校验对称）；`${VAR}` 插值（`:-` 默认、`$$`
@@ -253,11 +253,11 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
   MS.Extensions.Configuration：级联语义自持，仅借鉴其 env/cmdline 覆盖思想（`--set` 插槽后置）。
 - **2026-09-30 · bootstrap 形态定为 csx**：编排文件为单个表达式、宿主加载求值（XIS 拓扑同构）；
   构建期校验为必须设施。同日一并收敛：服务即 actor（单例/多例，Auto 标识框架直启 vs manager
-  拉起）、四阶段 Call/Send 不对称生命周期（loshu 以 WhenAll 增强广播可等待性）、Depends 条目
+  拉起）、四阶段 Call/Send 不对称生命周期（aix 以 WhenAll 增强广播可等待性）、Depends 条目
   覆盖为替换、Components 与 Modes 正交（include 只写配置不启动服务）、组件默认配置长在
   options record 属性上、同名组件重复声明报错、服务层 API 定型为 attribute + static 无基类。
 - **2026-09-30 · 框架/业务分离原则**：节点启动、编排对象加载、停止等不变流程沉淀框架
-  （Loshu.Hosting / Loshu.Boot）；具体服务集合与顺序等可变项下放业务（bootstrap）。
+  （Aix.Hosting / Aix.Boot）；具体服务集合与顺序等可变项下放业务（bootstrap）。
   部署模型：通用宿主 + 全量服务程序集 + 每节点一份 bootstrap 文件，无每节点 csproj。
 - **2026-09-29 · netstandard2.1 多目标搁置**：客户端形态未定，先不管。
   全仓库单 TFM net10.0，现有 `Directory.Build.props` 基线无需调整。
