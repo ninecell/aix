@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- L3 工具链：aix 脚手架 CLI，发布为 dotnet tool（对位 xis init/new），安装后命令名为 aix -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Aix 脚手架 CLI（dotnet tool，命令名 aix）：aix 框架专用命令行工具</Description>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>aix</ToolCommandName>
+    <!-- 工具会装到各种机器上：运行时按主版本前滚，只有更高版本 runtime 的环境也能跑 -->
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

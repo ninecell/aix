@@ -79,7 +79,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 
 ── L3 组装 ──
 ├─ Aix.Hosting/              # 通用宿主 Aix.Node + Aix.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
-└─ Aix.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）
+└─ Aix.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）（骨架已落地）
 ```
 
 ## XIS → aix 模块对位
