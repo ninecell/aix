@@ -1,7 +1,7 @@
 # aix 项目结构规划
 
 > 状态：**讨论稿**（2026-09-29）。`src/` 尚未落地，首批 csproj 落地前需先解决文末「待拍板」各项。
-> 参考材料：[xis.md](../xis.md)（现有 XIS 框架结构与配置格式）、fork 的 protoactor 项目清单。
+> 参考材料：[xis.md](xis.md)（现有 XIS 框架结构与配置格式）、fork 的 protoactor 项目清单。
 
 ## 设计原则（承自 XIS，按 C#/NuGet 生态精确化）
 

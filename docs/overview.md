@@ -1,7 +1,7 @@
 # aix 框架总览（Top Overview）
 
 > 状态：**汇总稿**（2026-10-08），依据 `docs/structure.md`（结构规划讨论稿）、`AGENTS.md`、
-> `README.md`、`xis.md` 及历次设计讨论整理。本文只画全局：生态全景、仓库分层、包结构、
+> `README.md`、`docs/xis.md` 及历次设计讨论整理。本文只画全局：生态全景、仓库分层、包结构、
 > 运行时模型、配置体系、工程基线、路线图；推导过程与完整细节见下表专文，**冲突时以专文为准**。
 >
 > | 专文 | 内容 |
@@ -9,7 +9,7 @@
 > | [README.md](../README.md) | 仓库入口：构建、发包、fork 引用规则、GitHub Packages 认证 |
 > | [AGENTS.md](../AGENTS.md) | 协作准则与硬性边界（防腐层、fork 唯一来源、源码结构、代码规范） |
 > | [docs/structure.md](structure.md) | 结构规划详案：设计原则、拆包判据、XIS 模块对位、决定记录、待拍板 |
-> | [xis.md](../xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
+> | [xis.md](xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
 
 ## 1. 定位
 
