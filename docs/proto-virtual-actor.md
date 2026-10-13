@@ -1,6 +1,6 @@
 # Proto.Actor 为什么只在 Cluster 中提供 virtual actor
 
-> 技术分析备忘；描述当前 fork 的行为，不替 Aix 决定最终接口。
+> 技术分析备忘；描述上游 asynkron/protoactor-dotnet 的行为，不替 Aix 决定最终接口。
 
 **关键差别是寻址方式，不是 actor 所在机器的数量。** 普通 actor 先创建实例，再用返回的 PID（Process ID，进程标识）给这个实例发消息。virtual actor（Proto.Actor 也称 grain）则先有稳定的 kind + identity：调用方按这个身份发请求，Cluster 负责找到现有实例；没有实例时按需创建，再将请求送到实例的 PID。实例可以消失，但调用方不必长期持有它的 PID。
 
@@ -10,12 +10,14 @@ Proto.Actor 将这项能力放在 Cluster，是因为它需要一整套身份查
 
 **对 Aix 的启示：**业务层可以统一提供按稳定身份调用的体验，让单节点成为一种配置；不必因此把 Proto.Actor 底层每个临时 actor 都改成 grain。具体哪些业务对象采用稳定身份，仍应随 Aix.Core 的接口设计确定。
 
-## 依据（当前 fork）
+## 依据
 
-- `../protoactor/Terminology.md:8-24`：项目对 virtual actor、Remote、Cluster 的定义。
-- `../protoactor/src/Proto.Actor/Context/RootContext.cs:76-96`、`../protoactor/src/Proto.Actor/Process/ProcessRegistry.cs:49-59`：普通 actor 显式创建；本地 PID 找不到进程时进入 dead letters。
-- `../protoactor/src/Proto.Cluster/Cluster.cs:275-295`、`../protoactor/src/Proto.Cluster/Identity/IIdentityLookup.cs:13-34`：按身份查找或激活，终止后移除 PID 映射。
-- `../protoactor/src/Proto.Cluster/Partition/PartitionActivationLifecycle.cs:165-181`：激活时仍通过 `Spawn` 创建 actor，再记录身份与 PID 的对应关系。
-- `../protoactor/src/Proto.Remote/IRemoteExtensions.cs:17-53`：Remote 的远端创建需要显式提供地址与 kind。
-- `../protoactor/src/Proto.Cluster/SingleNode/SingleNodeProvider.cs:12-36`、`../protoactor/src/Proto.Cluster/SingleNode/SingleNodeLookup.cs:97-108`：单节点也可运行 Cluster 的身份查找机制。
-- `../protoactor/src/Proto.Actor/Context/PassivationContextDecorator.cs:8-39`：空闲停止是可选机制，并非每个 grain 的默认行为。
+以下路径相对上游仓库 asynkron/protoactor-dotnet 的根目录；行号为 2026-10 所见（该上游 2026-03 后无新提交）。本地 `../protoactor/` 检出不保留。
+
+- `Terminology.md:8-24`：项目对 virtual actor、Remote、Cluster 的定义。
+- `src/Proto.Actor/Context/RootContext.cs:76-96`、`src/Proto.Actor/Process/ProcessRegistry.cs:49-59`：普通 actor 显式创建；本地 PID 找不到进程时进入 dead letters。
+- `src/Proto.Cluster/Cluster.cs:275-295`、`src/Proto.Cluster/Identity/IIdentityLookup.cs:13-34`：按身份查找或激活，终止后移除 PID 映射。
+- `src/Proto.Cluster/Partition/PartitionActivationLifecycle.cs:165-181`：激活时仍通过 `Spawn` 创建 actor，再记录身份与 PID 的对应关系。
+- `src/Proto.Remote/IRemoteExtensions.cs:17-53`：Remote 的远端创建需要显式提供地址与 kind。
+- `src/Proto.Cluster/SingleNode/SingleNodeProvider.cs:12-36`、`src/Proto.Cluster/SingleNode/SingleNodeLookup.cs:97-108`：单节点也可运行 Cluster 的身份查找机制。
+- `src/Proto.Actor/Context/PassivationContextDecorator.cs:8-39`：空闲停止是可选机制，并非每个 grain 的默认行为。
