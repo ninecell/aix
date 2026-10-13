@@ -19,21 +19,6 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
-  <!--
-    ninecell/protoactor fork（https://github.com/ninecell/protoactor）的本地检出路径，
-    默认指向本仓库的同级目录。引用 Proto.* 一律走 fork 源码，例如：
-
-      <ProjectReference Include="$(ProtoactorRoot)src\Proto.Actor\Proto.Actor.csproj" />
-      <ProjectReference Include="$(ProtoactorRoot)src\Proto.Remote\Proto.Remote.csproj" />
-
-    检出位置不同时可用 -p:ProtoactorRoot=... 覆盖。
-    当前 Proto.* 约定通过源码项目引用，不从 NuGet 获取。
-  -->
-  <PropertyGroup>
-    <ProtoactorRoot Condition="'$(ProtoactorRoot)' == ''">$(MSBuildThisFileDirectory)..\protoactor\</ProtoactorRoot>
-    <ProtoactorRoot Condition="!HasTrailingSlash('$(ProtoactorRoot)')">$(ProtoactorRoot)\</ProtoactorRoot>
-  </PropertyGroup>
-
   <!-- 可打包项目的公共元数据；打包不等于发布到 NuGet。 -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <Authors>ninecell</Authors>

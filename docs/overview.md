@@ -6,41 +6,40 @@
 >
 > | 专文 | 内容 |
 > |---|---|
-> | [README.md](../README.md) | 仓库入口：构建、NuGet 还原、源码引用规则 |
-> | [AGENTS.md](../AGENTS.md) | 协作准则与硬性边界（防腐层、fork 唯一来源、源码结构、代码规范） |
+> | [README.md](../README.md) | 仓库入口：构建、NuGet 还原、Proto.Actor 引用约定 |
+> | [AGENTS.md](../AGENTS.md) | 协作准则与硬性边界（防腐层、Proto.* 走 NuGet 官方包、源码结构、代码规范） |
 > | [docs/structure.md](structure.md) | 结构规划详案：设计原则、拆包判据、XIS 模块对位、决定记录、待拍板 |
 > | [xis.md](xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
 
 ## 1. 定位
 
-**aix** 是 ninecell 游戏服务端底层框架：基于
-[ninecell/protoactor](https://github.com/ninecell/protoactor)（Proto.Actor fork）二次封装的
+**aix** 是 ninecell 游戏服务端底层框架：基于 Proto.Actor 二次封装的
 actor 模型框架，**对外只暴露 `Aix.*` 抽象，绝不泄漏 `Proto.*` 类型**（防腐层），
 替代原 XIS（skynet/Lua）体系。
 
 - 服务对象：各游戏服项目，目前通过源码项目引用 `Aix.*`；
-- 技术底座：.NET 10 · C# latest · Proto.Actor（fork）；
+- 技术底座：.NET 10 · C# latest · Proto.Actor（nuget.org 官方包）；
 - NuGet 用于还原第三方依赖；Aix 暂不向任何 NuGet 仓库发布包。
 
-## 2. 生态全景：三层仓库架构
+## 2. 生态全景：三层架构
 
 ```
 游戏层    各游戏服项目                              ProjectReference Aix.*
    ↑ 项目引用
 框架层    aix monorepo（本仓）                       防腐层：包装 Proto.Actor
-   ↑ 项目引用
-基础层    protoactor 源码                           按需修改，源码引用
+   ↑ NuGet（nuget.org 官方包）
+基础层    Proto.Actor                               官方包直接引用，不维护 fork
 ```
 
 第三方包直接从 nuget.org 还原；Aix 不发 NuGet 包。各项目提交锁文件，源码项目通过 `ProjectReference` 组合。
 
 | 层 | 仓库 | 职责与约束 |
 |---|---|---|
-| 基础层 | `ninecell/protoactor`（fork，无 -dotnet 后缀） | 上游 Proto.Actor 的最小补丁层：只做必要修改，改动逐条记录于 FORK_CHANGES.md，升级契约由 UpgradeContract.Tests 把关；tag 形如 `1.x.1yy-fork.N`；保持 Apache-2.0 与上游版权头 |
+| 基础层 | Proto.Actor 官方包（nuget.org） | 直接引用官方版本，不维护 fork；确需修改上游源码时再单独引入 fork 并记录差异 |
 | 框架层 | `aix`（本仓，monorepo） | 防腐与增值层：`Aix.*` 项目，对外 API 不泄漏 `Proto.*`；单 solution（Aix.slnx），版本 MinVer（tag 形如 `1.0.100-aix.1`）；暂不发布 NuGet 包 |
 | 游戏层 | 各游戏服项目 | 引用 `Aix.*` 源码项目，业务代码不直接使用 `Proto.*` |
 
-**当前源码引用约定：** `Proto.*` 经 `$(ProtoactorRoot)`（默认 `../protoactor/`）以 `ProjectReference` 引用。`nuget.config` 负责还原第三方依赖，不负责强制这一约定；新增引用时须检查项目文件。
+**`Proto.*` 引用约定：** 从 nuget.org 引用官方包，不维护源码 fork；对外 API 不泄漏 `Proto.*` 类型（防腐层约束见上）。
 
 ## 3. aix 内部分层（L0–L3）
 
@@ -210,7 +209,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | 版本 | MinVer 从 git tag 推导：`1.0.100-aix.1`；未打 tag 为 `0.0.0-aix.0` |
 | 包源 | `nuget.config` 从公网 nuget.org 还原第三方依赖；每项目提交 `packages.lock.json`，日常使用 locked mode，还原依赖不涉及发包 |
 | 源码结构 | **每包自含**：顶层 `Aix.<Package>/{src, tests}`（+ 可选 `benchmarks/`，零依赖仅开发用）；不设仓库级 src/tests 平铺；跨包集成测试放顶层独立目录 |
-| 硬性边界 | ① 对外 API 不泄漏 `Proto.*` ② fork 唯一来源 ③ 仓库级基线不在项目文件重复 ④ 未经要求不 commit/push、不擅引新依赖 ⑤ 每包自含布局 |
+| 硬性边界 | ① 对外 API 不泄漏 `Proto.*` ② `Proto.*` 走 NuGet 官方包 ③ 仓库级基线不在项目文件重复 ④ 未经要求不 commit/push、不擅引新依赖 ⑤ 每包自含布局 |
 | 代码规范 | 单一职责；性能与优雅第一考量（热路径避免分配/LINQ、异步禁同步阻塞）；注释 XML 必填、文风口语化、自洽不引旧框架对照；框架层输出全英文；**禁止临时兼容方案**，两难须抛出沟通 |
 
 ## 7. 路线图与现状

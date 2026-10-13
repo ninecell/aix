@@ -5,7 +5,7 @@
 
     包从 nuget.org 还原；这里固定直接依赖版本，间接依赖由 NuGet 解析并写入 packages.lock.json。
 
-    Proto.* 不在这里登记：一律走 ProjectReference 指向 $(ProtoactorRoot)（见 Directory.Build.props）。
+    当前没有 Proto.* 包引用；将来需要时按普通第三方包在此登记版本（nuget.org 官方包）。
   -->
 
   <PropertyGroup>
