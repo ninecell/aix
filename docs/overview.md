@@ -6,7 +6,7 @@
 >
 > | 专文 | 内容 |
 > |---|---|
-> | [README.md](../README.md) | 仓库入口：构建、发包、fork 引用规则、GitHub Packages 认证 |
+> | [README.md](../README.md) | 仓库入口：三仓库检出布局、构建、fork 引用规则、离线包维护流程 |
 > | [AGENTS.md](../AGENTS.md) | 协作准则与硬性边界（防腐层、fork 唯一来源、源码结构、代码规范） |
 > | [docs/structure.md](structure.md) | 结构规划详案：设计原则、拆包判据、XIS 模块对位、决定记录、待拍板 |
 > | [xis.md](xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
@@ -28,9 +28,14 @@ actor 模型框架，**对外只暴露 `Aix.*` 抽象，绝不泄漏 `Proto.*` �
 游戏层    game-a 仓库 · game-b 仓库 · ……              每游戏一仓，只 PackageReference Aix.*
    ↑ NuGet（nuget.pkg.github.com/ninecell）
 框架层    aix monorepo（本仓）                        防腐层：包装 fork，产出 Aix.* 包
-   ↑ ProjectReference（本地默认） / NuGet（fork 包发布后）
-基础层    protoactor fork（ninecell/protoactor）      最小补丁，产出 Proto.* 包
+   ↑ ProjectReference（同级检出，fork 不发包）
+基础层    protoactor fork（ninecell/protoactor）      最小补丁，源码引用
 ```
+
+> 2026-10-13 起项目要在内网开发维护（内网无 NuGet 服务、连不上 GitHub，只有 GitLab 镜像 GitHub 仓库）。
+> 编译所需的全部 .nupkg 放在 `ninecell/aix-packages` 仓库随镜像进内网，aix 与 fork 的 `nuget.config`
+> 只认同级目录 `../aix-packages/feed`，无网络源。游戏层如何获取 `Aix.*`（同样走源码/feed，还是别的方式）待定，
+> 上图游戏层那一行与"发布渠道"暂按原计划保留。
 
 | 层 | 仓库 | 职责与约束 |
 |---|---|---|
@@ -42,9 +47,8 @@ actor 模型框架，**对外只暴露 `Aix.*` 抽象，绝不泄漏 `Proto.*` �
 
 1. 本地开发：aix 与 fork 检出为同级目录，经仓库级属性 `$(ProtoactorRoot)`（默认 `../protoactor/`）
    以 ProjectReference 引用；
-2. 包引用：fork 包发布到 ninecell 源后按 CPM 引用。
-   `nuget.config` 的 `packageSourceMapping` 已物理禁止从 nuget.org 解析 `Proto.*` / `Aix.*`——
-   即使手滑写了官方包名，restore 也只会向 ninecell 源要，直接报错暴露问题。
+2. 包源封死：`nuget.config` 只认本地目录 `../aix-packages/feed`，没有网络源，feed 里没有任何 `Proto.*` 包——
+   即使手滑写了官方包名，restore 也直接报错暴露问题。
 
 ## 3. aix 内部分层（L0–L3）
 
@@ -212,7 +216,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | Solution | `Aix.slnx`（.NET 10 XML 格式），按包名建解决方案文件夹（`/Aix.Config/`） |
 | 包管理 | CPM：版本只登记在根 `Directory.Packages.props` |
 | 版本 | MinVer 从 git tag 推导：`1.0.100-aix.1`；未打 tag 为 `0.0.0-aix.0` |
-| 包源 | `nuget.config` packageSourceMapping：`Proto.*`/`Aix.*` 只从 ninecell 源，其余只从 nuget.org |
+| 包源 | `nuget.config` 只认 `../aix-packages/feed`（本地 .nupkg 目录，随 GitLab 镜像进内网），无网络源；每项目 `packages.lock.json` 随代码提交，新增/升级包只在外网跑 `tools/update-packages.sh` |
 | 源码结构 | **每包自含**：顶层 `Aix.<Package>/{src, tests}`（+ 可选 `benchmarks/`，零依赖仅开发用）；不设仓库级 src/tests 平铺；跨包集成测试放顶层独立目录 |
 | 硬性边界 | ① 对外 API 不泄漏 `Proto.*` ② fork 唯一来源 ③ 仓库级基线不在项目文件重复 ④ 未经要求不 commit/push、不擅引新依赖 ⑤ 每包自含布局 |
 | 代码规范 | 单一职责；性能与优雅第一考量（热路径避免分配/LINQ、异步禁同步阻塞）；注释 XML 必填、文风口语化、自洽不引旧框架对照；框架层输出全英文；**禁止临时兼容方案**，两难须抛出沟通 |

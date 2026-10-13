@@ -15,14 +15,23 @@
   </PropertyGroup>
 
   <!--
+    每个项目生成并提交 packages.lock.json：把直接与间接依赖的精确版本钉死。
+    验证脚本（tools/verify-offline.sh）用锁定模式（locked mode）还原，锁文件与 ../aix-packages/feed
+    对不上就直接失败，不会悄悄换版本。锁文件由 tools/update-packages.sh 在外网刷新。
+  -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!--
     ninecell/protoactor fork（https://github.com/ninecell/protoactor）的本地检出路径，
-    默认指向本仓库的同级目录。引用 Proto.* 一律走 fork，例如：
+    默认指向本仓库的同级目录。引用 Proto.* 一律走 fork 源码，例如：
 
       <ProjectReference Include="$(ProtoactorRoot)src\Proto.Actor\Proto.Actor.csproj" />
       <ProjectReference Include="$(ProtoactorRoot)src\Proto.Remote\Proto.Remote.csproj" />
 
     检出位置不同时可用 -p:ProtoactorRoot=... 覆盖。
-    包引用方式（fork 包发布到 GitHub Packages 后）见 nuget.config 与 Directory.Packages.props。
+    不发布、不消费 Proto.* 包（内网连不上 GitHub Packages，源码 fork 随 GitLab 镜像进内网即可）。
   -->
   <PropertyGroup>
     <ProtoactorRoot Condition="'$(ProtoactorRoot)' == ''">$(MSBuildThisFileDirectory)..\protoactor\</ProtoactorRoot>

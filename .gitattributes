@@ -1,6 +1,7 @@
 # 换行与 diff 规范：文本文件按 Git 自动归一（Windows 检出为 CRLF），二进制不参与 diff
 * text=auto
 *.cs text diff=csharp
+*.sh text eol=lf
 *.png binary
 *.jpg binary
 *.gif binary
