@@ -31,6 +31,11 @@ dotnet test Aix.slnx --no-restore      # 测试
    有性能基准需求的包可加 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，仅开发用，不发包）。
    不设仓库级 src/、tests/ 平铺，跨包集成测试放顶层独立目录。
    `Aix.slnx` 按包名建解决方案文件夹，注意 slnx 文件夹名必须以 `/` 开头结尾（如 `/Aix.Config/`）。
+6. **构建产物位置**：根 `Directory.Build.props` 设 `<UseArtifactsOutput>true</UseArtifactsOutput>`，
+   编译输出、中间文件和打出的包统一放在仓库根 `artifacts/` 下，按工程名分目录
+   （如 `artifacts/bin/Aix.Config/debug/`、`artifacts/package/release/`），整个目录不入库；
+   包目录里只放源码，不应出现 `bin/`、`obj/`。项目文件里不要设置 `OutputPath`、`BaseOutputPath`、
+   `BaseIntermediateOutputPath` 等输出路径。
 
 ## 代码规范
 
