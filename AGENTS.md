@@ -6,15 +6,15 @@
 
 - **aix**：ninecell 游戏服务端底层框架，基于 [ninecell/protoactor](https://github.com/ninecell/protoactor)（Proto.Actor fork）二次封装。
 - .NET 10（`global.json` 锁定 SDK）；中心包管理（CPM）；版本由 MinVer 从 git tag 推导（形如 `1.0.100-aix.1`）。
-- 闭源私有仓库，包只发布到 `nuget.pkg.github.com/ninecell`，绝不发布 nuget.org。
+- 闭源项目：从 nuget.org 还原依赖，Aix 暂不向任何 NuGet 仓库发布包。
 - 面向人的介绍见 `README.md`；项目结构规划（讨论稿）见 `docs/structure.md`。
 
 ## 命令（验证闭环）
 
 ```bash
-dotnet build Aix.slnx        # 构建
-dotnet test Aix.slnx         # 测试（有测试项目后）
-dotnet pack <项目> -o artifacts # 打包
+dotnet restore Aix.slnx --locked-mode  # 按锁文件还原
+dotnet build Aix.slnx --no-restore     # 构建
+dotnet test Aix.slnx --no-restore      # 测试
 ```
 
 - **任何代码改动完成后，必须构建通过（有对应测试则测试通过）才能报告完成**；失败就如实贴出输出。
@@ -23,7 +23,7 @@ dotnet pack <项目> -o artifacts # 打包
 ## 硬性边界（违反即错误）
 
 1. **防腐层**：对外 API 一律不得暴露 `Proto.*` 类型，消费方只看得到 `Aix.*` 抽象。
-2. **fork 唯一来源**：`Proto.*` 只能经 `$(ProtoactorRoot)`（默认同级 `../protoactor/`）以 ProjectReference 引用 fork；`nuget.config` 的 packageSourceMapping 已物理禁止 nuget.org 官方包，任何试图绕过的改动都会失败。
+2. **fork 唯一来源**：`Proto.*` 只能经 `$(ProtoactorRoot)`（默认同级 `../protoactor/`）以 ProjectReference 引用 fork；`nuget.config` 允许还原公网依赖，不能用包源配置代替这条源码引用约定。
 3. 仓库级基线（TFM、nullable、包元数据、MinVer）在根 `Directory.Build.props`，不要在项目文件里重复。
 4. 未经明确要求不 commit / 不 push；不主动引入新依赖与新公共 API，确需引入时先说明理由。
 5. **源码结构**：每个包一个顶层目录，自含 `src/`（主工程）与 `tests/`（对应测试工程），

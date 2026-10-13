@@ -6,7 +6,7 @@
 >
 > | 专文 | 内容 |
 > |---|---|
-> | [README.md](../README.md) | 仓库入口：三仓库检出布局、构建、fork 引用规则、离线包维护流程 |
+> | [README.md](../README.md) | 仓库入口：构建、NuGet 还原、源码引用规则 |
 > | [AGENTS.md](../AGENTS.md) | 协作准则与硬性边界（防腐层、fork 唯一来源、源码结构、代码规范） |
 > | [docs/structure.md](structure.md) | 结构规划详案：设计原则、拆包判据、XIS 模块对位、决定记录、待拍板 |
 > | [xis.md](xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
@@ -18,37 +18,29 @@
 actor 模型框架，**对外只暴露 `Aix.*` 抽象，绝不泄漏 `Proto.*` 类型**（防腐层），
 替代原 XIS（skynet/Lua）体系。
 
-- 服务对象：ninecell 各游戏服仓库，每游戏一仓，NuGet 引用 `Aix.*` 包；
+- 服务对象：各游戏服项目，目前通过源码项目引用 `Aix.*`；
 - 技术底座：.NET 10 · C# latest · Proto.Actor（fork）；
-- 发布渠道：仅 `nuget.pkg.github.com/ninecell`（GitHub Packages 私有源），绝不进 nuget.org。
+- NuGet 用于还原第三方依赖；Aix 暂不向任何 NuGet 仓库发布包。
 
 ## 2. 生态全景：三层仓库架构
 
 ```
-游戏层    game-a 仓库 · game-b 仓库 · ……              每游戏一仓，只 PackageReference Aix.*
-   ↑ NuGet（nuget.pkg.github.com/ninecell）
-框架层    aix monorepo（本仓）                        防腐层：包装 fork，产出 Aix.* 包
-   ↑ ProjectReference（同级检出，fork 不发包）
-基础层    protoactor fork（ninecell/protoactor）      最小补丁，源码引用
+游戏层    各游戏服项目                              ProjectReference Aix.*
+   ↑ 项目引用
+框架层    aix monorepo（本仓）                       防腐层：包装 Proto.Actor
+   ↑ 项目引用
+基础层    protoactor 源码                           按需修改，源码引用
 ```
 
-> 2026-10-13 起项目要在内网开发维护（内网无 NuGet 服务、连不上 GitHub，只有 GitLab 镜像 GitHub 仓库）。
-> 编译所需的全部 .nupkg 放在 `ninecell/aix-packages` 仓库随镜像进内网，aix 与 fork 的 `nuget.config`
-> 只认同级目录 `../aix-packages/feed`，无网络源。游戏层如何获取 `Aix.*`（同样走源码/feed，还是别的方式）待定，
-> 上图游戏层那一行与"发布渠道"暂按原计划保留。
+第三方包直接从 nuget.org 还原；Aix 不发 NuGet 包。各项目提交锁文件，源码项目通过 `ProjectReference` 组合。
 
 | 层 | 仓库 | 职责与约束 |
 |---|---|---|
 | 基础层 | `ninecell/protoactor`（fork，无 -dotnet 后缀） | 上游 Proto.Actor 的最小补丁层：只做必要修改，改动逐条记录于 FORK_CHANGES.md，升级契约由 UpgradeContract.Tests 把关；tag 形如 `1.x.1yy-fork.N`；保持 Apache-2.0 与上游版权头 |
-| 框架层 | `ninecell/aix`（本仓，monorepo） | 防腐与增值层：`Aix.*` 包族，对外 API 不泄漏 `Proto.*`；单 solution（Aix.slnx），版本 MinVer（tag 形如 `1.0.100-aix.1`）；闭源，包只发 GitHub Packages |
-| 游戏层 | 各游戏服仓库 | 每游戏一仓，只引 `Aix.*`，业务代码零 `Proto.*` 依赖 |
+| 框架层 | `aix`（本仓，monorepo） | 防腐与增值层：`Aix.*` 项目，对外 API 不泄漏 `Proto.*`；单 solution（Aix.slnx），版本 MinVer（tag 形如 `1.0.100-aix.1`）；暂不发布 NuGet 包 |
+| 游戏层 | 各游戏服项目 | 引用 `Aix.*` 源码项目，业务代码不直接使用 `Proto.*` |
 
-**跨层铁律：`Proto.*` 唯一来源是 fork。** 两条强制路径：
-
-1. 本地开发：aix 与 fork 检出为同级目录，经仓库级属性 `$(ProtoactorRoot)`（默认 `../protoactor/`）
-   以 ProjectReference 引用；
-2. 包源封死：`nuget.config` 只认本地目录 `../aix-packages/feed`，没有网络源，feed 里没有任何 `Proto.*` 包——
-   即使手滑写了官方包名，restore 也直接报错暴露问题。
+**当前源码引用约定：** `Proto.*` 经 `$(ProtoactorRoot)`（默认 `../protoactor/`）以 `ProjectReference` 引用。`nuget.config` 负责还原第三方依赖，不负责强制这一约定；新增引用时须检查项目文件。
 
 ## 3. aix 内部分层（L0–L3）
 
@@ -216,7 +208,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | Solution | `Aix.slnx`（.NET 10 XML 格式），按包名建解决方案文件夹（`/Aix.Config/`） |
 | 包管理 | CPM：版本只登记在根 `Directory.Packages.props` |
 | 版本 | MinVer 从 git tag 推导：`1.0.100-aix.1`；未打 tag 为 `0.0.0-aix.0` |
-| 包源 | `nuget.config` 只认 `../aix-packages/feed`（本地 .nupkg 目录，随 GitLab 镜像进内网），无网络源；每项目 `packages.lock.json` 随代码提交，新增/升级包只在外网跑 `tools/update-packages.sh` |
+| 包源 | `nuget.config` 从公网 nuget.org 还原第三方依赖；每项目提交 `packages.lock.json`，日常使用 locked mode，还原依赖不涉及发包 |
 | 源码结构 | **每包自含**：顶层 `Aix.<Package>/{src, tests}`（+ 可选 `benchmarks/`，零依赖仅开发用）；不设仓库级 src/tests 平铺；跨包集成测试放顶层独立目录 |
 | 硬性边界 | ① 对外 API 不泄漏 `Proto.*` ② fork 唯一来源 ③ 仓库级基线不在项目文件重复 ④ 未经要求不 commit/push、不擅引新依赖 ⑤ 每包自含布局 |
 | 代码规范 | 单一职责；性能与优雅第一考量（热路径避免分配/LINQ、异步禁同步阻塞）；注释 XML 必填、文风口语化、自洽不引旧框架对照；框架层输出全英文；**禁止临时兼容方案**，两难须抛出沟通 |
@@ -226,7 +218,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | # | 里程碑 | 状态 |
 |---|---|---|
 | 1 | 仓库基线（net10.0 / CPM / MinVer / slnx / 包源映射） | ✅ 完成 |
-| 2 | Aix.Config 首包落地，验证全仓库发包管线 | ✅ 完成 |
+| 2 | Aix.Config 首个项目落地，验证还原、构建和测试 | ✅ 完成 |
 | 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、四阶段、编排抽象）——最难改的决定 | ⬅ 下一步 |
 | 4 | Aix.Hosting：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验 | |
 | 5 | Cluster：membership、节点信息、grain RPC，跑通最小多节点 | |

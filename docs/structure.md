@@ -13,10 +13,9 @@ XIS 组件化的四条原则继续适用：
 3. **接口实现分离**：有多种实现的库，抽象与实现分包，业务系统按需选取实现。
    与被包装对象（fork）的惯例同构：`Proto.Persistence` + `Proto.Persistence.Sqlite`、
    `Proto.Cluster` + `Proto.Cluster.Kubernetes`。
-4. **按依赖引入**：C# 中由 NuGet 体系原生替代 xis 的 manifest/CLI——
-   manifest = csproj + CPM（`Directory.Packages.props`）、update = restore、
-   release = `dotnet pack`、upload = `dotnet nuget push`（ninecell 源，见 README）。
-   不重造包管理；`Aix.Cli` 仅保留脚手架（对位 `xis init/new`）。
+4. **按依赖引入**：C# 中由 NuGet 体系管理第三方依赖：
+   manifest = csproj + CPM（`Directory.Packages.props`），update = restore。
+   Aix 暂不发布 NuGet 包；`Aix.Cli` 仅保留脚手架（对位 `xis init/new`）。
 
 ### 拆包判据（何时必须拆出实现包）
 
@@ -86,7 +85,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 
 | XIS 模块 | 去向 | aix 对位 |
 |---|---|---|
-| `xis/` CLI | 缩减 | `Aix.Cli` 只做脚手架；包管理/发布由 NuGet 体系原生替代 |
+| `xis/` CLI | 缩减 | `Aix.Cli` 只做脚手架；第三方包管理使用 NuGet |
 | `ENGINE/core` | 自建 | `Aix.Core`（防腐边界所在地） |
 | `ENGINE/booter` + `server` | 自建 | `Aix.Hosting`（Aix.Boot 流程 + 通用宿主，见「服务模型与编排」章） |
 | `ENGINE/node` | 合并 | `Aix.Cluster`（member / member kinds 表达服务分组） |
@@ -219,8 +218,8 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Aix.Config**（首包，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
-   验证全仓库发包管线
+2. **Aix.Config**（首个项目，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
+   验证还原、构建和测试
 3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
 4. **Aix.Hosting**：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验
 5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
