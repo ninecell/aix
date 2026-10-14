@@ -122,6 +122,63 @@ retainDays = 30                 # 旧文件保留天数，至少 1；不配（�
 
 路径写 `logs/game-.log`，实际文件是 `logs/game-20261014.log`（每天换一个）；同一天写满 `maxSizeMB` 后依次是 `logs/game-20261014_001.log`、`_002.log`……（不配 `maxSizeMB` 就不按大小换，一天只有一个文件）。进程重启后接着往当天最新的那个文件末尾追加，不清空。`retainDays` 按文件名里的日期算，每次换新文件时（包括启动时）删除超期的文件。
 
+### 常见场景的配置
+
+**本地开发——只看控制台，不写文件**，什么都不用配（默认就是）。
+
+**按天换文件，不限大小，永不删**，只配 path 就是它（`maxSizeMB` 默认不按大小换）：
+
+```toml
+[logging.file]
+path = "logs/game-.log"
+```
+
+**想把单日的量切成多个文件——配个大小上限**（写满 100 MB 换新文件接着写）：
+
+```toml
+[logging.file]
+path = "logs/game-.log"
+maxSizeMB = 100
+```
+
+**磁盘紧张——按大小切 + 只留 7 天**（管磁盘的是 `retainDays`）：
+
+```toml
+[logging.file]
+path = "logs/game-.log"
+maxSizeMB = 100
+retainDays = 7
+```
+
+**生产节点——不开控制台、文件留 30 天、protoactor 内部只留 warn 以上**：
+
+```toml
+[logging]
+console = false
+
+[logging.level]
+default = "info"
+"Proto" = "warn"
+
+[logging.file]
+path = "logs/game-.log"
+retainDays = 30
+```
+
+**排查问题——只给目标服务/实例开细级别**（配置常开用第一段，临时调某个实例用注释里的运行时调用）：
+
+```toml
+[logging.level]
+default = "info"
+"Game.Lobby" = "debug"      # 只有 Lobby 开 debug，其余照旧
+```
+
+```csharp
+factory.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
+```
+
+改每行长什么样（时间格式、字段增减）配 `template`，见「时间戳与输出格式」。
+
 ## 时间戳与输出格式
 
 不配 `template` 时，每行日志用默认格式（写死在 `SerilogPipeline.LineFormat`）：
