@@ -78,11 +78,11 @@ public sealed class LogFactory : ILoggerFactory
         }
 
         // 模板里没有消息字段会把日志内容静默弄丢，启动时就拦下；{Message:l} 这样带格式的也算，全是空白等于没配
-        if (!string.IsNullOrWhiteSpace(options.OutputTemplate)
-            && !options.OutputTemplate.Contains("{Message}") && !options.OutputTemplate.Contains("{Message:"))
+        if (!string.IsNullOrWhiteSpace(options.Template)
+            && !options.Template.Contains("{Message}") && !options.Template.Contains("{Message:"))
         {
             throw new ArgumentException(
-                $"Output template must contain {{Message}} (case-sensitive), but was: {options.OutputTemplate}",
+                $"Output template must contain {{Message}} (case-sensitive), but was: {options.Template}",
                 nameof(options));
         }
     }

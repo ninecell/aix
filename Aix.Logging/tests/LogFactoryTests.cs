@@ -92,34 +92,46 @@ public sealed class LogFactoryTests : IDisposable
         {
             Level = new LogLevelOptions
             {
-                Default = LogLevel.Information,
+                Default = Level.Info,
                 Categories = new()
                 {
-                    ["Noisy"] = LogLevel.Warning,
-                    ["Noisy.Detail"] = LogLevel.Debug,
-                    ["Muted"] = LogLevel.None,
+                    ["Noisy"] = Level.Warn,
+                    ["Noisy.Detail"] = Level.Debug,
+                    ["Muted"] = Level.None,
                 },
             },
         };
 
         using (var factory = new LogFactory(options))
         {
-            Write(factory, "App", LogLevel.Debug);
-            Write(factory, "App", LogLevel.Information);
-            Write(factory, "Noisy.Sub", LogLevel.Information);
-            Write(factory, "Noisy.Sub", LogLevel.Warning);
-            Write(factory, "Noisy.Detail.Inner", LogLevel.Debug);
-            Write(factory, "NoisyNeighbor", LogLevel.Information);
-            Write(factory, "Muted", LogLevel.Critical);
+            Write(factory, "App", Level.Debug);
+            Write(factory, "App", Level.Info);
+            Write(factory, "Noisy.Sub", Level.Info);
+            Write(factory, "Noisy.Sub", Level.Warn);
+            Write(factory, "Noisy.Detail.Inner", Level.Debug);
+            Write(factory, "NoisyNeighbor", Level.Info);
+            Write(factory, "Muted", Level.Fatal);
         }
 
         string[] written = ReadLines().Skip(1).Select(Message).ToArray();
         Assert.Equal(
-            new[] { "App Information", "Noisy.Sub Warning", "Noisy.Detail.Inner Debug", "NoisyNeighbor Information" },
+            new[] { "App Info", "Noisy.Sub Warn", "Noisy.Detail.Inner Debug", "NoisyNeighbor Info" },
             written);
 
-        static void Write(LogFactory factory, string category, LogLevel level) =>
-            factory.CreateLogger(category).Log(level, "{Category} {Severity}", category, level);
+        static void Write(LogFactory factory, string category, Level level) =>
+            factory.CreateLogger(category).Log((LogLevel)level, "{Category} {Severity}", category, level);
+    }
+
+    [Fact]
+    public void Level枚举_与MEL的LogLevel数字逐个对齐_强转即互译()
+    {
+        Assert.Equal((int)LogLevel.Trace, (int)Level.Trace);
+        Assert.Equal((int)LogLevel.Debug, (int)Level.Debug);
+        Assert.Equal((int)LogLevel.Information, (int)Level.Info);
+        Assert.Equal((int)LogLevel.Warning, (int)Level.Warn);
+        Assert.Equal((int)LogLevel.Error, (int)Level.Error);
+        Assert.Equal((int)LogLevel.Critical, (int)Level.Fatal);
+        Assert.Equal((int)LogLevel.None, (int)Level.None);
     }
 
     [Fact]

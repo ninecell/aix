@@ -10,10 +10,10 @@ public sealed class OutputTemplateTests : IDisposable
 
     public void Dispose() => _dir.Delete(recursive: true);
 
-    private LoggingOptions FileOnly(string outputTemplate = "") => new()
+    private LoggingOptions FileOnly(string template = "") => new()
     {
         Console = false,
-        OutputTemplate = outputTemplate,
+        Template = template,
         File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log") },
     };
 

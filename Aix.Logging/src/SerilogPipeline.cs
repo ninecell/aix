@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Configuration;
 using Serilog.Core;
@@ -33,11 +34,12 @@ internal static class SerilogPipeline
     public static Logger CreateLogger(LoggingOptions options, LogFileWriter? file, int queueCapacity)
     {
         string template = TemplateOf(options);
+        // Level 与 MEL 的 LogLevel 数字逐个对齐，强转即互译（见 Level 的注释）
         var config = new LoggerConfiguration()
-            .MinimumLevel.Is(LevelConvert.ToSerilogLevel(options.Level.Default));
+            .MinimumLevel.Is(LevelConvert.ToSerilogLevel((LogLevel)options.Level.Default));
         foreach (var (category, level) in options.Level.Categories)
         {
-            config.MinimumLevel.Override(category, LevelConvert.ToSerilogLevel(level));
+            config.MinimumLevel.Override(category, LevelConvert.ToSerilogLevel((LogLevel)level));
         }
 
         // 控制台和文件各一条队列、各一个写入线程，控制台输出慢不会拖住文件写入。
@@ -74,5 +76,5 @@ internal static class SerilogPipeline
 
     /// <summary>配置留空时用默认行格式。</summary>
     internal static string TemplateOf(LoggingOptions options) =>
-        string.IsNullOrWhiteSpace(options.OutputTemplate) ? LineFormat : options.OutputTemplate;
+        string.IsNullOrWhiteSpace(options.Template) ? LineFormat : options.Template;
 }

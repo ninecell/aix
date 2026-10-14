@@ -11,9 +11,9 @@ aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方�
 console = true              # 输出到控制台；这行不写默认也是 true
 
 [logging.level]
-default = "information"     # 全局默认级别
-"Game" = "debug"            # 只把 Game 开头的类别开到 debug
-"Proto" = "warning"         # protoactor 内部日志只留 warning 以上
+default = "info"               # 全局默认级别
+"Game" = "debug"               # 只把 Game 开头的类别开到 debug
+"Proto" = "warn"               # protoactor 内部日志只留 warn 以上
 
 [logging.file]
 path = "logs/game-.log"     # 不配 path 就不写文件
@@ -21,7 +21,7 @@ maxSizeMB = 100             # 单文件写满自动换新文件接着写
 retainDays = 30             # 不配就永不删
 ```
 
-什么都不配的默认行为：只输出到控制台、Information 及以上。
+什么都不配的默认行为：只输出到控制台、Info 及以上。
 
 ## 2. 启动（宿主代码，全进程一次）
 
@@ -88,12 +88,12 @@ System.InvalidOperationException: ...
 ```toml
 [logging]
 console = true                  # 是否输出到控制台（标准输出）。true / false，默认 true，整行不写也是 true
-outputTemplate = ""             # 自定义每行格式，控制台和文件共用；不配（默认）用下面的默认格式，写法见「时间戳与输出格式」
+template = ""                   # 自定义每行格式，控制台和文件共用；不配（默认）用下面的默认格式，写法见「时间戳与输出格式」
 
 [logging.level]
-default = "information"         # 全局默认级别，默认 information
+default = "info"                # 全局默认级别，默认 info
 "Game" = "debug"                # 其他的键都是"类别名 = 级别"：按点号前缀匹配，最长的条目赢
-"Game.Lobby" = "warning"        # 同一类名可以写多条，精确的压过宽泛的
+"Game.Lobby" = "warn"           # 同一类名可以写多条，精确的压过宽泛的
 "Noisy" = "none"                # none = 整类静音
 
 [logging.file]
@@ -110,10 +110,10 @@ retainDays = 30                 # 旧文件保留天数，至少 1；不配（�
 |---|---|
 | `trace` | 最细的跟踪信息 |
 | `debug` | 调试信息 |
-| `information` | 常规运行信息（默认级别） |
-| `warning` | 可疑但不影响运行 |
+| `info` | 常规运行信息（默认级别） |
+| `warn` | 可疑但不影响运行 |
 | `error` | 出错，当前操作失败 |
-| `critical` | 致命，整个进程/节点要完 |
+| `fatal` | 致命，整个进程/节点要完 |
 | `none` | 关闭。不用于 default（等于全关），用于单个类别=整类静音 |
 
 类别的匹配规则：按 `.` 断开做前缀匹配，最长的一条生效——`"Game" = "debug"` 作用到 `Game.Lobby`、`Game.Room.X`；同时配了 `"Game.Lobby"` 的，`Game.Lobby` 用自己那条。没配到的类别用 `default`。
@@ -124,18 +124,18 @@ retainDays = 30                 # 旧文件保留天数，至少 1；不配（�
 
 ## 时间戳与输出格式
 
-不配 `outputTemplate` 时，每行日志用默认格式（写死在 `SerilogPipeline.LineFormat`）：
+不配 `template` 时，每行日志用默认格式（写死在 `SerilogPipeline.LineFormat`）：
 
 ```
 2026-10-14 09:30:05.123 +08:00 [INF] Game.Lobby: player 1001 entered
 └── 年-月-日 时:分:秒.毫秒 ──┘└时区┘ └级别┘ └─ 类别 ─┘ └── 消息 ──┘
 ```
 
-**毫秒已经有了**（`.fff` 三位毫秒，带本地时区）。要换格式就配 `outputTemplate`，比如只要时间不要日期、精确到微秒：
+**毫秒已经有了**（`.fff` 三位毫秒，带本地时区）。要换格式就配 `template`，比如只要时间不要日期、精确到微秒：
 
 ```toml
 [logging]
-outputTemplate = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
+template = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
 ```
 
 模板就是一段普通文本，`{字段名}` 会被替换成对应内容。字段分两类：

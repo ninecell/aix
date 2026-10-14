@@ -6,17 +6,17 @@ namespace Aix.Logging;
 /// <code>
 /// [logging]
 /// console = true
-/// outputTemplate = "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
+/// template = "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
 ///
 /// [logging.level]
-/// default = "information"
-/// "Proto" = "warning"
+/// default = "info"
+/// "Proto" = "warn"
 ///
 /// [logging.file]
 /// path = "logs/game-.log"
 /// retainDays = 30
 /// </code>
-/// 什么都不配时：Information 及以上的日志输出到控制台，不写文件，用默认行格式。
+/// 什么都不配时：Info 及以上的日志输出到控制台，不写文件，用默认行格式。
 /// </summary>
 public sealed record LoggingOptions
 {
@@ -35,7 +35,7 @@ public sealed record LoggingOptions
     /// 模板里必须包含 {Message}（区分大小写，{Message:l} 这样带格式的也算），否则启动时直接报错；
     /// 结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
-    public string OutputTemplate { get; init; } = "";
+    public string Template { get; init; } = "";
 
     /// <summary>文件输出设置；<see cref="LogFileOptions.Path"/> 为空时不写文件。</summary>
     public LogFileOptions File { get; init; } = new();
