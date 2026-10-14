@@ -4,6 +4,10 @@
     <Project Path="Aix.Config/tests/Aix.Config.Tests.csproj" />
     <Project Path="Aix.Config/benchmarks/Aix.Config.Benchmarks.csproj" />
   </Folder>
+  <Folder Name="/Aix.Logging/">
+    <Project Path="Aix.Logging/src/Aix.Logging.csproj" />
+    <Project Path="Aix.Logging/tests/Aix.Logging.Tests.csproj" />
+  </Folder>
   <Folder Name="/Aix.Cli/">
     <Project Path="Aix.Cli/src/Aix.Cli.csproj" />
     <Project Path="Aix.Cli/tests/Aix.Cli.Tests.csproj" />

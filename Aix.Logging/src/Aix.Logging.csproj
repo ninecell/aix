@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- L0 纯净库：不依赖 Proto.* / Aix.*；各组件引用它写日志。
+       接口是 Microsoft.Extensions.Logging 的 ILogger（本包给 ILogger 加短名方法），输出用 Serilog 实现，只在内部使用，对外只暴露 Microsoft.Extensions.Logging 的类型 -->
+
+  <PropertyGroup>
+    <Description>Aix 日志：给 ILogger 加 Trace/Debug/Info/Warn/Error/Fatal 短名方法，按 [logging] 配置建出全进程共用的日志工厂，Serilog 实现控制台与文件输出（每路一个写入线程，队列满时等待、不丢日志）</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Sinks.Async" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Logging.Tests" />
+  </ItemGroup>
+
+</Project>

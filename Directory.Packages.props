@@ -21,6 +21,16 @@
     <PackageVersion Include="Tomlyn" Version="2.10.1" />
   </ItemGroup>
 
+  <!-- 日志（Aix.Logging）：接口用 Microsoft.Extensions.Logging 的 ILogger（附短名方法），控制台/文件输出用 Serilog -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <PackageVersion Include="Serilog" Version="4.4.0" />
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.Async" Version="2.1.0" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
+  </ItemGroup>
+
   <!-- 测试栈 -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
