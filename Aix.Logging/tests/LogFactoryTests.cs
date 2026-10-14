@@ -199,4 +199,28 @@ public sealed class LogFactoryTests : IDisposable
         Assert.Throws<ArgumentException>(() =>
             new LogFactory(FileOnly() with { File = FileOnly().File with { RetainDays = 0 } }));
     }
+
+    [Fact]
+    public void 控制台输出_按行格式写到标准输出()
+    {
+        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都在换回来的窗口里
+        var output = new StringWriter();
+        TextWriter original = Console.Out;
+        Console.SetOut(output);
+        try
+        {
+            using (var factory = new LogFactory(new LoggingOptions()))
+            {
+                factory.CreateLogger("Game.Lobby").Info("hello console");
+            }
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        Assert.Matches(
+            @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello console\r?\n$",
+            output.ToString());
+    }
 }

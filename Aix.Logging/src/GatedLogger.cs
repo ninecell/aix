@@ -13,9 +13,8 @@ internal sealed class GatedLogger : ILogger
     private readonly ILogger _inner;
     private readonly LevelTable _table;
 
-    // 缓存的解析结果与解析它时的版本号；-1 表示还没解析过
-    private int _version = -1;
-    private Level _resolved;
+    // 缓存的解析结果；null 表示还没解析过
+    private Resolved? _resolved;
 
     public GatedLogger(string name, ILogger inner, LevelTable table)
     {
@@ -32,12 +31,13 @@ internal sealed class GatedLogger : ILogger
             return false;
         }
         int version = _table.Version;
-        if (_version != version)
+        Resolved? resolved = Volatile.Read(ref _resolved);
+        if (resolved is null || resolved.Version != version)
         {
-            _resolved = _table.EffectiveLevel(_name);
-            _version = version;
+            resolved = new Resolved(version, _table.EffectiveLevel(_name));
+            Volatile.Write(ref _resolved, resolved);
         }
-        return (Level)logLevel >= _resolved;
+        return (Level)logLevel >= resolved.Level;
     }
 
     public void Log<TState>(
@@ -51,4 +51,8 @@ internal sealed class GatedLogger : ILogger
     }
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _inner.BeginScope(state);
+
+    // 版本号和级别并成一个对象，引用赋值是原子的，读到的永远是完整的一对。分成两个字段的话，
+    // 两个线程同时重新解析可能把新版本号和旧级别拼在一起缓存，错的配对会一直用到下一次改级别
+    private sealed record Resolved(int Version, Level Level);
 }
