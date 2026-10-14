@@ -1,14 +1,12 @@
 using System.Globalization;
-using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Configuration;
 using Serilog.Core;
-using Serilog.Extensions.Logging;
 
 namespace Aix.Logging;
 
 /// <summary>
-/// 把 <see cref="LoggingOptions"/> 翻译成 Serilog 的配置：级别过滤、控制台输出、文件输出。
+/// 把 <see cref="LoggingOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
 /// 每一路输出各自包一层后台队列，由各自的专用线程按进队列的先后写出去。
 /// </summary>
 internal static class SerilogPipeline
@@ -26,7 +24,7 @@ internal static class SerilogPipeline
     /// </summary>
     public const int QueueCapacity = 10_000;
 
-    /// <summary>按配置建出 Serilog 日志管道。</summary>
+    /// <summary>按配置建出 Serilog 日志管道。级别不在这里管（管道全开），由 GatedLogger 的级别闸门控制。</summary>
     /// <param name="options">日志配置。</param>
     /// <param name="file">文件输出；为 null 表示不写文件。</param>
     /// <param name="queueCapacity">每路输出的队列容量。</param>
@@ -34,13 +32,8 @@ internal static class SerilogPipeline
     public static Logger CreateLogger(LoggingOptions options, LogFileWriter? file, int queueCapacity)
     {
         string template = TemplateOf(options);
-        // Level 与 MEL 的 LogLevel 数字逐个对齐，强转即互译（见 Level 的注释）
         var config = new LoggerConfiguration()
-            .MinimumLevel.Is(LevelConvert.ToSerilogLevel((LogLevel)options.Level.Default));
-        foreach (var (category, level) in options.Level.Categories)
-        {
-            config.MinimumLevel.Override(category, LevelConvert.ToSerilogLevel((LogLevel)level));
-        }
+            .MinimumLevel.Verbose();
 
         // 控制台和文件各一条队列、各一个写入线程，控制台输出慢不会拖住文件写入。
         // blockWhenFull 必须为 true：这个包默认在队列满时直接丢弃日志

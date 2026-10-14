@@ -155,9 +155,23 @@ template = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l
 - 必须包含 `{Message}`（区分大小写；`{Message:l}` 这样带格式的也算），否则消息内容会被静默丢掉。
 - 有异常时，堆栈跟在消息后面，位置由 `{Exception}` 决定，一般放在 `{NewLine}` 之后。
 
-## 运行时调整级别（暂不支持）
+## 运行时调整级别
 
-现在级别在建工厂时一次定死，进程内改不了，要变只能改 node.toml 重启。
+级别在建工厂时读一次配置当初始值，之后可以在线改，改完下一次日志调用立即生效——不用重启、不用重建 logger，业务手里存着的 logger 字段全部继续有效：
 
-计划中的做法：Serilog 有现成的"级别开关"（`LoggingLevelSwitch`），给每个类别挂一个开关，就能在线改级别，改完即时生效、不用重建 logger、不用重启。**只调某个 service = 只调它那个类别的开关**——前提是服务用自己的名字建 logger（"名字跟组件走"这条约定也是为这个留的）。将来入口放在 Aix.Hosting 的管理端口/console 命令上，调用的就是 `factory.SetLevel("Game.Lobby", LogLevel.Debug)` 这样一个方法。
+```csharp
+factory.SetLevel(Level.Debug);                      // 全局默认
+factory.SetLevel("Game", Level.Debug);              // 所有 Game.* 类别
+factory.SetLevel("Game.Room.room-5", Level.Trace);  // 只这一个实例
+factory.ClearLevel("Game.Room.room-5");             // 删掉这条运行时条目，回落到 node.toml
+Level level = factory.GetLevel("Game.Lobby");       // 查当前生效的级别
+```
+
+规则与 [logging.level] 完全同一套：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有的用默认。所以**按实例调不需要单独的机制**——实例 logger 的名字里带上实例号（如 `Game.Room.room-5`），针对它加条目就是最长的那个，只影响它自己。
+
+边界：
+
+- 生效范围是本进程。要全集群调同一个服务，得由 Aix.Hosting 的管理命令广播到各节点（待建）。
+- 重启后回到 node.toml，运行时的改动不持久化。
+- 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `CreateLogger("Game.Room.room-5")` 就能用。
 

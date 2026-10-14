@@ -7,6 +7,8 @@ namespace Aix.Logging;
 
 /// <summary>
 /// 按 <see cref="LoggingOptions"/> 建好控制台和文件输出的日志工厂，各组件和业务代码都从它拿 <see cref="ILogger"/> 写日志。
+/// 级别判断也归它管：[logging.level] 的配置是初始级别表，运行中可用 <see cref="SetLevel(string, Level)"/> 调
+/// （含带实例号的名字，即按实例调），改完下一次日志调用立即生效，不用重建 logger。
 /// 每一路输出（控制台、文件）背后都是一条先进先出的队列加一个专用写入线程：写日志的调用只把日志放进队列，
 /// 由写入线程按进队列的先后写出去。所以再多线程同时写同一个文件也不会写乱；同一个线程（或同一个 actor）
 /// 写的日志、以及有先后因果的日志（A 写完再通知 B，B 再写），在文件里都保持先后顺序。
@@ -18,6 +20,7 @@ namespace Aix.Logging;
 public sealed class LogFactory : ILoggerFactory
 {
     private readonly SerilogLoggerFactory _factory;
+    private readonly LevelTable _levels;
     private readonly ConcurrentDictionary<string, ILogger> _loggers = new(StringComparer.Ordinal);
 
     /// <summary>按配置建好日志输出。配置了文件时会当场写入第一行，写不进去直接抛出异常。</summary>
@@ -33,6 +36,7 @@ public sealed class LogFactory : ILoggerFactory
     {
         ArgumentNullException.ThrowIfNull(options);
         Validate(options);
+        _levels = new LevelTable(options.Level.Default, options.Level.Categories);
 
         // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
         SelfLog.Enable(Console.Error);
@@ -53,7 +57,46 @@ public sealed class LogFactory : ILoggerFactory
     /// <param name="categoryName">类别名，通常是写日志那个类型的全名；按它匹配单独指定的级别。</param>
     /// <returns>写日志用的 <see cref="ILogger"/>。</returns>
     public ILogger CreateLogger(string categoryName) =>
-        _loggers.GetOrAdd(categoryName, static (name, factory) => factory.CreateLogger(name), _factory);
+        _loggers.GetOrAdd(
+            categoryName,
+            static (name, self) => new GatedLogger(name, self._factory.CreateLogger(name), self._levels),
+            this);
+
+    /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
+    /// <param name="level">新的默认级别。</param>
+    public void SetLevel(Level level) => _levels.SetDefault(level);
+
+    /// <summary>
+    /// 给一个类别名加一条或改一条级别条目，按点号前缀作用、最长的赢——和 [logging.level] 同一套规则。
+    /// 名字带实例号（如 Game.Room.room-5）就是按实例调，只影响这一个实例。
+    /// </summary>
+    /// <param name="name">类别名，或带实例号的全名。</param>
+    /// <param name="level">该名字的级别。</param>
+    /// <exception cref="ArgumentException">name 为 null 或空白。</exception>
+    public void SetLevel(string name, Level level)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
+        }
+        _levels.Set(name, level);
+    }
+
+    /// <summary>删掉一条运行时加的条目，回落到配置文件里写的级别；配置也没配就回落默认。</summary>
+    /// <param name="name">当初用 <see cref="SetLevel(string, Level)"/> 改过的名字。</param>
+    /// <exception cref="ArgumentException">name 为 null 或空白。</exception>
+    public void ClearLevel(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
+        }
+        _levels.Clear(name);
+    }
+
+    /// <summary>查一个名字当前生效的级别（配置与运行时改动算完后的结果）。</summary>
+    /// <param name="name">类别名，或带实例号的全名。</param>
+    public Level GetLevel(string name) => _levels.Effective(name);
 
     /// <summary>不支持：日志写到哪里只由 <see cref="LoggingOptions"/> 决定，不能在运行中追加输出。</summary>
     /// <param name="provider">要追加的输出。</param>
