@@ -8,7 +8,7 @@ public sealed class LevelControlTests : IDisposable
 {
     // 每行：时间 [级别] 类别: 消息
     private static readonly Regex Line = new(
-        @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[(?<level>[A-Z]{3})\] (?<category>\S+): (?<message>.*)$");
+        @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[(?<level>[A-Z]{3})\] (?<category>\S+): (?<message>.*)$");
 
     // 每个测试一个临时目录，日志文件都写在这里
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");

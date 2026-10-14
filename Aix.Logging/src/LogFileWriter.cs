@@ -18,7 +18,7 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
     private static readonly TimeSpan ReopenDelay = TimeSpan.FromSeconds(1);
 
     private const string Category = "Aix.Logging";
-    private const string TimeFormat = "yyyy-MM-dd HH:mm:ss.fff zzz";
+    private const string TimeFormat = "yyyy-MM-dd HH:mm:ss.fff";
 
     private static readonly MessageTemplateParser Parser = new();
     private static readonly MessageTemplate StartedTemplate = Parser.Parse("Logging started in process {ProcessId}");

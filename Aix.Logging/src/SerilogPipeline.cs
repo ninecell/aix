@@ -12,11 +12,11 @@ namespace Aix.Logging;
 internal static class SerilogPipeline
 {
     /// <summary>
-    /// 每行日志的格式：本地时间（到毫秒，带时区）、三个字母的级别、类别名、消息；有异常时堆栈另起行跟在后面。
+    /// 每行日志的格式：本地时间（到毫秒）、三个字母的级别、类别名、消息；有异常时堆栈另起行跟在后面。
     /// 消息里的参数按普通文本写出：字符串不加引号，枚举、时间等也不会被写成带引号的 JSON 字符串。
     /// </summary>
     public const string LineFormat =
-        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
+        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
     /// <summary>
     /// 每路输出的队列容量。队列满了写日志的调用会等待，所以它不决定丢不丢日志，

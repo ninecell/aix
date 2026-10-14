@@ -87,7 +87,7 @@ public sealed class OutputTemplateTests : IDisposable
         string[] lines = WriteAndReadBody(FileOnly(" "), logger => logger.Info("hello"));
 
         Assert.Matches(
-            @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2} \[INF\] Game\.Lobby: hello$",
+            @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello$",
             lines[0]);
     }
 
