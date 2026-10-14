@@ -123,7 +123,7 @@ public sealed class LogFactoryTests : IDisposable
     }
 
     [Fact]
-    public void Level枚举_与MEL的LogLevel数字逐个对齐_强转即互译()
+    public void Level枚举_与LogLevel数字逐个对齐_强转即互译()
     {
         Assert.Equal((int)LogLevel.Trace, (int)Level.Trace);
         Assert.Equal((int)LogLevel.Debug, (int)Level.Debug);
@@ -203,7 +203,7 @@ public sealed class LogFactoryTests : IDisposable
     [Fact]
     public void 控制台输出_按行格式写到标准输出()
     {
-        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都在换回来的窗口里
+        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都发生在换回标准输出之前
         var output = new StringWriter();
         TextWriter original = Console.Out;
         Console.SetOut(output);

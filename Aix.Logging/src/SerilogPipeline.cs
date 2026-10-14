@@ -24,7 +24,7 @@ internal static class SerilogPipeline
     /// </summary>
     public const int QueueCapacity = 10_000;
 
-    /// <summary>按配置建出 Serilog 日志管道。级别不在这里管（管道全开），由 GatedLogger 的级别闸门控制。</summary>
+    /// <summary>按配置建出 Serilog 日志管道。级别不在这里管：所有级别都放行，由 GatedLogger 在前面拦。</summary>
     /// <param name="options">日志配置。</param>
     /// <param name="file">文件输出；为 null 表示不写文件。</param>
     /// <param name="queueCapacity">每路输出的队列容量。</param>
@@ -36,7 +36,7 @@ internal static class SerilogPipeline
             .MinimumLevel.Verbose();
 
         // 控制台和文件各一条队列、各一个写入线程，控制台输出慢不会拖住文件写入。
-        // blockWhenFull 必须为 true：这个包默认在队列满时直接丢弃日志
+        // blockWhenFull 必须为 true：Serilog.Sinks.Async 默认在队列满时直接丢弃日志
         if (options.Console)
         {
             config.WriteTo.Async(

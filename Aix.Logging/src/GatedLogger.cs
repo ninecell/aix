@@ -4,7 +4,7 @@ namespace Aix.Logging;
 
 /// <summary>
 /// 包在真正写日志的 logger 前面的级别闸门：先查级别表，不够级别的当场返回，连日志对象都不生成。
-/// 级别表没变时解析结果缓存在手里，热路径就是一次版本号比对加一次枚举比较。
+/// 级别表没变时解析结果缓存在手里，每条日志判断级别时就是一次版本号比对加一次枚举比较。
 /// Microsoft.Extensions.Logging 的 Log 扩展方法不先查 IsEnabled，所以 Log 里也要再拦一次。
 /// </summary>
 internal sealed class GatedLogger : ILogger

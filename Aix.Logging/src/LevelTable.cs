@@ -8,7 +8,7 @@ namespace Aix.Logging;
 /// 每个 GatedLogger 拿它当放行依据。运行时改动（<see cref="SetLevel"/>/<see cref="ClearLevel"/>/
 /// <see cref="SetDefaultLevel"/>）对下一次日志调用立即生效。
 /// 解析规则与配置一致：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有就用默认。
-/// 读路径无锁——每次改动递增 <see cref="Version"/>，闸门发现版本变了才重新解析一次并缓存。
+/// 判断级别时不加锁——每次改动递增 <see cref="Version"/>，闸门发现版本变了才重新解析一次并缓存。
 /// </summary>
 internal sealed class LevelTable
 {

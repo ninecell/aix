@@ -127,7 +127,7 @@ public sealed class LevelControlTests : IDisposable
     }
 
     [Fact]
-    public void MEL的Log直调也被闸门拦住()
+    public void 不走短名直接调Log也被闸门拦住()
     {
         using (var factory = new LogFactory(FileOnly()))
         {
