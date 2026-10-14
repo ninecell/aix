@@ -82,3 +82,82 @@ System.InvalidOperationException: ...
 - **级别没开时不产生日志对象**，关着的级别一次调用就返回。
 - **顺序和完整性不用管**：多条日志谁先调用谁先落盘，同一个 actor 写的顺序一定保持；队列满了调用会等而不是丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。
 - 第 1、2 步将来由 Aix.Hosting 包掉（建好工厂后交给 `Proto.Log.SetLoggerFactory`，让 protoactor 内部日志走同一条管道），业务代码永远只写第 3 步。
+
+## 配置参数一览
+
+```toml
+[logging]
+console = true                  # 是否输出到控制台（标准输出）。true / false，默认 true，整行不写也是 true
+outputTemplate = ""             # 自定义每行格式，控制台和文件共用；不配（默认）用下面的默认格式，写法见「时间戳与输出格式」
+
+[logging.level]
+default = "information"         # 全局默认级别，默认 information
+"Game" = "debug"                # 其他的键都是"类别名 = 级别"：按点号前缀匹配，最长的条目赢
+"Game.Lobby" = "warning"        # 同一类名可以写多条，精确的压过宽泛的
+"Noisy" = "none"                # none = 整类静音
+
+[logging.file]
+path = "logs/game-.log"         # 文件路径，文件名里会插入日期；不配 path 就不写文件
+maxSizeMB = 100                 # 单文件大小上限，MB，至少 1，默认 100；写满换新文件接着写
+retainDays = 30                 # 旧文件保留天数，至少 1；不配（默认）一个都不删
+```
+
+### 级别的取值
+
+级别值写名字，不分大小写，从细到粗：
+
+| 值 | 含义 |
+|---|---|
+| `trace` | 最细的跟踪信息 |
+| `debug` | 调试信息 |
+| `information` | 常规运行信息（默认级别） |
+| `warning` | 可疑但不影响运行 |
+| `error` | 出错，当前操作失败 |
+| `critical` | 致命，整个进程/节点要完 |
+| `none` | 关闭。不用于 default（等于全关），用于单个类别=整类静音 |
+
+类别的匹配规则：按 `.` 断开做前缀匹配，最长的一条生效——`"Game" = "debug"` 作用到 `Game.Lobby`、`Game.Room.X`；同时配了 `"Game.Lobby"` 的，`Game.Lobby` 用自己那条。没配到的类别用 `default`。
+
+### 文件的行为
+
+路径写 `logs/game-.log`，实际文件是 `logs/game-20261014.log`（每天换一个）；同一天写满 `maxSizeMB` 后依次是 `logs/game-20261014_001.log`、`_002.log`……进程重启后接着往当天最新的那个文件末尾追加，不清空。`retainDays` 按文件名里的日期算，每次换新文件时（包括启动时）删除超期的文件。
+
+## 时间戳与输出格式
+
+不配 `outputTemplate` 时，每行日志用默认格式（写死在 `SerilogPipeline.LineFormat`）：
+
+```
+2026-10-14 09:30:05.123 +08:00 [INF] Game.Lobby: player 1001 entered
+└── 年-月-日 时:分:秒.毫秒 ──┘└时区┘ └级别┘ └─ 类别 ─┘ └── 消息 ──┘
+```
+
+**毫秒已经有了**（`.fff` 三位毫秒，带本地时区）。要换格式就配 `outputTemplate`，比如只要时间不要日期、精确到微秒：
+
+```toml
+[logging]
+outputTemplate = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
+```
+
+模板就是一段普通文本，`{字段名}` 会被替换成对应内容。字段分两类：
+
+| 字段 | 内容 | 说明 |
+|---|---|---|
+| `{Timestamp:格式}` | 时间 | 格式是 C# 日期格式串：`HH:mm:ss.fff` 毫秒、`HH:mm:ss.ffffff` 微秒，加 `zzz` 带时区 |
+| `{Level:u3}` | 级别 | 固定三个字母，如 `INF`、`ERR` |
+| `{SourceContext}` | 类别名 | 即 `CreateLogger("Game.Lobby")` 传的名字 |
+| `{Message:l}` | 消息 | `:l` 表示参数值不转义、按原文输出，写消息模板时一般都带上 |
+| `{Exception}` | 异常堆栈 | 没有异常时为空，所以可以常驻模板 |
+| `{NewLine}` | 换行 | 结尾要自己带，控制台和文件都**不会**自动换行，漏了整篇日志会挤成一行 |
+| 其他任何名字 | 这条日志的事件属性 | 来自消息模板里的参数名，如消息写 `"player {Id} entered"`，模板里就能用 `{Id}`；这条日志没有的属性渲染成空 |
+
+两条规则，违反第一条启动时直接报错：
+
+- 必须包含 `{Message}`（区分大小写；`{Message:l}` 这样带格式的也算），否则消息内容会被静默丢掉。
+- 有异常时，堆栈跟在消息后面，位置由 `{Exception}` 决定，一般放在 `{NewLine}` 之后。
+
+## 运行时调整级别（暂不支持）
+
+现在级别在建工厂时一次定死，进程内改不了，要变只能改 node.toml 重启。
+
+计划中的做法：Serilog 有现成的"级别开关"（`LoggingLevelSwitch`），给每个类别挂一个开关，就能在线改级别，改完即时生效、不用重建 logger、不用重启。**只调某个 service = 只调它那个类别的开关**——前提是服务用自己的名字建 logger（"名字跟组件走"这条约定也是为这个留的）。将来入口放在 Aix.Hosting 的管理端口/console 命令上，调用的就是 `factory.SetLevel("Game.Lobby", LogLevel.Debug)` 这样一个方法。
+

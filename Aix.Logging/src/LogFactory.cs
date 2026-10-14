@@ -37,7 +37,7 @@ public sealed class LogFactory : ILoggerFactory
         // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
         SelfLog.Enable(Console.Error);
 
-        LogFileWriter? file = options.File.Path.Length == 0 ? null : OpenFile(options.File);
+        LogFileWriter? file = options.File.Path.Length == 0 ? null : OpenFile(options.File, SerilogPipeline.TemplateOf(options));
         try
         {
             _factory = new SerilogLoggerFactory(SerilogPipeline.CreateLogger(options, file, queueCapacity), dispose: true);
@@ -76,12 +76,21 @@ public sealed class LogFactory : ILoggerFactory
             throw new ArgumentException(
                 $"Log file retention must be at least 1 day, but was {options.File.RetainDays}", nameof(options));
         }
+
+        // 模板里没有消息字段会把日志内容静默弄丢，启动时就拦下；{Message:l} 这样带格式的也算，全是空白等于没配
+        if (!string.IsNullOrWhiteSpace(options.OutputTemplate)
+            && !options.OutputTemplate.Contains("{Message}") && !options.OutputTemplate.Contains("{Message:"))
+        {
+            throw new ArgumentException(
+                $"Output template must contain {{Message}} (case-sensitive), but was: {options.OutputTemplate}",
+                nameof(options));
+        }
     }
 
-    private static LogFileWriter OpenFile(LogFileOptions options)
+    private static LogFileWriter OpenFile(LogFileOptions options, string outputTemplate)
     {
         var writer = new LogFileWriter(
-            options.Path, () => SerilogPipeline.CreateFileSink(options), TimeProvider.System, Console.Error);
+            options.Path, () => SerilogPipeline.CreateFileSink(options, outputTemplate), TimeProvider.System, Console.Error);
         writer.Start();
         return writer;
     }

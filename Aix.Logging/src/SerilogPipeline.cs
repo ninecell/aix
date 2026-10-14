@@ -32,6 +32,7 @@ internal static class SerilogPipeline
     /// <returns>建好的 Serilog 日志对象，释放它会写完队列里剩下的日志并关闭输出。</returns>
     public static Logger CreateLogger(LoggingOptions options, LogFileWriter? file, int queueCapacity)
     {
+        string template = TemplateOf(options);
         var config = new LoggerConfiguration()
             .MinimumLevel.Is(LevelConvert.ToSerilogLevel(options.Level.Default));
         foreach (var (category, level) in options.Level.Categories)
@@ -44,7 +45,7 @@ internal static class SerilogPipeline
         if (options.Console)
         {
             config.WriteTo.Async(
-                to => to.Console(outputTemplate: LineFormat, formatProvider: CultureInfo.InvariantCulture),
+                to => to.Console(outputTemplate: template, formatProvider: CultureInfo.InvariantCulture),
                 bufferSize: queueCapacity,
                 blockWhenFull: true);
         }
@@ -57,11 +58,12 @@ internal static class SerilogPipeline
 
     /// <summary>新建一个按天、按大小换文件的 Serilog 文件写入器；它在第一次写入时才真正打开文件。</summary>
     /// <param name="options">文件输出设置。</param>
+    /// <param name="outputTemplate">每行日志的格式。</param>
     /// <returns>文件写入器。</returns>
-    public static ILogEventSink CreateFileSink(LogFileOptions options) =>
+    public static ILogEventSink CreateFileSink(LogFileOptions options, string outputTemplate) =>
         LoggerSinkConfiguration.CreateSink(to => to.File(
             options.Path,
-            outputTemplate: LineFormat,
+            outputTemplate: outputTemplate,
             formatProvider: CultureInfo.InvariantCulture,
             rollingInterval: RollingInterval.Day,
             // 以下三项改掉的都是会丢日志的默认值：默认写满 1 GB 就停写到第二天、默认只留最近 31 个文件
@@ -69,4 +71,8 @@ internal static class SerilogPipeline
             rollOnFileSizeLimit: true,
             retainedFileCountLimit: null,
             retainedFileTimeLimit: options.RetainDays is int days ? TimeSpan.FromDays(days) : null));
+
+    /// <summary>配置留空时用默认行格式。</summary>
+    internal static string TemplateOf(LoggingOptions options) =>
+        string.IsNullOrWhiteSpace(options.OutputTemplate) ? LineFormat : options.OutputTemplate;
 }
