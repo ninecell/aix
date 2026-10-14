@@ -15,7 +15,7 @@ public sealed class LogFactoryTests : IDisposable
 
     public void Dispose() => _dir.Delete(recursive: true);
 
-    private LoggingOptions FileOnly(int maxSizeMB = 100) => new()
+    private LoggingOptions FileOnly(int? maxSizeMB = null) => new()
     {
         Console = false,
         File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log"), MaxSizeMB = maxSizeMB },
@@ -169,6 +169,27 @@ public sealed class LogFactoryTests : IDisposable
 
         var e = Assert.Throws<IOException>(() => new LogFactory(options));
         Assert.StartsWith("Cannot write log file", e.Message);
+    }
+
+    [Fact]
+    public void 滚动_不配大小上限_只按天换文件()
+    {
+        const int count = 1500;
+        string padding = new('x', 1000);
+
+        // 每条约 1 KB，共约 1.5 MB；不配上限时全部进当天同一个文件
+        using (var factory = new LogFactory(FileOnly()))
+        {
+            ILogger logger = factory.CreateLogger("Roll");
+            for (int seq = 0; seq < count; seq++)
+            {
+                logger.Info("{Seq} {Padding}", seq, padding);
+            }
+        }
+
+        Assert.Single(_dir.GetFiles("test-*.log"));
+        int[] written = ReadLines().Skip(1).Select(line => int.Parse(Message(line).Split(' ')[0])).ToArray();
+        Assert.Equal(Enumerable.Range(0, count), written);
     }
 
     [Fact]

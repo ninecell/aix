@@ -109,10 +109,10 @@ public sealed class LogFactory : ILoggerFactory
 
     private static void Validate(LoggingOptions options)
     {
-        if (options.File.MaxSizeMB < 1)
+        if (options.File.MaxSizeMB is int maxSize && maxSize < 1)
         {
             throw new ArgumentException(
-                $"Log file size limit must be at least 1 MB, but was {options.File.MaxSizeMB}", nameof(options));
+                $"Log file size limit must be at least 1 MB when set, but was {maxSize}", nameof(options));
         }
         if (options.File.RetainDays < 1)
         {

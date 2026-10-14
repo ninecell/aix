@@ -51,21 +51,25 @@ internal static class SerilogPipeline
         return config.CreateLogger();
     }
 
-    /// <summary>新建一个按天、按大小换文件的 Serilog 文件写入器；它在第一次写入时才真正打开文件。</summary>
+    /// <summary>新建一个按天、按大小（配了的话）换文件的 Serilog 文件写入器；它在第一次写入时才真正打开文件。</summary>
     /// <param name="options">文件输出设置。</param>
     /// <param name="outputTemplate">每行日志的格式。</param>
     /// <returns>文件写入器。</returns>
-    public static ILogEventSink CreateFileSink(LogFileOptions options, string outputTemplate) =>
-        LoggerSinkConfiguration.CreateSink(to => to.File(
+    public static ILogEventSink CreateFileSink(LogFileOptions options, string outputTemplate)
+    {
+        // 不配 maxSizeMB 就不限大小，只按天换
+        long? sizeLimitBytes = options.MaxSizeMB is int mb ? mb * 1024L * 1024L : null;
+        return LoggerSinkConfiguration.CreateSink(to => to.File(
             options.Path,
             outputTemplate: outputTemplate,
             formatProvider: CultureInfo.InvariantCulture,
             rollingInterval: RollingInterval.Day,
-            // 以下三项改掉的都是会丢日志的默认值：默认写满 1 GB 就停写到第二天、默认只留最近 31 个文件
-            fileSizeLimitBytes: options.MaxSizeMB * 1024L * 1024L,
-            rollOnFileSizeLimit: true,
+            // 以下改掉的都是会丢日志的默认值：默认写满 1 GB 就停写到第二天、默认只留最近 31 个文件
+            fileSizeLimitBytes: sizeLimitBytes,
+            rollOnFileSizeLimit: sizeLimitBytes is not null,
             retainedFileCountLimit: null,
             retainedFileTimeLimit: options.RetainDays is int days ? TimeSpan.FromDays(days) : null));
+    }
 
     /// <summary>配置留空时用默认行格式。</summary>
     internal static string TemplateOf(LoggingOptions options) =>
