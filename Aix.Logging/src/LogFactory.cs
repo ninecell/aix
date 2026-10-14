@@ -64,7 +64,7 @@ public sealed class LogFactory : ILoggerFactory
 
     /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
     /// <param name="level">新的默认级别。</param>
-    public void SetLevel(Level level) => _levels.SetDefault(level);
+    public void SetLevel(Level level) => _levels.SetDefaultLevel(level);
 
     /// <summary>
     /// 给一个类别名加一条或改一条级别条目，按点号前缀作用、最长的赢——和 [logging.level] 同一套规则。
@@ -79,7 +79,7 @@ public sealed class LogFactory : ILoggerFactory
         {
             throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
         }
-        _levels.Set(name, level);
+        _levels.SetLevel(name, level);
     }
 
     /// <summary>删掉一条运行时加的条目，回落到配置文件里写的级别；配置也没配就回落默认。</summary>
@@ -91,12 +91,12 @@ public sealed class LogFactory : ILoggerFactory
         {
             throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
         }
-        _levels.Clear(name);
+        _levels.ClearLevel(name);
     }
 
     /// <summary>查一个名字当前生效的级别（配置与运行时改动算完后的结果）。</summary>
     /// <param name="name">类别名，或带实例号的全名。</param>
-    public Level GetLevel(string name) => _levels.Effective(name);
+    public Level GetLevel(string name) => _levels.EffectiveLevel(name);
 
     /// <summary>不支持：日志写到哪里只由 <see cref="LoggingOptions"/> 决定，不能在运行中追加输出。</summary>
     /// <param name="provider">要追加的输出。</param>

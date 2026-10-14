@@ -34,7 +34,7 @@ internal sealed class GatedLogger : ILogger
         int version = _table.Version;
         if (_version != version)
         {
-            _resolved = _table.Effective(_name);
+            _resolved = _table.EffectiveLevel(_name);
             _version = version;
         }
         return (Level)logLevel >= _resolved;
