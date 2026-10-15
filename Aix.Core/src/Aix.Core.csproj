@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- L1 防腐核心：把 Proto.Actor 包装成 aix 自己的 service/message 抽象；对外 API 只出现 Aix.* 类型，
+       任何 Proto.* 类型都不得出现在公共签名里（AGENTS.md 硬性边界 #1）。
+       直接引用 Proto.Actor、Proto.Remote、Proto.Cluster 三个官方包：aix 的 service 要做到按名字全局定位、
+       第一次被调用时自动创建，这套机制在 Proto.Actor 里只有 Cluster 提供，而 Cluster 又必须配 Remote；
+       单进程部署也走同一条路，只是配成单节点。 -->
+
+  <PropertyGroup>
+    <Description>Aix 核心：service/message 抽象，包装 Proto.Actor（含 Remote 与 Cluster），对外不暴露 Proto.* 类型</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Proto.Actor" />
+    <PackageReference Include="Proto.Remote" />
+    <PackageReference Include="Proto.Cluster" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Core.Tests" />
+  </ItemGroup>
+
+</Project>

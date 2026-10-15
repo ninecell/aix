@@ -61,7 +61,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 └─ Aix.Protocol.MemoryPack/  # 可选实现，后置
 
 ── L1 防腐核心 ──
-└─ Aix.Core/                 # service/message 抽象，包装 Proto.Actor；中间件挂钩
+└─ Aix.Core/                 # service/message 抽象，包装 Proto.Actor；中间件挂钩（骨架已落地：工程、Proto.* 依赖、锁文件，尚无代码）
 
 ── L2 组件（依赖 Core 与 L0；抽象/实现分离处）──
 ├─ Aix.Cluster/              # 集群抽象：membership、节点信息、grain RPC（包装 Proto.Cluster）

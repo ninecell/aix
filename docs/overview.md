@@ -72,7 +72,7 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 | L0 | Aix.Datasheet | 数值表加载/校验/热更 | 规划 |
 | L0 | Aix.Ranker | 跳表排行结构 | 规划 |
 | L0 | Aix.Protocol / .Protobuf / .MemoryPack | 序列化/消息抽象与实现（客户端可共用） | 规划 |
-| L1 | Aix.Core | service/message 抽象，包装 Proto.Actor；防腐边界所在地 | 规划（里程碑 3） |
+| L1 | Aix.Core | service/message 抽象，包装 Proto.Actor；防腐边界所在地 | 骨架已落地（工程、Proto.* 1.8.0 依赖、锁文件，尚无代码）；里程碑 3 进行中 |
 | L2 | Aix.Cluster / .Seed / .Kubernetes | membership、节点信息、grain RPC（包装 Proto.Cluster） | 规划 |
 | L2 | Aix.Timer | 定时/调度组件 | 规划 |
 | L2 | Aix.Telemetry | OTel 默认配置 + 消息耗时统计 | 规划 |
@@ -220,7 +220,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 |---|---|---|
 | 1 | 仓库基线（net10.0 / CPM / MinVer / slnx / 包源映射） | ✅ 完成 |
 | 2 | Aix.Config 首个项目落地，验证还原、构建和测试 | ✅ 完成 |
-| 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、四阶段、编排抽象）——最难改的决定 | ⬅ 下一步 |
+| 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、四阶段、编排抽象）——最难改的决定 | ⬅ 进行中（工程骨架已落地） |
 | 4 | Aix.Hosting：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验 | |
 | 5 | Cluster：membership、节点信息、grain RPC，跑通最小多节点 | |
 | 6 | Protocol + Gateway：打通客户端接入闭环 | |
