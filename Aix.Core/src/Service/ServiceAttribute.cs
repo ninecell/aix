@@ -10,6 +10,7 @@ public sealed class ServiceAttribute : Attribute
 
     /// <summary>
     /// 服务类型。
+    /// 唯一，不允许两个不同的 service class 使用同一个 kind。
     /// </summary>
     public required string Kind { get; init; }
 
