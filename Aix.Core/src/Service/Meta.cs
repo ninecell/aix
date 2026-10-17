@@ -6,14 +6,14 @@ namespace Aix.Core.Service;
 /// 它们属于运行期实例，由激活流程在实例出生时分配。
 /// 热更安全，不会 keep 住业务层的类型。
 /// </summary>
-public readonly struct ServiceMeta(string kind)
+public readonly struct Meta
 {
     // 结构体带字段初始化器必须有显式构造函数(CS8983)。
 
     /// <summary>
     /// 服务类型。
     /// </summary>
-    public required string Kind { get; init; } = kind;
+    public required string Kind { get; init; }
 
     /// <summary>
     /// 服务实例数量。
@@ -25,5 +25,12 @@ public readonly struct ServiceMeta(string kind)
     /// 本服务依赖的服务类型。
     /// 没有依赖时是空数组，不会是 null。
     /// </summary>
-    public string[] Depends { get; init; } = [];
+    public string[] Depends { get; init; }
+
+    /// <summary>
+    /// 服务实例启动权重，在服务编排时才赋值
+    /// </summary>
+    public int Weight { get; init; }
+
+    public bool IsSingleton() => Amount == Amounts.Singleton;
 }

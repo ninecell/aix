@@ -1,13 +1,6 @@
-using System.Collections.Generic;
 using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
 using Aix.Core.Service;
 using Proto;
-using Proto.Cluster;
-using Proto.Cluster.SingleNode;
-using Proto.Remote;
-using Proto.Remote.GrpcNet;
 
 namespace Aix.Core;
 
@@ -56,14 +49,14 @@ internal static class Runtime
         var kinds = new HashSet<string>();
         foreach (var type in serviceTypes)
         {
-            var meta = ServiceMetaResolver.Resolve(type);
+            var meta = MetaResolver.Resolve(type);
             if (!kinds.Add(meta.Kind))
             {
                 throw new InvalidOperationException(
                     $"Duplicate service kind '{meta.Kind}': kind must be unique across all services.");
             }
 
-            config = config.WithClusterKind(meta.Kind, ServiceActor.CreateProps(meta));
+            config = config.WithClusterKind(meta.Kind, Service.Runtime.CreateProps(meta));
         }
 
         var system = new ActorSystem();
@@ -84,7 +77,7 @@ internal static class Runtime
     /// <param name="kind">服务类型字符串。</param>
     /// <param name="identity">实例唯一标识字符串。</param>
     /// <exception cref="InvalidOperationException">运行时未启动，或激活失败。</exception>
-    public static async Task<PID> ActivateAsync(string kind, string identity)
+    public static async Task<PID> ActivateAsync(string kind, Identity identity)
     {
         if (_start is null)
         {

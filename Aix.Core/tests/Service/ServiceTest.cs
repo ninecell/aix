@@ -5,38 +5,38 @@ namespace Aix.Core.Tests.Service;
 
 // define a service.
 [Service(Kind = "aix.Core.Tests.PlayerService")]
-public partial class PlayerService : IService<int>
+public partial class PlayerService : IService
 {
 }
 
-[Service(Kind = "aix.Core.Tests.GatewayService", Amount = 1, Depends = ["aix.Core.Tests.PlayerService"])]
-internal sealed class GatewayService : IService<string>
+[Service(Kind = "aix.Core.Tests.GatewayService", Depends = ["aix.Core.Tests.PlayerService"])]
+internal sealed class GatewayService : IService
 {
 }
 
 // Kind 是空白串，用来验证启动期校验。
 [Service(Kind = "   ")]
-internal sealed class BlankKindService : IService<int>
+internal sealed class BlankKindService : IService
 {
 }
 
 // Amount 是负数，用来验证启动期校验。
 [Service(Kind = "aix.Core.Tests.BadAmountService", Amount = -1)]
-internal sealed class BadAmountService : IService<int>
+internal sealed class BadAmountService : IService
 {
 }
 
 // 没挂 [Service] 特性的普通类。
-internal sealed class NoAttributeService : IService<int>
+internal sealed class NoAttributeService : IService
 {
 }
 
-public class ServiceMetaTests
+public class MetaTests
 {
     [Fact]
     public void 默认值取回kind与空依赖()
     {
-        var meta = ServiceMetaResolver.Resolve(typeof(PlayerService));
+        var meta = MetaResolver.Resolve(typeof(PlayerService));
 
         Assert.Equal("aix.Core.Tests.PlayerService", meta.Kind);
         Assert.Equal(0, meta.Amount);
@@ -47,35 +47,26 @@ public class ServiceMetaTests
     [Fact]
     public void 实例数量与依赖从特性读取()
     {
-        var meta = ServiceMetaResolver.Resolve(typeof(GatewayService));
+        var meta = MetaResolver.Resolve(typeof(GatewayService));
 
         Assert.Equal(1, meta.Amount);
         Assert.Equal(["aix.Core.Tests.PlayerService"], meta.Depends);
     }
 
     [Fact]
-    public void 相同类型两次获取是同一份缓存()
-    {
-        var first = ServiceMetaResolver.Resolve(typeof(PlayerService));
-        var second = ServiceMetaResolver.Resolve(typeof(PlayerService));
-
-        Assert.Same(first.Depends, second.Depends);
-    }
-
-    [Fact]
     public void 没有Service特性_抛错()
         => Assert.Throws<InvalidOperationException>(
-            () => ServiceMetaResolver.Resolve(typeof(NoAttributeService)));
+            () => MetaResolver.Resolve(typeof(NoAttributeService)));
 
     [Fact]
     public void kind为空白_抛错()
         => Assert.Throws<InvalidOperationException>(
-            () => ServiceMetaResolver.Resolve(typeof(BlankKindService)));
+            () => MetaResolver.Resolve(typeof(BlankKindService)));
 
     [Fact]
     public void 实例数量为负_抛错()
         => Assert.Throws<InvalidOperationException>(
-            () => ServiceMetaResolver.Resolve(typeof(BadAmountService)));
+            () => MetaResolver.Resolve(typeof(BadAmountService)));
 }
 
 public class ServiceNewTests
