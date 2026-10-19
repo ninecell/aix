@@ -1,3 +1,4 @@
+using Aix.Core.Runtime;
 using Aix.Core.Service;
 using Proto;
 
@@ -6,7 +7,7 @@ namespace Aix.Core;
 /// <summary>
 /// Service facade apis.
 /// </summary>
-public partial class Services
+public class Services
 {
     private static readonly ActorSystem System = new();
 
@@ -15,16 +16,30 @@ public partial class Services
     /// 若该实例已在运行,直接复用,不会产生第二个实例。
     /// </summary>
     /// <param name="identity">service identity</param>
+    /// <param name="args">启动参数</param>
     /// <typeparam name="T">service class type</typeparam>
     /// <returns>该服务实例的引用。</returns>
     public static async Task<Reference> New<T>(Identity identity, object? args) where T : IService
     {
-        var meta = MetaResolver.Resolve(typeof(T));
-        var birth = new Birth(meta.Kind, identity, args);
+        var meta = Meta.Resolve(typeof(T));
+        var kind = meta.Kind;
 
-        var props = Props.FromProducer(() => new Service.Runtime(typeof(T), birth));
+        // 如果要重启服务,走 restart 接口
+        if (Reference.Exists(kind, identity))
+        {
+            var cname = typeof(T).FullName;
+            throw new InvalidDataException($"Service already exists: {kind}<{identity}>, class: {cname}");
+        }
+
+        var context = new Context(kind, identity);
+        var props = Props.FromProducer(() => new Runtime<T>(context));
         var pid = System.Root.Spawn(props);
-        return new Reference(meta, identity, pid);
+        var reference = new Reference(kind, identity, pid);
+        // add to registry
+        Reference.Add(reference);
+
+        // TODO 发送 Init 命令,让服务完成自身初始化
+        return reference;
     }
 
 
@@ -37,12 +52,12 @@ public partial class Services
     /// <exception cref="NotImplementedException"></exception>
     public static Task<Reference> New<T>(object? args) where T : IService
     {
-        var meta = MetaResolver.Resolve(typeof(T));
+        var meta = Meta.Resolve(typeof(T));
         var id = Identity.Next(meta);
-        return New<T>(id);
+        return New<T>(id, args);
     }
 
-    public static Reference Ref<T>() where T : IService
+    public static Reference Get<T>() where T : IService
     {
         throw new NotImplementedException();
     }

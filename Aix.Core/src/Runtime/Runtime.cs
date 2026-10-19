@@ -1,23 +1,22 @@
 ﻿using Proto;
 using MessageContext = Proto.IContext;
 
-namespace Aix.Core.Service;
+namespace Aix.Core.Runtime;
 
 /// <summary>
 /// aix 框架与 proto.actor 的连接层。
 /// 每个 `aix service` 在运行层面来看,都是由 `runtime` 来负责消息调度的
 /// </summary>
-internal sealed class Runtime : IActor
+public sealed partial class Runtime<T> : IActor
 {
-    // target service class meta.
-    private Meta _meta;
-    private Type _service;
     private Context _context;
+    // target service class meta.
+    private Type _type;
 
-    internal Runtime(Type serviceClass, Identity identity)
+    internal Runtime(Context context)
     {
-        _service = serviceClass;
-        _meta = MetaResolver.Resolve(serviceClass);
+        _context = context;
+        _type = typeof(T);
     }
 
     public Task ReceiveAsync(MessageContext context)
@@ -31,10 +30,5 @@ internal sealed class Runtime : IActor
 
         // 业务消息：分派给 handler 表处理(handler 表还没建)
         throw new NotImplementedException();
-    }
-
-    internal Reference Init()
-    {
-
     }
 }
