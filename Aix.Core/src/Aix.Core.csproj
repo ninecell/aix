@@ -20,4 +20,8 @@
     <InternalsVisibleTo Include="Aix.Core.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj" />
+  </ItemGroup>
+
 </Project>
