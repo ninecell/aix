@@ -26,6 +26,11 @@
     <PackageVersion Include="Tomlyn" Version="2.10.1" />
   </ItemGroup>
 
+  <!-- 序列化（Aix.Core）：业务消息对象与状态格子变字节用 MemoryPack -->
+  <ItemGroup>
+    <PackageVersion Include="MemoryPack" Version="1.21.4" />
+  </ItemGroup>
+
   <!-- 日志（Aix.Logging）：接口用 Microsoft.Extensions.Logging 的 ILogger（附短名方法），控制台/文件输出用 Serilog -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
