@@ -1,6 +1,6 @@
 ﻿namespace Aix.Core.Runtime;
 
-public partial class Runtime<T>
+public partial class Runtime
 {
     internal void Exit()
     {

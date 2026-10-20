@@ -1,5 +1,6 @@
-using Aix.Core.Runtime;
 using Aix.Core.Service;
+using Aix.Core.Runtime;
+using Aix.Logging;
 using Proto;
 
 namespace Aix.Core;
@@ -7,7 +8,7 @@ namespace Aix.Core;
 /// <summary>
 /// Service facade apis.
 /// </summary>
-public class Services
+public static class Services
 {
     private static readonly ActorSystem System = new();
 
@@ -19,9 +20,10 @@ public class Services
     /// <param name="args">启动参数</param>
     /// <typeparam name="T">service class type</typeparam>
     /// <returns>该服务实例的引用。</returns>
-    public static async Task<Reference> New<T>(Identity identity, object? args) where T : IService
+    public static async Task<Reference> New<T>(Identity identity, object? args) where T : ServiceBase
     {
-        var meta = Meta.Resolve(typeof(T));
+        var type = typeof(T);
+        var meta = Meta.Resolve(type);
         var kind = meta.Kind;
 
         // 如果要重启服务,走 restart 接口
@@ -31,8 +33,7 @@ public class Services
             throw new InvalidDataException($"Service already exists: {kind}<{identity}>, class: {cname}");
         }
 
-        var context = new Context(kind, identity);
-        var props = Props.FromProducer(() => new Runtime<T>(context));
+        var props = Props.FromProducer(() => new Runtime.Runtime(type, kind, identity));
         var pid = System.Root.Spawn(props);
         var reference = new Reference(kind, identity, pid);
         // add to registry
@@ -50,14 +51,14 @@ public class Services
     /// <typeparam name="T">Service class</typeparam>
     /// <returns></returns>
     /// <exception cref="NotImplementedException"></exception>
-    public static Task<Reference> New<T>(object? args) where T : IService
+    public static Task<Reference> New<T>(object? args) where T : ServiceBase
     {
         var meta = Meta.Resolve(typeof(T));
         var id = Identity.Next(meta);
         return New<T>(id, args);
     }
 
-    public static Reference Get<T>() where T : IService
+    public static Reference Get<T>() where T : ServiceBase
     {
         throw new NotImplementedException();
     }

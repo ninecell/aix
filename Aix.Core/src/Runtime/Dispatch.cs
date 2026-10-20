@@ -1,15 +1,10 @@
-﻿using Aix.Core.Messaging;
-using Proto;
-using MessageContext = Proto.IContext;
+﻿using Proto;
 
 namespace Aix.Core.Runtime;
 
 // service message dispatcher
 
-public partial class Runtime<T>
+public partial class Runtime
 {
-    internal async Task<Response> Dispatch(MessageContext context)
-    {
-        throw new NotImplementedException();
-    }
+
 }

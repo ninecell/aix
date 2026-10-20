@@ -4,41 +4,36 @@ using Xunit;
 namespace Aix.Core.Tests.Service;
 
 // define a service.
-[Service(Kind = "aix.Core.Tests.PlayerService")]
-public partial class PlayerService : IService
+[Service(Kind = "Tests.PlayerService")]
+public partial class PlayerService : ServiceBase
 {
+    public static void Test()
+    {
+    }
 }
 
-[Service(Kind = "aix.Core.Tests.GatewayService", Depends = ["aix.Core.Tests.PlayerService"])]
-internal sealed class GatewayService : IService
-{
-}
+[Service(Kind = "Tests.GatewayService", Depends = ["Tests.PlayerService"])]
+internal sealed class GatewayService : ServiceBase;
 
 // Kind 是空白串，用来验证启动期校验。
 [Service(Kind = "   ")]
-internal sealed class BlankKindService : IService
-{
-}
+internal sealed class BlankKindService : ServiceBase;
 
 // Amount 是负数，用来验证启动期校验。
-[Service(Kind = "aix.Core.Tests.BadAmountService", Amount = -1)]
-internal sealed class BadAmountService : IService
-{
-}
+[Service(Kind = "Tests.BadAmountService", Amount = -1)]
+internal sealed class BadAmountService : ServiceBase;
 
 // 没挂 [Service] 特性的普通类。
-internal sealed class NoAttributeService : IService
-{
-}
+internal sealed class NoAttributeService : ServiceBase;
 
 public class MetaTests
 {
     [Fact]
     public void 默认值取回kind与空依赖()
     {
-        var meta = MetaResolver.Resolve(typeof(PlayerService));
+        var meta = Meta.Resolve(typeof(PlayerService));
 
-        Assert.Equal("aix.Core.Tests.PlayerService", meta.Kind);
+        Assert.Equal("Tests.PlayerService", meta.Kind);
         Assert.Equal(0, meta.Amount);
         Assert.NotNull(meta.Depends);
         Assert.Empty(meta.Depends);
@@ -47,26 +42,23 @@ public class MetaTests
     [Fact]
     public void 实例数量与依赖从特性读取()
     {
-        var meta = MetaResolver.Resolve(typeof(GatewayService));
+        var meta = Meta.Resolve(typeof(GatewayService));
 
         Assert.Equal(1, meta.Amount);
-        Assert.Equal(["aix.Core.Tests.PlayerService"], meta.Depends);
+        Assert.Equal(["Tests.PlayerService"], meta.Depends);
     }
 
     [Fact]
     public void 没有Service特性_抛错()
-        => Assert.Throws<InvalidOperationException>(
-            () => MetaResolver.Resolve(typeof(NoAttributeService)));
+        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(NoAttributeService)));
 
     [Fact]
     public void kind为空白_抛错()
-        => Assert.Throws<InvalidOperationException>(
-            () => MetaResolver.Resolve(typeof(BlankKindService)));
+        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BlankKindService)));
 
     [Fact]
     public void 实例数量为负_抛错()
-        => Assert.Throws<InvalidOperationException>(
-            () => MetaResolver.Resolve(typeof(BadAmountService)));
+        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BadAmountService)));
 }
 
 public class ServiceNewTests
@@ -76,10 +68,10 @@ public class ServiceNewTests
     {
         await Runtime.StartAsync(typeof(PlayerService));
 
-        var first = await Services.New<PlayerService, int>(1001);
-        var second = await Services.New<PlayerService, int>(1001);
+        var first = await Services.New<PlayerService>(1001);
+        var second = await Services.New<PlayerService>(1001);
 
-        Assert.Equal("aix.Core.Tests.PlayerService", first.Meta.Kind);
+        Assert.Equal("Tests.PlayerService", first.Meta.Kind);
         Assert.Equal("1001", first.Identity);
         Assert.Equal(first.Pid, second.Pid);
     }

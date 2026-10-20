@@ -5,7 +5,7 @@ namespace Aix.Core.Runtime;
 
 // init lifecycle method
 
-public partial class Runtime<T>
+public partial class Runtime
 {
     // init the service it self.
     internal async Task<Response> Init(InitArgs args)

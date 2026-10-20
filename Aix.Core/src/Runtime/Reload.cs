@@ -5,7 +5,7 @@ namespace Aix.Core.Runtime;
 
 // program hot reload
 
-public partial class Runtime<T>
+public partial class Runtime
 {
     internal async Task<Response> Reload(Assembly assembly)
     {
