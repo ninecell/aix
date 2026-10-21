@@ -8,14 +8,20 @@ public sealed class OutputTemplateTests : IDisposable
     // 每个测试一个临时目录，日志文件都写在这里
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");
 
-    public void Dispose() => _dir.Delete(recursive: true);
-
-    private LoggingOptions FileOnly(string template = "") => new()
+    public void Dispose()
     {
-        Console = false,
-        Template = template,
-        File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log") },
-    };
+        _dir.Delete(true);
+    }
+
+    private LoggingOptions FileOnly(string template = "")
+    {
+        return new LoggingOptions
+        {
+            Console = false,
+            Template = template,
+            File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log") }
+        };
+    }
 
     // 写一条日志后读出文件的原始行；第一行是框架自己写的启动行，跳过
     private string[] WriteAndReadBody(LoggingOptions options, Action<ILogger> write)
@@ -24,6 +30,7 @@ public sealed class OutputTemplateTests : IDisposable
         {
             write(factory.CreateLogger("Game.Lobby"));
         }
+
         return _dir.GetFiles("test-*.log")
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .SelectMany(f => File.ReadAllLines(f.FullName))
@@ -34,7 +41,7 @@ public sealed class OutputTemplateTests : IDisposable
     [Fact]
     public void 自定义模板_整行按模板渲染()
     {
-        string[] lines = WriteAndReadBody(
+        var lines = WriteAndReadBody(
             FileOnly("{Timestamp:HH:mm:ss} [{Level:u3}] ({SourceContext}) {Message:l}{NewLine}{Exception}"),
             logger => logger.Error(new InvalidOperationException("boom"), "load failed"));
 
@@ -45,7 +52,7 @@ public sealed class OutputTemplateTests : IDisposable
     [Fact]
     public void 自定义模板_消息里的参数名能直接当模板字段用()
     {
-        string[] lines = WriteAndReadBody(
+        var lines = WriteAndReadBody(
             FileOnly("[{Level:u3}] {Message:l} | id={Id}{NewLine}"),
             logger => logger.Info("player {Id} entered", 1001));
 
@@ -55,7 +62,7 @@ public sealed class OutputTemplateTests : IDisposable
     [Fact]
     public void 自定义模板_模板里没有的属性渲染成空()
     {
-        string[] lines = WriteAndReadBody(
+        var lines = WriteAndReadBody(
             FileOnly("{Message:l}|{Missing}{NewLine}"),
             logger => logger.Info("hello"));
 
@@ -68,12 +75,12 @@ public sealed class OutputTemplateTests : IDisposable
         // 不用 WriteAndReadBody：没有换行时整个文件只有一行，没法按行跳过框架自己写的启动行
         using (var factory = new LogFactory(FileOnly("{Message:l}")))
         {
-            ILogger logger = factory.CreateLogger("Game.Lobby");
+            var logger = factory.CreateLogger("Game.Lobby");
             logger.Info("first");
             logger.Info("second");
         }
 
-        string[] lines = _dir.GetFiles("test-*.log")
+        var lines = _dir.GetFiles("test-*.log")
             .OrderBy(f => f.Name, StringComparer.Ordinal)
             .SelectMany(f => File.ReadAllLines(f.FullName))
             .ToArray();
@@ -84,7 +91,7 @@ public sealed class OutputTemplateTests : IDisposable
     [Fact]
     public void 模板留空或全是空白_用默认格式()
     {
-        string[] lines = WriteAndReadBody(FileOnly(" "), logger => logger.Info("hello"));
+        var lines = WriteAndReadBody(FileOnly(" "), logger => logger.Info("hello"));
 
         Assert.Matches(
             @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello$",

@@ -8,7 +8,10 @@ public class ConfigTests
     // 仓库 tests/ 下的真实节点配置文件（csproj 里 CopyToOutputDirectory 随测试部署）
     private static string ServerTomlPath => Path.Combine(AppContext.BaseDirectory, "server.toml");
 
-    private static Config LoadServer(ConfigVariables? variables = null) => Config.Load(ServerTomlPath, variables);
+    private static Config LoadServer(ConfigVariables? variables = null)
+    {
+        return Config.Load(ServerTomlPath, variables);
+    }
 
     private static Config LoadTOML(string toml, ConfigVariables? variables = null)
     {
@@ -59,7 +62,7 @@ public class ConfigTests
         Assert.Null(config.Get("node.missing"));
         Assert.Null(config.Get("no.such.path"));
         Assert.False(config.TryGet("node.missing", out _));
-        Assert.True(config.TryGet("node.id", out object? value));
+        Assert.True(config.TryGet("node.id", out var value));
         Assert.Equal(1001L, value);
     }
 
@@ -127,7 +130,7 @@ public class ConfigTests
     public void 类型写入_字典属性按键合并()
     {
         var config = LoadServer();
-        config.Set(new RpcOptions { Ping = 3000, Hosts = new() { ["master"] = "1.1.1.1:1" } });
+        config.Set(new RpcOptions { Ping = 3000, Hosts = new Dictionary<string, string> { ["master"] = "1.1.1.1:1" } });
         Assert.Equal(3000, config.Get("rpc.ping"));
         Assert.Equal("1.1.1.1:1", config.Get("rpc.hosts.master"));
         Assert.Equal("0.0.0.0:10001", config.Get("rpc.hosts.localhost"));
@@ -215,10 +218,10 @@ public class ConfigTests
         var variables = ConfigVariables.FromDictionary(
             new Dictionary<string, string> { ["DB_USER"] = "u", ["DB_PASS"] = "p" });
         var config = LoadTOML("""
-            [datasource.main]
-            host = "${DB_HOST:-127.0.0.1}:3306"
-            credential = "${DB_USER}:${DB_PASS}"
-            """, variables);
+                              [datasource.main]
+                              host = "${DB_HOST:-127.0.0.1}:3306"
+                              credential = "${DB_USER}:${DB_PASS}"
+                              """, variables);
         Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
         Assert.Equal("u:p", config.Get("datasource.main.credential"));
     }
@@ -257,17 +260,14 @@ public class ConfigTests
         const int iterations = 200;
         var threads = new Thread[writers];
         Exception? failure = null;
-        for (int w = 0; w < writers; w++)
+        for (var w = 0; w < writers; w++)
         {
-            int writer = w;
+            var writer = w;
             threads[w] = new Thread(() =>
             {
                 try
                 {
-                    for (int i = 0; i < iterations; i++)
-                    {
-                        config.Set($"stress.k{writer}", i);
-                    }
+                    for (var i = 0; i < iterations; i++) config.Set($"stress.k{writer}", i);
                 }
                 catch (Exception e)
                 {
@@ -275,25 +275,18 @@ public class ConfigTests
                 }
             });
         }
-        foreach (var t in threads)
-        {
-            t.Start();
-        }
+
+        foreach (var t in threads) t.Start();
         // 写线程跑的同时主线程持续读路径与整体绑定，读写全程并发
         while (threads.Any(t => t.IsAlive))
         {
             Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
             _ = config.Bind<RpcOptions>();
         }
-        foreach (var t in threads)
-        {
-            t.Join();
-        }
+
+        foreach (var t in threads) t.Join();
         Assert.Null(failure);
-        for (int w = 0; w < writers; w++)
-        {
-            Assert.Equal(iterations - 1, config.Get($"stress.k{w}"));
-        }
+        for (var w = 0; w < writers; w++) Assert.Equal(iterations - 1, config.Get($"stress.k{w}"));
     }
 
     [Fact]

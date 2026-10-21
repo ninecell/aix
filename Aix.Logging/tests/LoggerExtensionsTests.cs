@@ -11,13 +11,21 @@ public sealed class LoggerExtensionsTests
         public LogLevel EnabledFrom { get; set; } = LogLevel.Trace;
         public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= EnabledFrom;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return logLevel >= EnabledFrom;
+        }
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            return null;
+        }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
+            Func<TState, Exception?, string> formatter)
+        {
             Entries.Add((logLevel, formatter(state, exception), exception));
+        }
     }
 
     [Fact]
@@ -39,7 +47,7 @@ public sealed class LoggerExtensionsTests
             (LogLevel.Information, "i"),
             (LogLevel.Warning, "w"),
             (LogLevel.Error, "e"),
-            (LogLevel.Critical, "f"),
+            (LogLevel.Critical, "f")
         }, logger.Entries.Select(e => (e.Level, e.Message)).ToArray());
     }
 
@@ -50,7 +58,7 @@ public sealed class LoggerExtensionsTests
 
         logger.Info("actor {Id} tick {Count}", 42, 3);
 
-        (LogLevel level, string message, Exception? exception) = logger.Entries.Single();
+        var (level, message, exception) = logger.Entries.Single();
         Assert.Equal(LogLevel.Information, level);
         Assert.Equal("actor 42 tick 3", message);
         Assert.Null(exception);

@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Aix.Cli.Tests" />
+    <InternalsVisibleTo Include="Aix.Cli.Tests"/>
   </ItemGroup>
 
 </Project>

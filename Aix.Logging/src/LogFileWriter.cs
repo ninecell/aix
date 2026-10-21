@@ -22,6 +22,7 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
 
     private static readonly MessageTemplateParser Parser = new();
     private static readonly MessageTemplate StartedTemplate = Parser.Parse("Logging started in process {ProcessId}");
+
     private static readonly MessageTemplate LostTemplate = Parser.Parse(
         "{LostCount} log events could not be written to the log file between {FirstLostAt} and {LastLostAt}: {Error}");
 
@@ -62,12 +63,10 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
     /// <exception cref="IOException">文件写不进去。</exception>
     public void Start()
     {
-        LogEvent started = CreateEvent(LogEventLevel.Information, StartedTemplate,
+        var started = CreateEvent(LogEventLevel.Information, StartedTemplate,
             new LogEventProperty("ProcessId", new ScalarValue(Environment.ProcessId)));
         if (!TryWrite(started))
-        {
             throw new IOException($"Cannot write log file \"{_path}\": {_lastFailure}", _failureException);
-        }
     }
 
     /// <summary>写一条日志。文件写不进去时把它记为丢失，不抛异常。</summary>
@@ -79,10 +78,8 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
             CountLost(logEvent);
             return;
         }
-        if (!TryWrite(logEvent))
-        {
-            CountLost(logEvent);
-        }
+
+        if (!TryWrite(logEvent)) CountLost(logEvent);
     }
 
     /// <summary>关闭文件。还有没补写说明的丢失时，先不等重开间隔再试一次，仍写不进去就报告到标准错误输出。</summary>
@@ -92,16 +89,16 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
         {
             _reopenAt = DateTimeOffset.MinValue;
             if (!TryWriteLostNotice())
-            {
                 _errors.WriteLine(
                     $"Aix.Logging: {_lostCount} log events could not be written to log file \"{_path}\" before it was closed.");
-            }
         }
+
         CloseFile();
     }
 
     void ILoggingFailureListener.OnLoggingFailed(
-        object sender, LoggingFailureKind kind, string message, IReadOnlyCollection<LogEvent>? events, Exception? exception)
+        object sender, LoggingFailureKind kind, string message, IReadOnlyCollection<LogEvent>? events,
+        Exception? exception)
     {
         // 不带日志的通知不代表丢了日志（文件被别的进程占用而改写下一个序号的文件、清理旧文件失败），不算写入失败
         if (events is { Count: > 0 })
@@ -115,15 +112,9 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
     {
         if (_file is null)
         {
-            if (_time.GetUtcNow() < _reopenAt)
-            {
-                return false;
-            }
+            if (_time.GetUtcNow() < _reopenAt) return false;
             _file = _openFile();
-            if (_file is ISetLoggingFailureListener target)
-            {
-                target.SetFailureListener(this);
-            }
+            if (_file is ISetLoggingFailureListener target) target.SetFailureListener(this);
         }
 
         _failure = null;
@@ -138,10 +129,8 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
             _failure = e.Message;
             _failureException = e;
         }
-        if (_failure is null)
-        {
-            return true;
-        }
+
+        if (_failure is null) return true;
         _lastFailure = _failure;
         CloseFile();
         return false;
@@ -149,16 +138,16 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
 
     private bool TryWriteLostNotice()
     {
-        LogEvent notice = CreateEvent(LogEventLevel.Warning, LostTemplate,
+        var notice = CreateEvent(LogEventLevel.Warning, LostTemplate,
             new LogEventProperty("LostCount", new ScalarValue(_lostCount)),
-            new LogEventProperty("FirstLostAt", new ScalarValue(_firstLostAt.ToString(TimeFormat, CultureInfo.InvariantCulture))),
-            new LogEventProperty("LastLostAt", new ScalarValue(_lastLostAt.ToString(TimeFormat, CultureInfo.InvariantCulture))),
+            new LogEventProperty("FirstLostAt",
+                new ScalarValue(_firstLostAt.ToString(TimeFormat, CultureInfo.InvariantCulture))),
+            new LogEventProperty("LastLostAt",
+                new ScalarValue(_lastLostAt.ToString(TimeFormat, CultureInfo.InvariantCulture))),
             new LogEventProperty("Error", new ScalarValue(_lastFailure)));
-        if (!TryWrite(notice))
-        {
-            return false;
-        }
-        _errors.WriteLine($"Aix.Logging: log file \"{_path}\" can be written again; {_lostCount} log events were lost.");
+        if (!TryWrite(notice)) return false;
+        _errors.WriteLine(
+            $"Aix.Logging: log file \"{_path}\" can be written again; {_lostCount} log events were lost.");
         _lostCount = 0;
         return true;
     }
@@ -171,6 +160,7 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
             _errors.WriteLine(
                 $"Aix.Logging: cannot write log file \"{_path}\": {_lastFailure}. Log events are lost until the file can be written again.");
         }
+
         _lostCount++;
         _lastLostAt = logEvent.Timestamp;
     }
@@ -185,6 +175,7 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
         {
             // 关闭时会把没写出去的内容再写一次，碰到的还是同一个故障；文件句柄照样会释放
         }
+
         _file = null;
         _reopenAt = _time.GetUtcNow() + ReopenDelay;
     }
@@ -194,6 +185,6 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
         // 这几行不经过 ILogger，类别名要自己带上，格式才和其它行一致
         var all = new List<LogEventProperty>(properties.Length + 1) { new("SourceContext", new ScalarValue(Category)) };
         all.AddRange(properties);
-        return new LogEvent(_time.GetLocalNow(), level, exception: null, template, all);
+        return new LogEvent(_time.GetLocalNow(), level, null, template, all);
     }
 }

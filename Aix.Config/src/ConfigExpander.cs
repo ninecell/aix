@@ -20,16 +20,13 @@ public static class ConfigExpander
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(variables);
 
-        if (!input.Contains('$'))
-        {
-            return input;
-        }
+        if (!input.Contains('$')) return input;
 
         var sb = new StringBuilder(input.Length + 16);
-        int i = 0;
+        var i = 0;
         while (i < input.Length)
         {
-            char c = input[i];
+            var c = input[i];
             if (c != '$')
             {
                 sb.Append(c);
@@ -47,22 +44,17 @@ public static class ConfigExpander
 
             if (i + 1 < input.Length && input[i + 1] == '{')
             {
-                int end = input.IndexOf('}', i + 2);
-                if (end < 0)
-                {
-                    throw new ConfigException($"Unclosed placeholder: \"{input}\"");
-                }
-                string body = input.Substring(i + 2, end - i - 2);
-                (string name, bool hasDefault, string defaultValue) = SplitBody(body, input);
+                var end = input.IndexOf('}', i + 2);
+                if (end < 0) throw new ConfigException($"Unclosed placeholder: \"{input}\"");
+                var body = input.Substring(i + 2, end - i - 2);
+                var (name, hasDefault, defaultValue) = SplitBody(body, input);
 
-                if (!variables.TryGet(name, out string? value))
+                if (!variables.TryGet(name, out var value))
                 {
-                    if (!hasDefault)
-                    {
-                        throw new ConfigException($"Undefined config variable: ${{{name}}}");
-                    }
+                    if (!hasDefault) throw new ConfigException($"Undefined config variable: ${{{name}}}");
                     value = defaultValue;
                 }
+
                 sb.Append(value);
                 i = end + 1;
                 continue;
@@ -72,24 +64,16 @@ public static class ConfigExpander
             sb.Append('$');
             i++;
         }
+
         return sb.ToString();
     }
 
     private static (string Name, bool HasDefault, string Default) SplitBody(string body, string input)
     {
-        int sep = body.IndexOf(":-", StringComparison.Ordinal);
-        if (sep > 0)
-        {
-            return (body[..sep], true, body[(sep + 2)..]);
-        }
-        if (sep == 0)
-        {
-            throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
-        }
-        if (body.Length == 0)
-        {
-            throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
-        }
+        var sep = body.IndexOf(":-", StringComparison.Ordinal);
+        if (sep > 0) return (body[..sep], true, body[(sep + 2)..]);
+        if (sep == 0) throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
+        if (body.Length == 0) throw new ConfigException($"Placeholder variable name is empty: \"{input}\"");
         return (body, false, "");
     }
 }

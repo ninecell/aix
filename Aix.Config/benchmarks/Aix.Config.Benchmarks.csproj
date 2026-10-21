@@ -6,12 +6,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Aix.Config.csproj" />
+    <ProjectReference Include="..\src\Aix.Config.csproj"/>
   </ItemGroup>
 
   <ItemGroup>
     <!-- 基准数据直接复用 tests/ 的真实节点配置文件，不另造数据 -->
-    <Content Include="..\tests\server.toml" Link="server.toml" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\tests\server.toml" Link="server.toml" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 
 </Project>

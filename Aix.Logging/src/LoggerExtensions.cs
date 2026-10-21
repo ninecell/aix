@@ -15,217 +15,145 @@ public static class LoggerExtensions
         /// <summary>Trace 级别。</summary>
         public void Trace(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Trace))
-            {
-                logger.Log(LogLevel.Trace, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Trace)) logger.Log(LogLevel.Trace, message, []);
         }
 
         /// <summary>Trace 级别，message 为消息模板，args 填充占位符。</summary>
         public void Trace(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Trace))
-            {
-                logger.Log(LogLevel.Trace, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Trace)) logger.Log(LogLevel.Trace, message, args);
         }
 
         /// <summary>Trace 级别，附带异常。</summary>
         public void Trace(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Trace))
-            {
-                logger.Log(LogLevel.Trace, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Trace)) logger.Log(LogLevel.Trace, exception, message, []);
         }
 
         /// <summary>Trace 级别，附带异常，message 为消息模板。</summary>
         public void Trace(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Trace))
-            {
-                logger.Log(LogLevel.Trace, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Trace)) logger.Log(LogLevel.Trace, exception, message, args);
         }
 
         /// <summary>Debug 级别。</summary>
         public void Debug(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Debug))
-            {
-                logger.Log(LogLevel.Debug, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Debug)) logger.Log(LogLevel.Debug, message, []);
         }
 
         /// <summary>Debug 级别，message 为消息模板，args 填充占位符。</summary>
         public void Debug(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Debug))
-            {
-                logger.Log(LogLevel.Debug, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Debug)) logger.Log(LogLevel.Debug, message, args);
         }
 
         /// <summary>Debug 级别，附带异常。</summary>
         public void Debug(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Debug))
-            {
-                logger.Log(LogLevel.Debug, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Debug)) logger.Log(LogLevel.Debug, exception, message, []);
         }
 
         /// <summary>Debug 级别，附带异常，message 为消息模板。</summary>
         public void Debug(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Debug))
-            {
-                logger.Log(LogLevel.Debug, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Debug)) logger.Log(LogLevel.Debug, exception, message, args);
         }
 
         /// <summary>Info 级别（= Information）。</summary>
         public void Info(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.Log(LogLevel.Information, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Information)) logger.Log(LogLevel.Information, message, []);
         }
 
         /// <summary>Info 级别（= Information），message 为消息模板，args 填充占位符。</summary>
         public void Info(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.Log(LogLevel.Information, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Information)) logger.Log(LogLevel.Information, message, args);
         }
 
         /// <summary>Info 级别（= Information），附带异常。</summary>
         public void Info(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.Log(LogLevel.Information, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Information)) logger.Log(LogLevel.Information, exception, message, []);
         }
 
         /// <summary>Info 级别（= Information），附带异常，message 为消息模板。</summary>
         public void Info(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.Log(LogLevel.Information, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Information)) logger.Log(LogLevel.Information, exception, message, args);
         }
 
         /// <summary>Warn 级别（= Warning）。</summary>
         public void Warn(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Warning))
-            {
-                logger.Log(LogLevel.Warning, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Warning)) logger.Log(LogLevel.Warning, message, []);
         }
 
         /// <summary>Warn 级别（= Warning），message 为消息模板，args 填充占位符。</summary>
         public void Warn(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Warning))
-            {
-                logger.Log(LogLevel.Warning, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Warning)) logger.Log(LogLevel.Warning, message, args);
         }
 
         /// <summary>Warn 级别（= Warning），附带异常。</summary>
         public void Warn(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Warning))
-            {
-                logger.Log(LogLevel.Warning, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Warning)) logger.Log(LogLevel.Warning, exception, message, []);
         }
 
         /// <summary>Warn 级别（= Warning），附带异常，message 为消息模板。</summary>
         public void Warn(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Warning))
-            {
-                logger.Log(LogLevel.Warning, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Warning)) logger.Log(LogLevel.Warning, exception, message, args);
         }
 
         /// <summary>Error 级别。</summary>
         public void Error(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Error))
-            {
-                logger.Log(LogLevel.Error, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Error)) logger.Log(LogLevel.Error, message, []);
         }
 
         /// <summary>Error 级别，message 为消息模板，args 填充占位符。</summary>
         public void Error(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Error))
-            {
-                logger.Log(LogLevel.Error, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Error)) logger.Log(LogLevel.Error, message, args);
         }
 
         /// <summary>Error 级别，附带异常。</summary>
         public void Error(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Error))
-            {
-                logger.Log(LogLevel.Error, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Error)) logger.Log(LogLevel.Error, exception, message, []);
         }
 
         /// <summary>Error 级别，附带异常，message 为消息模板。</summary>
         public void Error(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Error))
-            {
-                logger.Log(LogLevel.Error, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Error)) logger.Log(LogLevel.Error, exception, message, args);
         }
 
         /// <summary>Fatal 级别（= Critical）。</summary>
         public void Fatal(string? message)
         {
-            if (logger.IsEnabled(LogLevel.Critical))
-            {
-                logger.Log(LogLevel.Critical, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Critical)) logger.Log(LogLevel.Critical, message, []);
         }
 
         /// <summary>Fatal 级别（= Critical），message 为消息模板，args 填充占位符。</summary>
         public void Fatal(string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Critical))
-            {
-                logger.Log(LogLevel.Critical, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Critical)) logger.Log(LogLevel.Critical, message, args);
         }
 
         /// <summary>Fatal 级别（= Critical），附带异常。</summary>
         public void Fatal(Exception? exception, string? message)
         {
-            if (logger.IsEnabled(LogLevel.Critical))
-            {
-                logger.Log(LogLevel.Critical, exception, message, args: []);
-            }
+            if (logger.IsEnabled(LogLevel.Critical)) logger.Log(LogLevel.Critical, exception, message, []);
         }
 
         /// <summary>Fatal 级别（= Critical），附带异常，message 为消息模板。</summary>
         public void Fatal(Exception? exception, string? message, params object?[] args)
         {
-            if (logger.IsEnabled(LogLevel.Critical))
-            {
-                logger.Log(LogLevel.Critical, exception, message, args);
-            }
+            if (logger.IsEnabled(LogLevel.Critical)) logger.Log(LogLevel.Critical, exception, message, args);
         }
     }
 }

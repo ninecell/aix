@@ -41,10 +41,10 @@ public sealed class LogFactory : ILoggerFactory
         // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
         SelfLog.Enable(Console.Error);
 
-        LogFileWriter? file = options.File.Path.Length == 0 ? null : OpenFile(options.File, SerilogPipeline.TemplateOf(options));
+        var file = options.File.Path.Length == 0 ? null : OpenFile(options.File, SerilogPipeline.TemplateOf(options));
         try
         {
-            _factory = new SerilogLoggerFactory(SerilogPipeline.CreateLogger(options, file, queueCapacity), dispose: true);
+            _factory = new SerilogLoggerFactory(SerilogPipeline.CreateLogger(options, file, queueCapacity), true);
         }
         catch
         {
@@ -56,15 +56,20 @@ public sealed class LogFactory : ILoggerFactory
     /// <summary>取一个按类别写日志的 <see cref="ILogger"/>；同一类别每次拿到的是同一个对象。</summary>
     /// <param name="categoryName">类别名，通常是写日志那个类型的全名；按它匹配单独指定的级别。</param>
     /// <returns>写日志用的 <see cref="ILogger"/>。</returns>
-    public ILogger CreateLogger(string categoryName) =>
-        _loggers.GetOrAdd(
+    public ILogger CreateLogger(string categoryName)
+    {
+        return _loggers.GetOrAdd(
             categoryName,
             static (name, self) => new GatedLogger(name, self._factory.CreateLogger(name), self._levels),
             this);
+    }
 
     /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
     /// <param name="level">新的默认级别。</param>
-    public void SetLevel(Level level) => _levels.SetDefaultLevel(level);
+    public void SetLevel(Level level)
+    {
+        _levels.SetDefaultLevel(level);
+    }
 
     /// <summary>
     /// 给一个类别名加一条或改一条级别条目，按点号前缀作用、最长的赢——和 [logging.level] 同一套规则。
@@ -76,9 +81,7 @@ public sealed class LogFactory : ILoggerFactory
     public void SetLevel(string name, Level level)
     {
         if (string.IsNullOrWhiteSpace(name))
-        {
             throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
-        }
         _levels.SetLevel(name, level);
     }
 
@@ -88,52 +91,54 @@ public sealed class LogFactory : ILoggerFactory
     public void ClearLevel(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
-        {
             throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
-        }
         _levels.ClearLevel(name);
     }
 
     /// <summary>查一个名字当前生效的级别（配置与运行时改动算完后的结果）。</summary>
     /// <param name="name">类别名，或带实例号的全名。</param>
-    public Level GetLevel(string name) => _levels.EffectiveLevel(name);
+    public Level GetLevel(string name)
+    {
+        return _levels.EffectiveLevel(name);
+    }
 
     /// <summary>不支持：日志写到哪里只由 <see cref="LoggingOptions"/> 决定，不能在运行中追加输出。</summary>
     /// <param name="provider">要追加的输出。</param>
     /// <exception cref="NotSupportedException">总是抛出。</exception>
-    public void AddProvider(ILoggerProvider provider) =>
-        throw new NotSupportedException("Log outputs are defined by LoggingOptions; adding logger providers is not supported.");
+    public void AddProvider(ILoggerProvider provider)
+    {
+        throw new NotSupportedException(
+            "Log outputs are defined by LoggingOptions; adding logger providers is not supported.");
+    }
 
     /// <summary>把队列里剩下的日志全部写完，再关闭控制台和文件输出。</summary>
-    public void Dispose() => _factory.Dispose();
+    public void Dispose()
+    {
+        _factory.Dispose();
+    }
 
     private static void Validate(LoggingOptions options)
     {
         if (options.File.MaxSizeMB is int maxSize && maxSize < 1)
-        {
             throw new ArgumentException(
                 $"Log file size limit must be at least 1 MB when set, but was {maxSize}", nameof(options));
-        }
         if (options.File.RetainDays < 1)
-        {
             throw new ArgumentException(
                 $"Log file retention must be at least 1 day, but was {options.File.RetainDays}", nameof(options));
-        }
 
         // 模板里没有消息字段会把日志内容静默弄丢，启动时就拦下；{Message:l} 这样带格式的也算，全是空白等于没配
         if (!string.IsNullOrWhiteSpace(options.Template)
             && !options.Template.Contains("{Message}") && !options.Template.Contains("{Message:"))
-        {
             throw new ArgumentException(
                 $"Output template must contain {{Message}} (case-sensitive), but was: {options.Template}",
                 nameof(options));
-        }
     }
 
     private static LogFileWriter OpenFile(LogFileOptions options, string outputTemplate)
     {
         var writer = new LogFileWriter(
-            options.Path, () => SerilogPipeline.CreateFileSink(options, outputTemplate), TimeProvider.System, Console.Error);
+            options.Path, () => SerilogPipeline.CreateFileSink(options, outputTemplate), TimeProvider.System,
+            Console.Error);
         writer.Start();
         return writer;
     }

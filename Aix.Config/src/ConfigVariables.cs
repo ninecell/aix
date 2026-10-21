@@ -27,10 +27,7 @@ public sealed class ConfigVariables
     {
         var env = Environment.GetEnvironmentVariables();
         var values = new Dictionary<string, string>(env.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (DictionaryEntry entry in env)
-        {
-            values[(string)entry.Key] = (string?)entry.Value ?? "";
-        }
+        foreach (DictionaryEntry entry in env) values[(string)entry.Key] = (string?)entry.Value ?? "";
         return new ConfigVariables(values, null);
     }
 
@@ -41,31 +38,25 @@ public sealed class ConfigVariables
     public static ConfigVariables FromArgs(IReadOnlyList<string> args)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < args.Count; i++)
+        for (var i = 0; i < args.Count; i++)
         {
-            if (args[i] != "--var")
-            {
-                continue;
-            }
-            if (i + 1 >= args.Count)
-            {
-                throw new ConfigException("--var expects a following NAME=VALUE argument");
-            }
-            string pair = args[i + 1];
-            int eq = pair.IndexOf('=');
-            if (eq <= 0)
-            {
-                throw new ConfigException($"--var argument must be in NAME=VALUE form, got \"{pair}\"");
-            }
+            if (args[i] != "--var") continue;
+            if (i + 1 >= args.Count) throw new ConfigException("--var expects a following NAME=VALUE argument");
+            var pair = args[i + 1];
+            var eq = pair.IndexOf('=');
+            if (eq <= 0) throw new ConfigException($"--var argument must be in NAME=VALUE form, got \"{pair}\"");
             values[pair[..eq]] = pair[(eq + 1)..];
             i++;
         }
+
         return new ConfigVariables(values, null);
     }
 
     /// <summary>从程序内字典构建。</summary>
     public static ConfigVariables FromDictionary(IReadOnlyDictionary<string, string> values)
-        => new(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
+    {
+        return new ConfigVariables(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
+    }
 
     /// <summary>
     /// 按序组合多个源：查找时先声明者优先，全部未命中返回 false。null 项跳过；
@@ -75,14 +66,12 @@ public sealed class ConfigVariables
     public static ConfigVariables Chain(params ReadOnlySpan<ConfigVariables> sources)
     {
         ConfigVariables? result = null;
-        for (int i = sources.Length - 1; i >= 0; i--)
+        for (var i = sources.Length - 1; i >= 0; i--)
         {
-            if (sources[i] is not { } source)
-            {
-                continue;
-            }
+            if (sources[i] is not { } source) continue;
             result = result is null ? source : source.WithTail(result);
         }
+
         return result ?? Empty;
     }
 
@@ -92,22 +81,26 @@ public sealed class ConfigVariables
     /// <returns>是否命中。</returns>
     public bool TryGet(string name, out string? value)
     {
-        ConfigVariables? current = this;
+        var current = this;
         while (current is not null)
         {
-            if (current._values.TryGetValue(name, out string? found))
+            if (current._values.TryGetValue(name, out var found))
             {
                 value = found;
                 return true;
             }
+
             current = current._next;
         }
+
         value = null;
         return false;
     }
 
     private ConfigVariables WithTail(ConfigVariables tail)
-        => _next is null
+    {
+        return _next is null
             ? new ConfigVariables(_values, tail)
             : new ConfigVariables(_values, _next.WithTail(tail));
+    }
 }

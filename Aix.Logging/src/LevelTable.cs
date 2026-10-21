@@ -36,25 +36,17 @@ internal sealed class LevelTable
     public Level EffectiveLevel(string name)
     {
         // 从最长的候选（全名）开始往短试，每一档先看运行时条目再看配置
-        string candidate = name;
+        var candidate = name;
         while (true)
         {
-            if (_runtime.TryGetValue(candidate, out Level level))
-            {
-                return level;
-            }
-            if (_config.TryGetValue(candidate, out level))
-            {
-                return level;
-            }
-            int cut = candidate.LastIndexOf('.');
-            if (cut <= 0)
-            {
-                break;
-            }
+            if (_runtime.TryGetValue(candidate, out var level)) return level;
+            if (_config.TryGetValue(candidate, out level)) return level;
+            var cut = candidate.LastIndexOf('.');
+            if (cut <= 0) break;
             candidate = candidate[..cut];
         }
-        int runtimeDefault = Volatile.Read(ref _runtimeDefault);
+
+        var runtimeDefault = Volatile.Read(ref _runtimeDefault);
         return runtimeDefault >= 0 ? (Level)runtimeDefault : _configDefault;
     }
 
@@ -68,10 +60,7 @@ internal sealed class LevelTable
     /// <summary>删一条运行时条目，回落到配置；没有这条时什么都不发生。</summary>
     public void ClearLevel(string name)
     {
-        if (_runtime.TryRemove(name, out _))
-        {
-            Interlocked.Increment(ref _version);
-        }
+        if (_runtime.TryRemove(name, out _)) Interlocked.Increment(ref _version);
     }
 
     /// <summary>改全局默认级别（运行时）。</summary>

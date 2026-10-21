@@ -31,23 +31,18 @@ internal static class SerilogPipeline
     /// <returns>建好的 Serilog 日志对象，释放它会写完队列里剩下的日志并关闭输出。</returns>
     public static Logger CreateLogger(LoggingOptions options, LogFileWriter? file, int queueCapacity)
     {
-        string template = TemplateOf(options);
+        var template = TemplateOf(options);
         var config = new LoggerConfiguration()
             .MinimumLevel.Verbose();
 
         // 控制台和文件各一条队列、各一个写入线程，控制台输出慢不会拖住文件写入。
         // blockWhenFull 必须为 true：Serilog.Sinks.Async 默认在队列满时直接丢弃日志
         if (options.Console)
-        {
             config.WriteTo.Async(
                 to => to.Console(outputTemplate: template, formatProvider: CultureInfo.InvariantCulture),
-                bufferSize: queueCapacity,
-                blockWhenFull: true);
-        }
-        if (file is not null)
-        {
-            config.WriteTo.Async(to => to.Sink(file), bufferSize: queueCapacity, blockWhenFull: true);
-        }
+                queueCapacity,
+                true);
+        if (file is not null) config.WriteTo.Async(to => to.Sink(file), queueCapacity, true);
         return config.CreateLogger();
     }
 
@@ -72,6 +67,8 @@ internal static class SerilogPipeline
     }
 
     /// <summary>配置留空时用默认行格式。</summary>
-    internal static string TemplateOf(LoggingOptions options) =>
-        string.IsNullOrWhiteSpace(options.Template) ? LineFormat : options.Template;
+    internal static string TemplateOf(LoggingOptions options)
+    {
+        return string.IsNullOrWhiteSpace(options.Template) ? LineFormat : options.Template;
+    }
 }

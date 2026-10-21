@@ -28,14 +28,8 @@ public sealed class LogFileWriterTests
     {
         public void Emit(LogEvent logEvent)
         {
-            if (disk.Full)
-            {
-                throw new IOException("There is not enough space on the disk.");
-            }
-            if (logEvent.MessageTemplate.Text == "poison")
-            {
-                throw new InvalidOperationException("formatting failed");
-            }
+            if (disk.Full) throw new IOException("There is not enough space on the disk.");
+            if (logEvent.MessageTemplate.Text == "poison") throw new InvalidOperationException("formatting failed");
             disk.Written.Add(logEvent);
         }
     }
@@ -45,12 +39,17 @@ public sealed class LogFileWriterTests
     {
         private ILoggingFailureListener? _listener;
 
-        public void SetFailureListener(ILoggingFailureListener failureListener) => _listener = failureListener;
+        public void SetFailureListener(ILoggingFailureListener failureListener)
+        {
+            _listener = failureListener;
+        }
 
         public void Emit(LogEvent logEvent)
         {
-            _listener!.OnLoggingFailed(this, LoggingFailureKind.Temporary, "file is locked, trying the next one", null, null);
-            _listener!.OnLoggingFailed(this, LoggingFailureKind.Permanent, "the target file could not be opened or created", [logEvent], null);
+            _listener!.OnLoggingFailed(this, LoggingFailureKind.Temporary, "file is locked, trying the next one", null,
+                null);
+            _listener!.OnLoggingFailed(this, LoggingFailureKind.Permanent,
+                "the target file could not be opened or created", [logEvent], null);
         }
     }
 
@@ -58,13 +57,21 @@ public sealed class LogFileWriterTests
     {
         public DateTimeOffset Now = T0;
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
-    private static LogEvent Event(string text, int second = 0) =>
-        new(T0.AddSeconds(second), LogEventLevel.Information, null, Parser.Parse(text), []);
+    private static LogEvent Event(string text, int second = 0)
+    {
+        return new LogEvent(T0.AddSeconds(second), LogEventLevel.Information, null, Parser.Parse(text), []);
+    }
 
-    private static object? Property(LogEvent logEvent, string name) => ((ScalarValue)logEvent.Properties[name]).Value;
+    private static object? Property(LogEvent logEvent, string name)
+    {
+        return ((ScalarValue)logEvent.Properties[name]).Value;
+    }
 
     [Fact]
     public void 写不进去_记为丢失且每秒最多重开一次_恢复后先补写说明再接着写()
@@ -77,12 +84,12 @@ public sealed class LogFileWriterTests
         writer.Emit(Event("before"));
 
         disk.Full = true;
-        writer.Emit(Event("lost 1", second: 1));
-        writer.Emit(Event("lost 2", second: 2));
+        writer.Emit(Event("lost 1", 1));
+        writer.Emit(Event("lost 2", 2));
         Assert.Equal(1, disk.OpenCount);
 
         time.Now += TimeSpan.FromSeconds(1);
-        writer.Emit(Event("lost 3", second: 3));
+        writer.Emit(Event("lost 3", 3));
         Assert.Equal(2, disk.OpenCount);
 
         disk.Full = false;
@@ -94,7 +101,7 @@ public sealed class LogFileWriterTests
         Assert.Equal("before", disk.Written[1].MessageTemplate.Text);
         Assert.Equal("after", disk.Written[3].MessageTemplate.Text);
 
-        LogEvent notice = disk.Written[2];
+        var notice = disk.Written[2];
         Assert.Equal(LogEventLevel.Warning, notice.Level);
         Assert.Equal("Aix.Logging", Property(notice, "SourceContext"));
         Assert.Equal(3L, Property(notice, "LostCount"));
@@ -102,7 +109,7 @@ public sealed class LogFileWriterTests
         Assert.Equal("2026-10-13 12:00:03.000", Property(notice, "LastLostAt"));
         Assert.Equal("There is not enough space on the disk.", Property(notice, "Error"));
 
-        string reported = errors.ToString();
+        var reported = errors.ToString();
         Assert.Contains("cannot write log file \"app.log\"", reported);
         Assert.Contains("3 log events were lost", reported);
     }
@@ -163,6 +170,7 @@ public sealed class LogFileWriterTests
 
         writer.Dispose();
 
-        Assert.Contains("2 log events could not be written to log file \"app.log\" before it was closed", errors.ToString());
+        Assert.Contains("2 log events could not be written to log file \"app.log\" before it was closed",
+            errors.ToString());
     }
 }

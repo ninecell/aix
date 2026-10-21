@@ -56,10 +56,9 @@ public sealed class Config
         {
             throw new ConfigException($"Failed to parse TOML: {e.Message}", innerException: e);
         }
+
         if (table is null)
-        {
             throw new ConfigException("TOML root is not a table (configuration must be organized in [sections])");
-        }
 
         var root = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         CopyTable(table, root, "", variables ?? ConfigVariables.Empty);
@@ -69,7 +68,10 @@ public sealed class Config
     /// <summary>按路径读取：叶键返回值，段键返回该段嵌套表的写前快照（只能读）；路径不存在返回 null。</summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <returns>路径上的值；路径不存在为 null。</returns>
-    public object? Get(string path) => TryGet(path, out object? value) ? value : null;
+    public object? Get(string path)
+    {
+        return TryGet(path, out var value) ? value : null;
+    }
 
     /// <summary>按路径尝试读取。</summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
@@ -79,16 +81,14 @@ public sealed class Config
     {
         ArgumentNullException.ThrowIfNull(path);
         value = null;
-        string[] segments = path.Split('.');
-        Dictionary<string, object> current = Volatile.Read(ref _root);
-        for (int i = 0; i < segments.Length - 1; i++)
+        var segments = path.Split('.');
+        var current = Volatile.Read(ref _root);
+        for (var i = 0; i < segments.Length - 1; i++)
         {
-            if (current.GetValueOrDefault(segments[i]) is not Dictionary<string, object> nested)
-            {
-                return false;
-            }
+            if (current.GetValueOrDefault(segments[i]) is not Dictionary<string, object> nested) return false;
             current = nested;
         }
+
         return current.TryGetValue(segments[^1], out value);
     }
 
@@ -105,26 +105,26 @@ public sealed class Config
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(value);
 
-        string[] segments = path.Split('.');
-        object decomposed = ConfigBinder.Decompose(value, path);
+        var segments = path.Split('.');
+        var decomposed = ConfigBinder.Decompose(value, path);
 
         // 写时复制：克隆根与写路径上的段，改完原子换根；并发写由锁串行化，保证不丢写
         lock (_writeLock)
         {
             var newRoot = new Dictionary<string, object>(_root, StringComparer.OrdinalIgnoreCase);
-            Dictionary<string, object> current = newRoot;
-            for (int i = 0; i < segments.Length - 1; i++)
+            var current = newRoot;
+            for (var i = 0; i < segments.Length - 1; i++)
             {
-                Dictionary<string, object> next = current.GetValueOrDefault(segments[i]) is Dictionary<string, object> source
+                var next = current.GetValueOrDefault(segments[i]) is Dictionary<string, object> source
                     ? new Dictionary<string, object>(source, StringComparer.OrdinalIgnoreCase)
                     : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase); // 中间段缺失或原为标量时盖成空段（后写胜出）
                 current[segments[i]] = next;
                 current = next;
             }
 
-            string leaf = segments[^1];
+            var leaf = segments[^1];
             current[leaf] = decomposed is Dictionary<string, object> subtree
-                && current.GetValueOrDefault(leaf) is Dictionary<string, object> target
+                            && current.GetValueOrDefault(leaf) is Dictionary<string, object> target
                 ? ConfigBinder.Merge(target, subtree)
                 : decomposed;
 
@@ -151,7 +151,10 @@ public sealed class Config
     /// <typeparam name="T">options 类型，须有无参构造。</typeparam>
     /// <returns>绑定完成的实例。</returns>
     /// <exception cref="ConfigException">段内存在未知键、类型不匹配或无法构造实例。</exception>
-    public T Bind<T>() where T : class, new() => (T)Bind(typeof(T));
+    public T Bind<T>() where T : class, new()
+    {
+        return (T)Bind(typeof(T));
+    }
 
     /// <summary>按类型绑定（非泛型版）。</summary>
     /// <param name="optionsType">options 类型，须为含无参构造的引用类型。</param>
@@ -160,16 +163,13 @@ public sealed class Config
     public object Bind(Type optionsType)
     {
         ArgumentNullException.ThrowIfNull(optionsType);
-        object? instance = Activator.CreateInstance(optionsType);
+        var instance = Activator.CreateInstance(optionsType);
         if (instance is null)
-        {
-            throw new ConfigException($"Cannot create an instance of {optionsType.Name} (no parameterless constructor)");
-        }
-        string section = SectionName(optionsType);
+            throw new ConfigException(
+                $"Cannot create an instance of {optionsType.Name} (no parameterless constructor)");
+        var section = SectionName(optionsType);
         if (Volatile.Read(ref _root).GetValueOrDefault(section) is Dictionary<string, object> values)
-        {
             ConfigBinder.Bind(values, instance, section);
-        }
         return instance;
     }
 
@@ -178,21 +178,19 @@ public sealed class Config
     private static string SectionName(Type optionsType)
     {
         var attr = optionsType.GetCustomAttribute<ConfigSectionAttribute>();
-        if (attr is not null)
-        {
-            return attr.Name;
-        }
-        string name = optionsType.Name;
+        if (attr is not null) return attr.Name;
+        var name = optionsType.Name;
         return name.EndsWith("Options", StringComparison.Ordinal)
             ? name[..^"Options".Length].ToLowerInvariant()
             : name.ToLowerInvariant();
     }
 
-    private static void CopyTable(TomlTable source, Dictionary<string, object> target, string prefix, ConfigVariables vars)
+    private static void CopyTable(TomlTable source, Dictionary<string, object> target, string prefix,
+        ConfigVariables vars)
     {
         foreach (var (key, value) in source)
         {
-            string path = prefix.Length == 0 ? key : $"{prefix}.{key}";
+            var path = prefix.Length == 0 ? key : $"{prefix}.{key}";
             switch (value)
             {
                 case TomlTable nested:
@@ -207,7 +205,8 @@ public sealed class Config
                     target[key] = ExpandArray(array, vars, path);
                     break;
                 case null:
-                    throw new ConfigException($"Config value \"{path}\" is null (TOML does not allow null values)", path);
+                    throw new ConfigException($"Config value \"{path}\" is null (TOML does not allow null values)",
+                        path);
                 default:
                     // 整数(long)/浮点(double)/布尔/日期与 [[表数组]] 原样透传，类型检查留到绑定期
                     target[key] = value;
@@ -219,22 +218,17 @@ public sealed class Config
     private static object[] ExpandArray(TomlArray array, ConfigVariables vars, string path)
     {
         var items = new object[array.Count];
-        for (int i = 0; i < array.Count; i++)
+        for (var i = 0; i < array.Count; i++)
         {
-            object? item = array[i];
+            var item = array[i];
             if (item is string text)
-            {
                 items[i] = ConfigExpander.Expand(text, vars);
-            }
             else if (item is null)
-            {
                 throw new ConfigException($"Null value inside a TOML array at \"{path}\"", path);
-            }
             else
-            {
                 items[i] = item;
-            }
         }
+
         return items;
     }
 }

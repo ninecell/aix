@@ -13,7 +13,7 @@ public static class Program
 {
     public static void Main()
     {
-        string tomlPath = Path.Combine(AppContext.BaseDirectory, "server.toml");
+        var tomlPath = Path.Combine(AppContext.BaseDirectory, "server.toml");
         var config = Config.Load(tomlPath);
 
         Console.WriteLine("== Aix.Config 基准 ==");
@@ -35,28 +35,19 @@ public static class Program
 
     private static void Measure(string name, int iterations, Action action)
     {
-        for (int i = 0; i < 1_000; i++)
-        {
-            action();
-        }
-        long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++) action();
+        var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
         var watch = Stopwatch.StartNew();
-        for (int i = 0; i < iterations; i++)
-        {
-            action();
-        }
+        for (var i = 0; i < iterations; i++) action();
         watch.Stop();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
-        double nsPerOp = watch.Elapsed.TotalNanoseconds / iterations;
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+        var nsPerOp = watch.Elapsed.TotalNanoseconds / iterations;
         Console.WriteLine($"{name,-12} {nsPerOp,12:0.##} {bytes / (double)iterations,10:0.#}");
     }
 
     private static string CpuName()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return "(非 Windows，读取 CPU 型号未实现)";
-        }
+        if (!OperatingSystem.IsWindows()) return "(非 Windows，读取 CPU 型号未实现)";
         return Microsoft.Win32.Registry.GetValue(
             @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "ProcessorNameString", null) as string ?? "(未知)";

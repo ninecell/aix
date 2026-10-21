@@ -27,5 +27,5 @@ public enum Level
     Fatal = 5,
 
     /// <summary>关闭。不用于默认级别（等于全关）；用于单个类别 = 整类静音。</summary>
-    None = 6,
+    None = 6
 }

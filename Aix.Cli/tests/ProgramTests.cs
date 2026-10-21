@@ -13,7 +13,7 @@ public class ProgramTests
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        int exitCode = Program.Run(args, stdout, stderr);
+        var exitCode = Program.Run(args, stdout, stderr);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 

@@ -3,7 +3,7 @@ namespace Aix.Config.Tests;
 public enum NodeType
 {
     Game,
-    Battle,
+    Battle
 }
 
 /// <summary>约定段名：NodeOptions → node。</summary>

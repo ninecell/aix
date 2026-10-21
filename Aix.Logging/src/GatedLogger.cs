@@ -26,17 +26,15 @@ internal sealed class GatedLogger : ILogger
     public bool IsEnabled(LogLevel logLevel)
     {
         // None 不是级别，是"关闭"的记号
-        if (logLevel == LogLevel.None)
-        {
-            return false;
-        }
-        int version = _table.Version;
-        Resolved? resolved = Volatile.Read(ref _resolved);
+        if (logLevel == LogLevel.None) return false;
+        var version = _table.Version;
+        var resolved = Volatile.Read(ref _resolved);
         if (resolved is null || resolved.Version != version)
         {
             resolved = new Resolved(version, _table.EffectiveLevel(_name));
             Volatile.Write(ref _resolved, resolved);
         }
+
         return (Level)logLevel >= resolved.Level;
     }
 
@@ -44,13 +42,13 @@ internal sealed class GatedLogger : ILogger
         LogLevel logLevel, EventId eventId, TState state, Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
-        if (IsEnabled(logLevel))
-        {
-            _inner.Log(logLevel, eventId, state, exception, formatter);
-        }
+        if (IsEnabled(logLevel)) _inner.Log(logLevel, eventId, state, exception, formatter);
     }
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _inner.BeginScope(state);
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+    {
+        return _inner.BeginScope(state);
+    }
 
     // 版本号和级别并成一个对象，引用赋值是原子的，读到的永远是完整的一对。分成两个字段的话，
     // 两个线程同时重新解析可能把新版本号和旧级别拼在一起缓存，错的配对会一直用到下一次改级别

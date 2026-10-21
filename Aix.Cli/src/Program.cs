@@ -9,7 +9,10 @@ namespace Aix.Cli;
 /// </summary>
 internal static class Program
 {
-    private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
+    private static int Main(string[] args)
+    {
+        return Run(args, Console.Out, Console.Error);
+    }
 
     /// <summary>解析参数并执行对应命令。</summary>
     /// <param name="args">命令行参数（不含程序名）。</param>
