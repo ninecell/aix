@@ -44,6 +44,9 @@ public partial class Reference
         return Cache.TryGetValue((kind, identity), out _);
     }
 
+    internal static Reference GetOrAdd(string kind, Identity identity, PID pid)
+        =>Cache.GetOrAdd((kind, identity), _ => new(kind, identity, pid));
+
     public static void Add(Reference r)
     {
         Cache.TryAdd((r.Kind,r.Identity),r);
@@ -53,17 +56,18 @@ public partial class Reference
 
 
     #region message api methods
+
     public void Send(Request req)
     {
         throw new NotImplementedException();
     }
 
-    public async Task<Response> Call(Request request)
+    public async Task<T> Call<T>(Request<T> req, TimeSpan? timeout = null) where T : Response
     {
         throw new NotImplementedException();
     }
 
-    public async Task<Response> TimeoutCall(Request req, int timeout)
+    public T CallAsync<T>(Request<T> req) where T:Response
     {
         throw new NotImplementedException();
     }

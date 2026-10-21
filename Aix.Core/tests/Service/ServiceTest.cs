@@ -50,15 +50,21 @@ public class MetaTests
 
     [Fact]
     public void 没有Service特性_抛错()
-        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(NoAttributeService)));
+    {
+        Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(NoAttributeService)));
+    }
 
     [Fact]
     public void kind为空白_抛错()
-        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BlankKindService)));
+    {
+        Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BlankKindService)));
+    }
 
     [Fact]
     public void 实例数量为负_抛错()
-        => Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BadAmountService)));
+    {
+        Assert.Throws<InvalidOperationException>(() => Meta.Resolve(typeof(BadAmountService)));
+    }
 }
 
 public class ServiceNewTests

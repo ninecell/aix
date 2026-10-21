@@ -45,18 +45,14 @@ public readonly struct Meta(string kind)
     // 获取指定 service 类型的元数据；每次都从 [Service] 特性现解析。
     public static Meta Resolve(Type type)
     {
-        var attr = type.GetCustomAttribute<ServiceAttribute>(inherit: false);
+        var attr = type.GetCustomAttribute<ServiceAttribute>(false);
         if (attr is null)
-        {
             throw new InvalidOperationException(
                 $"Type '{type.FullName}' is not a service: the [Service] attribute is missing.");
-        }
 
         if (string.IsNullOrWhiteSpace(attr.Kind))
-        {
             throw new InvalidOperationException(
                 $"Service '{type.FullName}' has an invalid Kind: it is null or whitespace.");
-        }
 
         var m = new Meta
         {
@@ -81,7 +77,10 @@ public readonly struct Meta(string kind)
 
     #region instance methods
 
-    public bool IsSingleton() => Amount == Amounts.Singleton;
+    public bool IsSingleton()
+    {
+        return Amount == Amounts.Singleton;
+    }
 
     #endregion
 }

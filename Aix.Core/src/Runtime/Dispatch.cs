@@ -6,5 +6,4 @@ namespace Aix.Core.Runtime;
 
 public partial class Runtime
 {
-
 }

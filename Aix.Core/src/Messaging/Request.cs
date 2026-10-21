@@ -1,6 +1,9 @@
 ﻿namespace Aix.Core.Messaging;
 
-public class Request
+public abstract class Request
 {
-    
+}
+
+public abstract class Request<T> : Request where T : Response
+{
 }

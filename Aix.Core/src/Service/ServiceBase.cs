@@ -1,5 +1,4 @@
 ﻿using Microsoft.Extensions.Logging;
-using Proto;
 
 namespace Aix.Core.Service;
 
@@ -11,13 +10,8 @@ namespace Aix.Core.Service;
 
 public abstract class ServiceBase
 {
-    public string Kind { get; internal set; } = null!;
-    public Identity Identity { get; internal set; }
-
-    public ILogger Logger { get; internal set; } = null!;
-
-    public IContext Context { get; internal set; } = null!;
+    protected internal ILogger Logger { get; internal set; } = null!;
 
     // Store 的 id 保持 0, 业务层可以从1开始
-    [StateField(Id = 0)] public StateStore Store { get; internal set; } = new();
+    [StateField(Id = 0)] protected internal StateStore Store { get; internal set; } = new();
 }

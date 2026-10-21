@@ -11,22 +11,26 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Proto.Actor" />
-    <PackageReference Include="Proto.Remote" />
-    <PackageReference Include="Proto.Cluster" />
+    <PackageReference Include="Proto.Actor"/>
+    <PackageReference Include="Proto.Remote"/>
+    <PackageReference Include="Proto.Cluster"/>
   </ItemGroup>
 
   <!-- 业务消息/状态对象的序列化（含 [MemoryPackable] 源生成器） -->
   <ItemGroup>
-    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="MemoryPack"/>
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Aix.Core.Tests" />
+    <InternalsVisibleTo Include="Aix.Core.Tests"/>
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj" />
+    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Reloading\"/>
   </ItemGroup>
 
 </Project>

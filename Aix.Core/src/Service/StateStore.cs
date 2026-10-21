@@ -59,6 +59,9 @@ public class StateStore
         }
 
         /// <summary>删一个格子；key 不存在也不报错。</summary>
-        public void Remove(string key) => _slots.Remove(key);
+        public void Remove(string key)
+        {
+            _slots.Remove(key);
+        }
     }
 }
