@@ -1,4 +1,4 @@
-﻿using Proto;
+﻿using ActorContext = Proto.IContext;
 
 namespace Aix.Core.Runtime;
 
@@ -6,4 +6,7 @@ namespace Aix.Core.Runtime;
 
 public partial class Runtime
 {
+    private Task Dispatch(ActorContext context)
+    {
+    }
 }

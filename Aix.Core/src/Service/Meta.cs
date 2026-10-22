@@ -35,7 +35,7 @@ public readonly struct Meta
         Type = type;
         Amount = attr.Amount;
         Kind = attr.Kind;
-        Depends = attr.Depends ?? Array.Empty<string>();
+        Depends = attr.Depends ?? [];
         Weight = 0;
     }
 
@@ -78,6 +78,12 @@ public readonly struct Meta
     // 以便能让旧的 ALC 不会因为 meta.Type 被框架层持有导致旧的 ALC 无法释放
     public static void Replace(Meta meta)
     {
+        var old = Cache[meta.Kind];
+        meta = meta with
+        {
+            Weight = old.Weight
+        };
+        Cache[meta.Kind] = meta;
     }
 
     public static bool Get<T>(out Meta meta) where T : ServiceBase

@@ -1,5 +1,6 @@
 ﻿using Aix.Core.Reloading;
 using Aix.Core.Service;
+using Aix.Logging;
 using Proto;
 using ActorContext = Proto.IContext;
 
@@ -14,14 +15,14 @@ namespace Aix.Core.Runtime;
 // 从而导致 T 被框架层的 ALC 持有, 导致热更后无法释放 T
 public sealed partial class Runtime : IActor
 {
+    private readonly Context _context;
+
     // 具体服务的实例对象
     // 在热更时,该对象会使用新的程序包中的类的实例, 替换 actor 中旧的实例
     // 因此 service 实例中的状态数据需要用专门的流程进行处理
     // 参见 ServiceBase 中的具体逻辑
-    [Reloadaware(Tips = "热更时要用新实例替换老实例")] private ServiceBase Service;
+    [Reloadaware(Tips = "热更时要用新实例替换老实例")] private readonly ServiceBase Service;
 
-    // runtime context
-    private readonly Context _context;
 
     internal Runtime(string kind, Identity identity, ActorContext ctx)
     {
@@ -37,13 +38,15 @@ public sealed partial class Runtime : IActor
     {
         // Context.Current 的设置见 Message.Call 里的说明
         Context.Set(_context);
+        Service.Logger.Debug("message received");
+        try
+        {
+            return Dispatch(context);
+        }
+        catch (Exception e)
+        {
+        }
 
-
-        // 生命周期消息先接住不做事：Started/Stopping/Stopped 的分发(调 [Init]/[Stop] 钩子)
-        // 还没实现。不接住的话，实例一出生就会因 NotImplementedException 被监督策略反复重启。
-        if (context.Message is Started or Stopping or Stopped or Restarting) return Task.CompletedTask;
-
-        // 业务消息：分派给 handler 表处理(handler 表还没建)
-        throw new NotImplementedException();
+        return Task.CompletedTask;
     }
 }

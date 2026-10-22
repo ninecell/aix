@@ -47,6 +47,11 @@ public partial class Reference : Message
         return reference;
     }
 
+    internal static Reference? Get(string kind, Identity identity)
+    {
+        return Cache.TryGetValue((kind, identity), out var reference) ? reference : null;
+    }
+
     internal static Reference GetOrAdd(string kind, Identity identity, PID pid)
         => Cache.GetOrAdd((kind, identity), _ => new(kind, identity, pid));
 
