@@ -2,7 +2,7 @@
 
 namespace Aix.Core.Runtime;
 
-public partial class Runtime<T>
+public partial class Runtime
 {
     internal async Task<Response> Stop(string? reason = null)
     {

@@ -29,8 +29,4 @@
     <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Reloading\"/>
-  </ItemGroup>
-
 </Project>

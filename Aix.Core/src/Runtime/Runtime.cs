@@ -1,6 +1,7 @@
-﻿using Aix.Core.Service;
-using ActorContext = Proto.IContext;
+﻿using Aix.Core.Reloading;
+using Aix.Core.Service;
 using Proto;
+using ActorContext = Proto.IContext;
 
 // aix 框架与 proto.actor 的连接层。
 // 每个 `aix service` 在运行层面来看,都是由 `runtime` 来负责消息调度的
@@ -17,30 +18,26 @@ public sealed partial class Runtime : IActor
     // 在热更时,该对象会使用新的程序包中的类的实例, 替换 actor 中旧的实例
     // 因此 service 实例中的状态数据需要用专门的流程进行处理
     // 参见 ServiceBase 中的具体逻辑
-    private ServiceBase Service;
+    [Reloadaware(Tips = "热更时要用新实例替换老实例")] private ServiceBase Service;
 
     // runtime context
-    private Context Context;
+    private readonly Context _context;
 
-    // proto.actor's IContext
-    private ActorContext ActorContext;
-
-    internal Runtime(Type type, string kind, Identity identity)
+    internal Runtime(string kind, Identity identity, ActorContext ctx)
     {
-        Context = new Context(kind, identity);
-        Service = (ServiceBase)Activator.CreateInstance(type)!;
-
-        // init service's member fields
+        if (!Meta.Get(kind, out var meta)) throw new Exception($"Service meta not found for {kind}");
+        Service = (ServiceBase)Activator.CreateInstance(meta.Type)!;
         Service.Logger = Logging.Create($"{kind}:{identity}");
+        Service.ActorContext = ctx;
+        _context = new Context(kind, identity, ctx);
     }
 
     // context: actor context, 每个 actor 只有一个
     public Task ReceiveAsync(ActorContext context)
     {
-        // 首个消息处理之前,将 context 赋值给 service 实例
-        ActorContext ??= context;
-        Context.Self ??= Reference.GetOrAdd(Context.Kind, Context.Identity, context.Self);
-        Context.Set(Context);
+        // Context.Current 的设置见 Message.Call 里的说明
+        Context.Set(_context);
+
 
         // 生命周期消息先接住不做事：Started/Stopping/Stopped 的分发(调 [Init]/[Stop] 钩子)
         // 还没实现。不接住的话，实例一出生就会因 NotImplementedException 被监督策略反复重启。

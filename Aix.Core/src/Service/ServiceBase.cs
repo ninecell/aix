@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using Aix.Core.Reloading;
+using Microsoft.Extensions.Logging;
+using Proto;
 
 namespace Aix.Core.Service;
 
@@ -10,8 +12,11 @@ namespace Aix.Core.Service;
 
 public abstract class ServiceBase
 {
+    protected internal IContext ActorContext { get; internal set; } = null!;
     protected internal ILogger Logger { get; internal set; } = null!;
 
     // Store 的 id 保持 0, 业务层可以从1开始
-    [StateField(Id = 0)] protected internal StateStore Store { get; internal set; } = new();
+    [Reloadaware(Tips = "需要做数据迁移")]
+    [StateField(Id = 0)]
+    protected internal StateStore Store { get; internal set; } = new();
 }

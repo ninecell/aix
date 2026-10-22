@@ -1,20 +1,23 @@
 using Aix.Core.Service;
-using Aix.Core.Runtime;
-using Aix.Logging;
 using Proto;
 
 namespace Aix.Core;
 
 /// <summary>
-/// Service facade apis.
+///     Service facade apis.
 /// </summary>
 public static class Services
 {
-    private static readonly ActorSystem System = new();
+    // 同一个进程中，不同的 ActorSystem 实例间的消息，会被投递到不同通道
+    // 所以除非明确需要不同的通道，否则应该使用同一个 actorSystem 实例
+    // 如果需要跨节点互通，需要： .WithRemote(config)
+    // 并: system.Remote().StartAsync()
+    // 并在停服时 system.Remote.ShutdownAsync()
+    internal static readonly ActorSystem System = new();
 
     /// <summary>
-    /// 启动指定服务的实例并完成自身初始化(init)。
-    /// 若该实例已在运行,直接复用,不会产生第二个实例。
+    ///     启动指定服务的实例并完成自身初始化(init)。
+    ///     若该实例已在运行,直接复用,不会产生第二个实例。
     /// </summary>
     /// <param name="identity">service identity</param>
     /// <param name="args">启动参数</param>
@@ -22,18 +25,19 @@ public static class Services
     /// <returns>该服务实例的引用。</returns>
     public static async Task<Reference> New<T>(Identity identity, object? args) where T : ServiceBase
     {
-        var type = typeof(T);
-        var meta = Meta.Resolve(type);
+        var meta = Meta.Resolve<T>();
         var kind = meta.Kind;
 
         // 如果要重启服务,走 restart 接口
         if (Reference.Exists(kind, identity))
         {
             var cname = typeof(T).FullName;
-            throw new InvalidDataException($"Service already exists: {kind}<{identity}>, class: {cname}");
+            throw new Exception($"Service already exists: {kind}<{identity}>, class: {cname}");
         }
 
-        var props = Props.FromProducer(() => new Runtime.Runtime(type, kind, identity));
+        var props = Props.Empty.WithProducer((system, ctx) =>
+            new Runtime.Runtime(kind, identity, ctx)
+        );
         var pid = System.Root.Spawn(props);
         var reference = new Reference(kind, identity, pid);
         // add to registry
@@ -45,8 +49,8 @@ public static class Services
 
 
     /// <summary>
-    /// 启动指定服务的实例并完成自身初始化(init)。
-    /// 如果是单例，则是固定的 identity，否则由系统生成 identity。
+    ///     启动指定服务的实例并完成自身初始化(init)。
+    ///     如果是单例，则是固定的 identity，否则由系统生成 identity。
     /// </summary>
     /// <typeparam name="T">Service class</typeparam>
     /// <returns></returns>
@@ -56,10 +60,5 @@ public static class Services
         var meta = Meta.Resolve(typeof(T));
         var id = Identity.Next(meta);
         return New<T>(id, args);
-    }
-
-    public static Reference Get<T>() where T : ServiceBase
-    {
-        throw new NotImplementedException();
     }
 }
