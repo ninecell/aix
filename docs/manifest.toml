@@ -1,0 +1,24 @@
+﻿# manifest.toml example
+
+# node type
+[game]
+# assemblies for this node
+assemblies = [
+    "apps/v1/game.dll",
+    "apps/v1/common.dll",
+    "apps/v2/datasheet.dll",
+]
+
+[login]
+assemblies = [
+    "apps/v1/login.dll",
+    "apps/v1/common.dll",
+    "apps/v2/datasheet.dll",
+]
+
+[center]
+assemblies = [
+    "apps/v1/center.dll",
+    "apps/v1/common.dll",
+    "apps/v2/datasheet.dll",
+]

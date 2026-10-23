@@ -1,0 +1,43 @@
+# 节点配置样本
+# node info
+[node]
+# 节点名
+name = 'game'
+# 节点业务ID
+id = 1001
+# 节点类型
+type = 'game'
+# 平台
+platform = 'pc'
+# 是否开发环境
+isdev = true
+# admin 端口
+admin = 9090
+
+
+# main datasource
+[datasource.main]
+# host, IP:PORT
+host = '127.0.0.1:3306'
+# credential, username:password
+credential = 'root:123456'
+# database, dialect:database
+database = 'mysql:game'
+# connections
+connections = 10
+# diversion rules
+diversion = ["agent*", "*"]
+
+
+# minor datasource
+[datasource.minor]
+database = 'sqlite:minor'
+datafile = 'minor.db'
+
+
+# rpc
+[rpc]
+# hosts
+hosts = { master = "0.0.0.0:10000", localhost = "0.0.0.0:10001" }
+# ping interval
+ping = 5000
