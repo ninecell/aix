@@ -81,7 +81,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 └─ Aix.Gateway.Kcp/          # kcp 传输实现（后置）
 
 ── L3 组装 ──
-├─ Aix.Hosting/              # 通用宿主 Aix.Node + Aix.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口
+├─ Aix.Hosting/              # 通用宿主 Aix.Node + Aix.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口（骨架已落地：工程、包引用、锁文件，尚无代码）
 └─ Aix.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）（骨架已落地）
 ```
 

@@ -12,6 +12,10 @@
         <Project Path="Aix.Core/src/Aix.Core.csproj"/>
         <Project Path="Aix.Core/tests/Aix.Core.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Hosting/">
+        <Project Path="Aix.Hosting/src/Aix.Hosting.csproj"/>
+        <Project Path="Aix.Hosting/tests/Aix.Hosting.Tests.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Cli/">
         <Project Path="Aix.Cli/src/Aix.Cli.csproj"/>
         <Project Path="Aix.Cli/tests/Aix.Cli.Tests.csproj"/>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- L3 组装：进程骨架层——通用宿主 Aix.Node、Aix.Boot 启停流程（日志最先建、最后释放，
+       且必须早于任何 ActorSystem）、bootstrap.csx 加载与构建期校验。
+       直接引用 Config（节点配置装载）、Logging（日志工厂）、Core（服务编排），只面对 Aix.* 抽象，
+       不直接引用 Proto.* 包（防腐边界在 Aix.Core）。 -->
+
+  <PropertyGroup>
+    <Description>Aix 宿主与启动流程：通用宿主 Aix.Node、Aix.Boot 启停流程、bootstrap.csx 加载与构建期校验、http 端口</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Hosting.Tests"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Config\src\Aix.Config.csproj"/>
+    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
+    <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
+  </ItemGroup>
+
+</Project>
