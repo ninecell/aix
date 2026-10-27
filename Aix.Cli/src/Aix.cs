@@ -7,7 +7,7 @@ namespace Aix.Cli;
 /// 真正的命令随后续迭代挂进来。分发逻辑全在 <see cref="Run"/> 里，不碰 Console 全局状态——
 /// 输出流和退出码都从参数进出，测试可以直接调用。
 /// </summary>
-internal static class Program
+internal static class Aix
 {
     private static int Main(string[] args)
     {
@@ -37,7 +37,7 @@ internal static class Program
 
     /// <summary>工具版本，取自程序集 informational version（MinVer 从 git tag 推导）；形如 1.0.100-aix.1。</summary>
     internal static string Version =>
-        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+        typeof(Aix).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion.Split('+')[0]
         ?? "0.0.0";
 

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-public class ProgramTests
+public class AixTests
 {
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
@@ -13,7 +13,7 @@ public class ProgramTests
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exitCode = Program.Run(args, stdout, stderr);
+        var exitCode = Aix.Run(args, stdout, stderr);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 

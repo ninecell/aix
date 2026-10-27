@@ -15,6 +15,11 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
   </ItemGroup>
 
+  <!-- aix.Cli -->
+  <ItemGroup>
+    <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.0" />
+  </ItemGroup>
+
   <!-- Proto.Actor 官方包（Aix.Core）：三个包同一版本号一起升；1.8.0 是 2025-10-11 的最新稳定版，目标 net8.0，net10.0 可直接引用 -->
   <ItemGroup>
     <PackageVersion Include="Proto.Actor" Version="1.8.0" />

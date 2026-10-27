@@ -4,15 +4,18 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Description>Aix 脚手架 CLI（dotnet tool，命令名 aix）：aix 框架专用命令行工具</Description>
-    <PackAsTool>true</PackAsTool>
-    <ToolCommandName>aix</ToolCommandName>
+    <Description>Aix 框架专用命令行工具</Description>
+    <AssemblyName>aix</AssemblyName>
     <!-- 工具会装到各种机器上：运行时按主版本前滚，只有更高版本 runtime 的环境也能跑 -->
     <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Aix.Cli.Tests"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Reflection.MetadataLoadContext"/>
   </ItemGroup>
 
 </Project>

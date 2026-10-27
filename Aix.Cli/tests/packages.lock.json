@@ -87,8 +87,17 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "aix.cli": {
-        "type": "Project"
+      "aix": {
+        "type": "Project",
+        "dependencies": {
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
+        }
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
       }
     }
   }
