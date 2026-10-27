@@ -11,7 +11,7 @@ public static partial class Logo
 {
     private const string Plain =
         """
-          ▄▄▄      ▄▄  ██   ▄▄
+          ▄▄▄      ▄▄  ██   ▄█
          ████▄     ▄▄    █ █
          ██   █▄   ██     █
          ██▄▄▄▄██  ██    █ █
