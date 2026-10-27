@@ -48,7 +48,7 @@ public static class Discover
                 "System.Single" => "float",
                 "System.Boolean" => "bool",
                 _ => throw new InvalidOperationException(
-                    $"{type.FullName}.{prop.Name}: option property type {propType} is not supported"),
+                    $"{type.FullName}.{prop.Name}: option property type {propType} is not supported")
             };
 
             foreach (var arg in attr.NamedArguments)
@@ -58,18 +58,23 @@ public static class Discover
             options.Add(opt);
         }
 
+        // 选项按名字排好:将来无论谁显示,顺序都是定的
+        options.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return options;
     }
 
-    // 从 root 目录下的 dll 中找出 [Command] 信息(只扫 root,pool 里的 exe 旁/运行时 dll 不产出结果)
-    // 调用方负责给目录:Hosting 等冷件命令给 exe 旁目录,业务热件命令给 manifest 指的目录
-    public static List<CommandInfo> Scan(string root)
+    // 扫描清单 = root + exe 旁两个目录:root 是调用方给的部署目录(业务命令),
+    // exe 旁住内建命令(help/version)——aix 全局安装后不住在部署目录,内建命令只能从自己身边找;
+    // pool 里的运行时 dll 只做类型解析,不产出结果
+    public static Dictionary<string, CommandInfo> Scan(string root)
     {
-        var dlls = Directory.GetFiles(root, "*.dll");
+        var dlls = Directory.GetFiles(root, "*.dll")
+            // aix.exe 所在目录下的 dll(内建命令)
+            .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         var pool = dlls
-            // aix.exe 所在目录下的 dll
-            .Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
             // .NET 运行库
             .Concat(Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll"))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -84,9 +89,9 @@ public static class Discover
 
         // 注解按全名字符串匹配:metadata 世界的 Type 对象和真实 Type 对象永远不相等
         var cmdFullname = typeof(CommandAttribute).FullName!;
-        var commands = new List<CommandInfo>();
+        var commands = new Dictionary<string, CommandInfo>();
 
-        // 扫描清单只有 root 下的 dll;pool 是"名字→文件"的解析字典,喂给 resolver 用
+        // pool 是"名字→文件"的解析字典,喂给 resolver 用;扫描清单就是上面那份 dlls
         foreach (var dll in dlls)
         {
             // MLC 加载的内容, 不进任何 ALC——Default ALC 没多东西，热 ALC 更没碰，进程的程序集表零变化
@@ -101,10 +106,14 @@ public static class Discover
                 if (cmd is null) continue;
 
                 var (name, desc) = DiscoverCommand(cmd);
+                commands.TryGetValue(name, out var c);
+                if (c is not null)
+                    throw new Exception($"Duplicate command '{name}' found in {type.FullName}, {c.TypeName}");
+
                 var options = DiscoverOptions(type);
 
                 var command = new CommandInfo(name, type.FullName!, dll, desc, options);
-                commands.Add(command);
+                commands.TryAdd(name, command);
             }
         }
 

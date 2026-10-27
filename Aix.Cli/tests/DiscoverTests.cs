@@ -12,8 +12,9 @@ public class DiscoverTests
 
     private static List<CommandInfo> ScanMine() =>
         Discover.Scan(TestDir)
-            .Where(c => string.Equals(c.DllPath, typeof(DiscoverTests).Assembly.Location,
+            .Where(kv => string.Equals(kv.Value.DllPath, typeof(DiscoverTests).Assembly.Location,
                 StringComparison.OrdinalIgnoreCase))
+            .Select(kv => kv.Value)
             .ToList();
 
     private static CommandInfo Find(string name) =>
@@ -39,14 +40,14 @@ public class DiscoverTests
     [Fact]
     public void 扫描_选项的数据类型取自属性类型()
     {
-        // DataType 记属性声明所用的类型名,bool 即开关(不带值);
-        // 没写 Desc 的注解在 metadata 里整条缺席,由解码侧补 ""
+        // DataType 记属性声明所用的类型名,bool 即开关(不带值);没写 Desc 的注解由解码侧补 ""。
+        // 选项在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
         var cmd = Find("start-demo");
         Assert.Equal(
         [
+            new OptionInfo("debug") { DataType = "bool" },
             new OptionInfo("node") { Desc = "节点名" },
             new OptionInfo("port") { DataType = "int" },
-            new OptionInfo("debug") { DataType = "bool" },
         ], cmd.Options);
     }
 
@@ -66,18 +67,29 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_空目录返回空表不报错()
+    public void 扫描_空目录不报错也不产出命令()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aix-empty-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            Assert.Empty(Discover.Scan(dir));
+            // 空目录自身没有 dll;结果里只可能是 exe 旁扫出的内建命令
+            var scan = Discover.Scan(dir);
+            Assert.DoesNotContain(scan.Values, c =>
+                c.DllPath.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
             Directory.Delete(dir);
         }
+    }
+
+    [Fact]
+    public void 扫描_内建命令来自exe旁目录()
+    {
+        var scan = Discover.Scan(TestDir);
+        Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+        Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
     }
 
     // ---------- 夹具:只活在本测试 dll 里的样例命令 ----------

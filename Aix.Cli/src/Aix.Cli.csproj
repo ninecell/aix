@@ -8,6 +8,8 @@
     <AssemblyName>aix</AssemblyName>
     <!-- 工具会装到各种机器上：运行时按主版本前滚，只有更高版本 runtime 的环境也能跑 -->
     <RollForward>LatestMajor</RollForward>
+    <!-- LibraryImport 源生成器产出的 P/Invoke 封送代码用 unsafe 块（SYSLIB1062），源码本身不用 unsafe -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

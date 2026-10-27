@@ -35,20 +35,35 @@ public class AixTests
     }
 
     [Fact]
-    public void 运行_version参数打印SemVer版本号()
+    public void 运行_version命令打印SemVer版本号()
     {
-        var (exitCode, stdout, stderr) = Run("--version");
+        var (exitCode, stdout, stderr) = Run("version");
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
         Assert.Matches(SemVerStart, stdout.Trim());
     }
 
     [Fact]
-    public void 运行_未知命令报错到stderr并以1退出()
+    public void 运行_未知命令报错到stderr并以2退出()
     {
         var (exitCode, stdout, stderr) = Run("bogus");
-        Assert.Equal(1, exitCode);
+        Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
         Assert.Contains("unknown command 'bogus'", stderr);
+    }
+
+    [Fact]
+    public void 运行_命令清单按名字排序()
+    {
+        var (_, stdout, _) = Run();
+        // 命令行格式 "  {name,-10}{desc}",名字取前 12 列
+        var names = stdout.Split(Environment.NewLine)
+            .SkipWhile(l => l != "Commands:")
+            .Skip(1)
+            .TakeWhile(l => l.Length > 0)
+            .Select(l => l[2..12].TrimEnd())
+            .ToList();
+        Assert.NotEmpty(names);
+        Assert.Equal(names.OrderBy(n => n, StringComparer.Ordinal), names);
     }
 }

@@ -51,7 +51,8 @@ public sealed record CommandInfo(
     string Desc,
     List<OptionInfo> Options);
 
+// 命令执行契约:返回进程退出码——0 成功;2 用法错,1 运行错
 public interface ICommand
 {
-    void Execute();
+    int Execute(Context ctx);
 }
