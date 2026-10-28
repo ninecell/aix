@@ -11,7 +11,7 @@ namespace Aix.Hosting;
 public sealed class Server(Context ctx) : CommandBase(ctx)
 {
     // 加载服务器配置文件
-    private void LoadServerConfig(string node, string? conf = null)
+    private string LoadServerConfig(string node, string? conf = null)
     {
         var file = string.IsNullOrEmpty(conf) ? $"conf/{node}.toml" : conf;
         var param = new Dictionary<string, string>
@@ -20,7 +20,9 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
             ["node"] = node
         };
         var variables = ConfigVariables.FromDictionary(param);
-        Config.Config.Load(Path.Combine(Context.Basedir, file), variables);
+        var cf = Path.Combine(Context.Basedir, file);
+        Config.Config.Load(cf, variables);
+        return cf;
     }
 
     [Action(false, Desc = "start server")]
@@ -33,6 +35,7 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
     )
     {
         LoadServerConfig(name, conf);
+
         manifest ??= "manifest.toml";
         var booter = new Booter(Context.Basedir, name, manifest);
         return booter.Run();

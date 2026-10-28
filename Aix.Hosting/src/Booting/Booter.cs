@@ -4,7 +4,6 @@ namespace Aix.Hosting.Booting;
 
 // start server
 // 启动流程
-// 读取配置文件
 // 启动 booter 服务
 
 // :: BOOTER 服务

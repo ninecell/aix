@@ -15,4 +15,7 @@ public sealed record ServerConfig : ConfigSectionBase
 
     // server name
     public string Name { get; init; } = "";
+
+    // admin port
+    public int Admin { get; init; }
 }
