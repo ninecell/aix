@@ -18,4 +18,7 @@ public sealed record ServerConfig : ConfigSectionBase
 
     // admin port
     public int Admin { get; init; }
+
+    // 是否后台运行
+    public bool Daemon { get; init; }
 }
