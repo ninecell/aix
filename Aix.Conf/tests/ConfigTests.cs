@@ -13,10 +13,10 @@ public class ConfigTests
         return Config.Load(ServerTomlPath, variables);
     }
 
-    private static Config LoadTOML(string toml, ConfigVariables? variables = null)
+    private static Config LoadTOML(string toml, ConfigVariables? variables = null, bool main = false)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
-        return Config.Load(stream, variables);
+        return Config.Load(stream, variables, main);
     }
 
     // ---- 装载 ----
@@ -64,6 +64,17 @@ public class ConfigTests
         Assert.False(config.TryGet("node.missing", out _));
         Assert.True(config.TryGet("node.id", out var value));
         Assert.Equal(1001L, value);
+    }
+
+    [Fact]
+    public void 主配置_装载时登记Main_重复登记抛错()
+    {
+        // _main 是静态的，全测试集只有这里碰它；将来别的测试要用 main: true 得先加复位口子
+        var config = LoadTOML("[node]\nname = \"game\"\n", main: true);
+
+        Assert.Same(config, Config.Main);
+        Assert.Equal("game", Config.Main.Get("node.name"));
+        Assert.Throws<ConfigException>(() => LoadTOML("[node]\nname = \"again\"\n", main: true));
     }
 
     // ---- 路径写入 ----

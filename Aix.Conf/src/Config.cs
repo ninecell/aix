@@ -6,9 +6,11 @@ namespace Aix.Conf;
 
 /// <summary>
 ///     进程内共享的一棵配置树，装着这个进程的全部配置。
-///     用 <see cref="Load(string, ConfigVariables?)" /> 把 TOML 文件读进来，之后随意组合：
+///     用 <see cref="Load(string, ConfigVariables?, bool)" /> 把 TOML 文件读进来，之后随意组合：
 ///     按路径读一个值（<see cref="Get" />）、按路径写一个值（<see cref="Set(string, object)" />），
 ///     或者整个类地读出一个配置段（<see cref="Bind{T}" />）、把一个对象整个写进配置段（<see cref="Set{T}(T)" />）。
+///     装载时传 main: true 的那棵会成为进程主配置，之后从 <see cref="Main" /> 全进程随处可读；
+///     manifest 这类临时文件普通装载、用局部变量装着，不进 Main。
 ///     线程安全：读完全不加锁；写用写时复制（克隆写路径后原子换根），读写随时可以并发。
 ///     为低频更新设计——每次写都会克隆根段，高频写的数据请另选载体。
 ///     Get 段拿到的嵌套表是写前快照，只能读，不要修改它。
@@ -19,6 +21,12 @@ public sealed class Config
 
     // 已发布的树永不原地修改：写走写时复制，读端无锁直读
     private Dictionary<string, object> _root = new(StringComparer.OrdinalIgnoreCase);
+
+    // 进程主配置：Load(main: true) 登记的那棵，全进程只此一份，重复登记报错
+    private static Config? _main;
+
+    /// <summary>进程主配置树：boot 时 Load(..., main: true) 装载的那棵，全进程随处可读；还没装载就访问会抛错。</summary>
+    public static Config Main => _main ?? throw new InvalidOperationException("main config not loaded yet");
 
     /// <summary>创建空配置树，内容完全由程序写入。</summary>
     public Config()
@@ -33,20 +41,22 @@ public sealed class Config
     /// <summary>装载 TOML 配置文件：解析 → 字符串值 ${VAR} 插值 → 构建配置树。</summary>
     /// <param name="path">TOML 文件路径。</param>
     /// <param name="variables">插值变量链；为 null 时不展开。</param>
+    /// <param name="main">true 时把装载结果登记为进程主配置（<see cref="Main" />）；重复登记抛错。</param>
     /// <returns>装载后的配置树。</returns>
     /// <exception cref="ConfigException">语法错误或存在未定义变量。</exception>
-    public static Config Load(string path, ConfigVariables? variables = null)
+    public static Config Load(string path, ConfigVariables? variables = null, bool main = false)
     {
         using var stream = File.OpenRead(path);
-        return Load(stream, variables);
+        return Load(stream, variables, main);
     }
 
     /// <summary>从流装载 TOML 配置。</summary>
     /// <param name="stream">TOML 内容流。</param>
     /// <param name="variables">插值变量链；为 null 时不展开。</param>
+    /// <param name="main">true 时把装载结果登记为进程主配置（<see cref="Main" />）；重复登记抛错。</param>
     /// <returns>装载后的配置树。</returns>
     /// <exception cref="ConfigException">语法错误或存在未定义变量。</exception>
-    public static Config Load(Stream stream, ConfigVariables? variables = null)
+    public static Config Load(Stream stream, ConfigVariables? variables = null, bool main = false)
     {
         TomlTable? table;
         try
@@ -63,7 +73,13 @@ public sealed class Config
 
         var root = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         CopyTable(table, root, "", variables ?? ConfigVariables.Empty);
-        return new Config(root);
+        var config = new Config(root);
+        if (!main) return config;
+
+        if (_main is not null) throw new ConfigException("main config is already loaded");
+        _main = config;
+
+        return config;
     }
 
     /// <summary>
