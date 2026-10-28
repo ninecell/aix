@@ -14,5 +14,7 @@ public class Loader
     public static ModuleLoadContext Load(string path)
     {
         var alc = new ModuleLoadContext(path);
+        Loaded[path] = alc;
+        return alc;
     }
 }

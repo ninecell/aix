@@ -5,25 +5,34 @@ using Aix.Hosting.Booting;
 
 namespace Aix.Hosting;
 
-[Command("start", Desc = "start server")]
-public sealed class Server : ICommand
+[Command("server", Desc = "server control")]
+// ReSharper disable once ClassNeverInstantiated.Global
+public sealed class Server(Context ctx) : CommandBase(ctx)
 {
-    // 默认值留给 Server 统一填:conf 的默认依赖 node,属性初始化器引用不了别的属性
-    [Option("basedir", Desc = "node base directory")]
-    public string Basedir { get; set; } = "";
-
-    [Option("node", Desc = "node name, default: game")]
-    public string Node { get; set; } = "";
-
-    [Option("conf", Desc = "node config file, default: conf/<node>.toml")]
-    public string Conf { get; set; } = "";
-
-    [Option("manifest", Desc = "node manifest file, default: manifest.toml")]
-    public string Manifest { get; set; } = "";
-
-    public Task<int> Execute(Context ctx)
+    [Action(false, Desc = "start server")]
+    public Task<int> Start(
+        [Desc("server name")] string name,
+        [Desc("server config, default: conf/<server>.toml")]
+        string? conf = null,
+        [Desc("assembly manifest, default: manifest.toml")]
+        string? manifest = null
+    )
     {
-        // Booter.Run 本身就是 Task<int>,直接转发,不用 async 包一层
-        return new Booter(this).Run(ctx);
+        conf ??= $"conf/{name}.toml";
+        manifest ??= "manifest.toml";
+        var cf = Path.Combine(Context.Basedir, conf);
+        var mf = Path.Combine(Context.Basedir, manifest);
+        var booter = new Booter(Context.Basedir, name, cf, mf);
+        return booter.Run();
+    }
+
+    [Action(false, Desc = "stop server")]
+    public Task<int> Stop(
+        [Desc("server name")] string name,
+        [Desc("server config, default: conf/<server>.toml")]
+        string? conf = null
+    )
+    {
+        throw new NotImplementedException();
     }
 }
