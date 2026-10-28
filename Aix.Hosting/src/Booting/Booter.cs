@@ -1,6 +1,8 @@
-﻿namespace Aix.Hosting.Server;
+﻿using Aix.Cli.Commands;
 
-public sealed partial class Server
+namespace Aix.Hosting.Booting;
+
+public sealed class Booter(Server server)
 {
     // start server
     // 启动流程
@@ -13,8 +15,8 @@ public sealed partial class Server
     // Loader: 根据 manifest 加载程序集
     // ModuleLoadContext: 逐个加载程序集
     // 解析 bootstrap 进行服务编排
-    private async Task<int> Start(Dictionary<string, string> options)
+    internal Task<int> Run(Context ctx)
     {
-        var nodeName = options[NodeNameKey];
+        throw new NotImplementedException();
     }
 }

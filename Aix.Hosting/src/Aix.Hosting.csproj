@@ -14,13 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Cli\src\Aix.Cli.csproj"/>
     <ProjectReference Include="..\..\Aix.Config\src\Aix.Config.csproj"/>
     <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
     <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Booting\"/>
   </ItemGroup>
 
 </Project>
