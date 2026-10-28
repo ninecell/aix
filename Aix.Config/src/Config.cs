@@ -5,19 +5,20 @@ using Tomlyn.Model;
 namespace Aix.Config;
 
 /// <summary>
-/// 进程内共享的一棵配置树，装着这个进程的全部配置。
-/// 用 <see cref="Load(string, ConfigVariables?)"/> 把 TOML 文件读进来，之后随意组合：
-/// 按路径读一个值（<see cref="Get"/>）、按路径写一个值（<see cref="Set(string, object)"/>），
-/// 或者整个类地读出一个配置段（<see cref="Bind{T}"/>）、把一个对象整个写进配置段（<see cref="Set{T}(T)"/>）。
-/// 线程安全：读完全不加锁；写用写时复制（克隆写路径后原子换根），读写随时可以并发。
-/// 为低频更新设计——每次写都会克隆根段，高频写的数据请另选载体。
-/// Get 段拿到的嵌套表是写前快照，只能读，不要修改它。
+///     进程内共享的一棵配置树，装着这个进程的全部配置。
+///     用 <see cref="Load(string, ConfigVariables?)" /> 把 TOML 文件读进来，之后随意组合：
+///     按路径读一个值（<see cref="Get" />）、按路径写一个值（<see cref="Set(string, object)" />），
+///     或者整个类地读出一个配置段（<see cref="Bind{T}" />）、把一个对象整个写进配置段（<see cref="Set{T}(T)" />）。
+///     线程安全：读完全不加锁；写用写时复制（克隆写路径后原子换根），读写随时可以并发。
+///     为低频更新设计——每次写都会克隆根段，高频写的数据请另选载体。
+///     Get 段拿到的嵌套表是写前快照，只能读，不要修改它。
 /// </summary>
 public sealed class Config
 {
+    private readonly object _writeLock = new();
+
     // 已发布的树永不原地修改：写走写时复制，读端无锁直读
     private Dictionary<string, object> _root = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _writeLock = new();
 
     /// <summary>创建空配置树，内容完全由程序写入。</summary>
     public Config()
@@ -93,9 +94,9 @@ public sealed class Config
     }
 
     /// <summary>
-    /// 按路径写入一个配置项：路径上缺的段自动创建。
-    /// value 是标量或数组时直接替换原值；是对象或字典时会被拆开、合并进目标段，只覆盖写出来的键。
-    /// 写完之后，之前 Get 段拿到的旧表引用仍保持写前的样子。
+    ///     按路径写入一个配置项：路径上缺的段自动创建。
+    ///     value 是标量或数组时直接替换原值；是对象或字典时会被拆开、合并进目标段，只覆盖写出来的键。
+    ///     写完之后，之前 Get 段拿到的旧表引用仍保持写前的样子。
     /// </summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <param name="value">写入的值，不可为 null。</param>
@@ -132,7 +133,7 @@ public sealed class Config
         }
     }
 
-    /// <summary>把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSectionAttribute"/> 或类型名约定决定。</summary>
+    /// <summary>把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSection" /> 或类型名约定决定。</summary>
     /// <typeparam name="T">options 类型。</typeparam>
     /// <param name="options">要写入的对象。</param>
     /// <exception cref="ConfigException">值无法分解（如含 null 值）。</exception>
@@ -143,10 +144,10 @@ public sealed class Config
     }
 
     /// <summary>
-    /// 从配置树反序列化出一个配置对象：新建 T 的实例，把它对应配置段里的键值逐个填到属性上。
-    /// 段里没写的键保持属性默认值；整个段不存在，就返回一个全默认值的实例。
-    /// 段里出现类型上没有的键（多半是配置写错了）会抛错；唯一的例外是命名子项——
-    /// 类型里恰好有一个字符串键字典属性时，匹配不上的键都收进那个字典。
+    ///     从配置树反序列化出一个配置对象：新建 T 的实例，把它对应配置段里的键值逐个填到属性上。
+    ///     段里没写的键保持属性默认值；整个段不存在，就返回一个全默认值的实例。
+    ///     段里出现类型上没有的键（多半是配置写错了）会抛错；唯一的例外是命名子项——
+    ///     类型里恰好有一个字符串键字典属性时，匹配不上的键都收进那个字典。
     /// </summary>
     /// <typeparam name="T">options 类型，须有无参构造。</typeparam>
     /// <returns>绑定完成的实例。</returns>
@@ -173,8 +174,10 @@ public sealed class Config
         return instance;
     }
 
-    /// <summary>推导类型的配置段名：标注了 <see cref="ConfigSectionAttribute"/> 用注解给的；
-    /// 否则类名末尾的 Options 字样去掉后转小写，不以 Options 结尾就整个类名转小写。</summary>
+    /// <summary>
+    ///     推导类型的配置段名：标注了 <see cref="ConfigSectionAttribute" /> 用注解给的；
+    ///     否则类名末尾的 Options 字样去掉后转小写，不以 Options 结尾就整个类名转小写。
+    /// </summary>
     private static string SectionName(Type optionsType)
     {
         var attr = optionsType.GetCustomAttribute<ConfigSectionAttribute>();
