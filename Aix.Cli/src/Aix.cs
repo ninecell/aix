@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Aix.Cli.Commands;
 
 namespace Aix.Cli;
@@ -65,8 +67,29 @@ internal static class Aix
             : Directory.GetCurrentDirectory();
 
         var (words, options) = ParseArgs(args);
+
+        // aix help <command> = 查单条命令的用法:<command> 是裸词,轮不到动作匹配,
+        // 入口把它翻译成 --command 选项递给 help 命令(选项表才是命令输入的正门)
+        if (words.Count == 2 && words[0] == HelpCommand)
+        {
+            options["command"] = words[1];
+            words = [HelpCommand];
+        }
+
         var commands = Discover.Scan(basedir);
         var ctx = new Context(basedir, stdout, stderr, commands);
+
+        // 分目录部署(libs/apps):命令 dll 的依赖可能躺在另一个子目录里,
+        // Default ALC 按自己的规则找不到(实测);解析失败时来扫描过的目录里按文件名兜底
+        AssemblyLoadContext.Default.Resolving += (_, name) =>
+        {
+            foreach (var dir in Discover.Dirs)
+            {
+                var path = Path.Combine(dir, name.Name + ".dll");
+                if (File.Exists(path)) return Assembly.LoadFrom(path);
+            }
+            return null;
+        };
 
         try
         {
@@ -86,8 +109,17 @@ internal static class Aix
         }
         catch (UsageException e)
         {
-            // 动作/参数没对上,统一在这里收口:一行错误加提示,退出码 2
-            ctx.WriteError($"aix: {e.Message}, try 'aix help'");
+            // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页并附在后面
+            if (e.Command is { } cmd)
+            {
+                ctx.WriteError($"aix: {e.Message}, try 'aix help {cmd.Name}'");
+                ctx.WriteError(Usage.Build(cmd));
+            }
+            else
+            {
+                ctx.WriteError($"aix: {e.Message}, try 'aix help'");
+            }
+
             return CommandBase.Invalid;
         }
         catch (Exception e)

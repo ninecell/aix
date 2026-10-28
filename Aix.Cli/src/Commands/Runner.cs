@@ -4,8 +4,12 @@ using System.Runtime.ExceptionServices;
 
 namespace Aix.Cli.Commands;
 
-// 用法错(命令行输入没对上动作的参数表):Aix.Run 统一接住,打成一行错误加提示,退出码 2
-public sealed class UsageException(string message) : Exception(message);
+// 用法错(命令行输入没对上动作的参数表):Aix.Run 统一接住,打成一行错误加提示,退出码 2;
+// Command = 出错的命令,接住时顺带把它的用法页打出来,错误信息旁边直接能看到正确用法
+public sealed class UsageException(string message, CommandInfo? command = null) : Exception(message)
+{
+    public CommandInfo? Command { get; } = command;
+}
 
 // 执行器:扫描只读元数据,这里才真加载命令 dll、造实例、挑动作、绑参数、调用。
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
@@ -28,13 +32,13 @@ public static class Runner
     private static ActionInfo PickAction(CommandInfo cmd, List<string> words)
     {
         if (words.Count > 1)
-            throw new UsageException($"unexpected argument '{words[1]}'");
+            throw new UsageException($"unexpected argument '{words[1]}'", cmd);
         return words.Count > 0
             ? cmd.Actions.FirstOrDefault(a =>
                   string.Equals(a.Name, words[0], StringComparison.OrdinalIgnoreCase))
-              ?? throw new UsageException($"unknown action '{words[0]}' for command '{cmd.Name}'")
+              ?? throw new UsageException($"unknown action '{words[0]}' for command '{cmd.Name}'", cmd)
             : cmd.Actions.FirstOrDefault(a => a.Default)
-              ?? throw new UsageException($"command '{cmd.Name}' requires an action");
+              ?? throw new UsageException($"command '{cmd.Name}' requires an action", cmd);
     }
 
     // 冷件命令进 Default ALC;热件命令将来换一次性 ALC,缝就在 LoadFrom 这一行。
@@ -73,7 +77,7 @@ public static class Runner
             if (options.TryGetValue(p.Name!, out var raw))
             {
                 bound.Add(p.Name!);
-                args[i] = Convert(p, raw);
+                args[i] = Convert(cmd, p, raw);
             }
             else if (p.HasDefaultValue)
             {
@@ -82,12 +86,12 @@ public static class Runner
             else
             {
                 throw new UsageException(
-                    $"missing required option --{p.Name} for '{cmd.Name} {action.Name}'");
+                    $"missing required option --{p.Name} for '{cmd.Name} {action.Name}'", cmd);
             }
         }
 
         foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
-            throw new UsageException($"unknown option --{key} for '{cmd.Name} {action.Name}'");
+            throw new UsageException($"unknown option --{key} for '{cmd.Name} {action.Name}'", cmd);
         return args;
     }
 
@@ -117,7 +121,7 @@ public static class Runner
     }
 
     // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错
-    private static object Convert(ParameterInfo p, string raw)
+    private static object Convert(CommandInfo cmd, ParameterInfo p, string raw)
     {
         if (p.ParameterType == typeof(string)) return raw;
         if (p.ParameterType == typeof(int)
@@ -125,6 +129,6 @@ public static class Runner
         if (p.ParameterType == typeof(float)
             && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) return f;
         if (p.ParameterType == typeof(bool) && bool.TryParse(raw, out var b)) return b;
-        throw new UsageException($"invalid value '{raw}' for option --{p.Name}");
+        throw new UsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
     }
 }

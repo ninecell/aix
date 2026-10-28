@@ -136,4 +136,45 @@ public class AixTests
             Environment.SetEnvironmentVariable("AIX_DEBUG", null);
         }
     }
+
+    [Fact]
+    public async Task 运行_缺动作词报错并附该命令用法()
+    {
+        var (exitCode, stdout, stderr) = await Run("no-default");
+        Assert.Equal((int)CommandBase.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("command 'no-default' requires an action", stderr);
+        Assert.Contains("try 'aix help no-default'", stderr);
+        // 用法页跟着错误一起出来:动作清单直接列在眼前,不用再敲一次 help
+        Assert.Contains("Actions:", stderr);
+        Assert.Contains("Alpha", stderr);
+        Assert.Contains("Beta", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_help带命令名打印该命令用法()
+    {
+        var (exitCode, stdout, stderr) = await Run("help", "start-demo");
+        Assert.Equal((int)CommandBase.Ok, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix start-demo <action> [options]", stdout);
+        Assert.Contains("演示命令", stdout);
+        Assert.Contains("Kickoff", stdout);
+        // 选项行:描述、类型、必填与默认值都有
+        Assert.Contains("--node", stdout);
+        Assert.Contains("节点名", stdout);
+        Assert.Contains("(string, default: game)", stdout);
+        Assert.Contains("(int, default: 3600)", stdout);
+        Assert.Contains("(bool, default: false)", stdout);
+        Assert.Contains("(int, required)", stdout); // kickoff 的 userid
+    }
+
+    [Fact]
+    public async Task 运行_help带未知命令名报用法错()
+    {
+        var (exitCode, stdout, stderr) = await Run("help", "bogus");
+        Assert.Equal((int)CommandBase.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("unknown command 'bogus'", stderr);
+    }
 }

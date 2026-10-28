@@ -4,8 +4,14 @@ namespace Aix.Cli.Commands;
 [Command("help", Desc = "print this usage")]
 public class Help(Context ctx) : CommandBase(ctx)
 {
+    // command 参数收 'aix help server' 里的 server——入口把裸词翻译成 --command 递进来(见 Aix.Run)
     [Action(true)]
-    public Task<int> ShowUsage()
+    public Task<int> ShowUsage(string? command = null)
+    {
+        return command is null ? ListAll() : ShowOne(command);
+    }
+
+    private Task<int> ListAll()
     {
         Context.WriteLine("Usage: aix <command> [action] [options]");
         Context.WriteLine();
@@ -21,6 +27,18 @@ public class Help(Context ctx) : CommandBase(ctx)
             Context.WriteLine($"  {cmd.Name,-10}{cmd.Desc}{actions}");
         }
 
+        return Task.FromResult(0);
+    }
+
+    private Task<int> ShowOne(string command)
+    {
+        if (!Context.Commands.TryGetValue(command, out var cmd))
+        {
+            Context.WriteError($"aix: unknown command '{command}', try 'aix help'");
+            return Task.FromResult(2);
+        }
+
+        Context.WriteLine(Usage.Build(cmd));
         return Task.FromResult(0);
     }
 }

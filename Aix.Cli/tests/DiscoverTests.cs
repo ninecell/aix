@@ -24,7 +24,7 @@ public class DiscoverTests
     public void 扫描_本dll里的命令全部找到且不多不少()
     {
         var names = ScanMine().Select(c => c.Name).ToHashSet();
-        Assert.Equal(["start-demo", "bare"], names);
+        Assert.Equal(["bare", "no-default", "start-demo"], names);
     }
 
     [Fact]
@@ -49,10 +49,19 @@ public class DiscoverTests
         var run = cmd.Actions.Single(a => a.Name == "Run");
         Assert.Equal("默认动作", run.Desc);
         // 参数即选项:名字/类型来自参数声明,描述来自 [Desc],没写由解码侧补 "";
+        // Required=没有默认值,Default=默认值的字符串形式(bool 小写);
         // 参数在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
         Assert.Equal(
-            [("debug", "", "bool"), ("node", "节点名", "string"), ("port", "", "int")],
-            run.Args.Select(a => (a.Name, a.Desc, a.Type)));
+            [("debug", "", "bool", false, "false"),
+             ("node", "节点名", "string", false, "game"),
+             ("port", "", "int", false, "3600")],
+            run.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
+
+        // kickoff 的 userid 没有默认值:必填
+        var kickoff = cmd.Actions.Single(a => a.Name == "Kickoff");
+        var userid = Assert.Single(kickoff.Args);
+        Assert.True(userid.Required);
+        Assert.Equal("", userid.Default);
     }
 
     [Fact]
@@ -96,10 +105,48 @@ public class DiscoverTests
         Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
 
-        // Help 的动作无参数:命令清单从 Context 读,不在签名里
+        // Help 的动作收一个可选 command 参数:'aix help server' 的 server 由入口翻译成 --command 递进来
         var help = scan.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
-        Assert.Empty(action.Args);
+        Assert.Equal([("command", "", "string", false, "")],
+            action.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
+    }
+
+    [Fact]
+    public void 扫描_子目录里的dll递归找到()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "aix-sub-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "apps"));
+        try
+        {
+            // 部署目录按 libs/apps 分子目录放 dll:递归扫,不是只看根这一层
+            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "apps", "aix.dll"));
+            var scan = Discover.Scan(dir);
+            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 扫描_同名dll两份拷贝时引用解析不崩()
+    {
+        // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用),exe 旁还有一份;
+        // 本目录的测试 dll 引用 aix,解析时撞 名字→路径 表的键会崩整个扫描——pool 必须按文件名去重
+        var sub = Path.Combine(TestDir, "dup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(sub);
+        try
+        {
+            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(sub, "aix.dll"));
+            var scan = Discover.Scan(TestDir);
+            Assert.Contains(scan.Values, c => c.Name == "start-demo");
+        }
+        finally
+        {
+            Directory.Delete(sub, recursive: true);
+        }
     }
 
     [Fact]
@@ -149,6 +196,17 @@ public class DiscoverTests
     {
         [Action(true)]
         public int Run() => 0;
+    }
+
+    // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(AixTests 那边的运行错场景)
+    [Command("no-default", Desc = "无默认动作")]
+    public sealed class CmdNoDefault(Context ctx) : CommandBase(ctx)
+    {
+        [Action(false, Desc = "动作甲")]
+        public int Alpha() => 0;
+
+        [Action(false, Desc = "动作乙")]
+        public int Beta() => 0;
     }
 
     [Command("abstract-cmd")]

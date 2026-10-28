@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Aix.Cli.Commands;
@@ -8,20 +9,43 @@ namespace Aix.Cli.Commands;
 
 public static class Discover
 {
+    // 递归扫部署目录:进不去的目录(权限)跳过而不是整个扫描报废;不限属性,隐藏的 dll 也算数
+    private static readonly EnumerationOptions ScanOptions = new()
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.None
+    };
+
+    // 本次扫描覆盖的全部目录(exe 旁 + 部署根的各子目录):执行侧拿来补 Default ALC 的依赖搜索——
+    // 分目录部署时命令 dll 引用的包在别的子目录里,默认解析找不到(实测),必须有人指路
+    internal static IReadOnlyList<string> Dirs { get; private set; } = [];
+
     // 扫描清单 = exe 旁 + root 两个目录,exe 旁在前:内建命令(help/version)先注册,
     // root 是调用方给的部署目录(业务命令)——aix 全局安装后不住在部署目录,内建命令只能从自己身边找;
+    // exe 旁平铺一层就够(自己的安装目录不搞分层);root 递归全部子目录(部署结构按 libs/apps 分目录放);
     // pool 里的运行时 dll 只做类型解析,不产出结果
     public static Dictionary<string, CommandInfo> Scan(string root)
     {
+        // 扫描清单同样按文件名去重(先见者留):同名 dll 在部署子目录再来一份时,
+        // MLC 对同名第二个路径直接 FileLoadException(实测);程序集简单名本就要求全库唯一,
+        // 同名不同内容的摆法自身不合法,真撞了会在部署期就该暴露
         var dlls = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
-            .Concat(Directory.GetFiles(root, "*.dll"))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Concat(Directory.GetFiles(root, "*.dll", ScanOptions))
+            .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
             .ToList();
+        Dirs = dlls.Select(d => Path.GetDirectoryName(d)!)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
+        // pool 按文件名去重(文件名 = 程序集简单名):同名 dll 在 exe 旁和部署子目录各有一份时
+        // (构建输出会把引用拷进 libs),PathAssemblyResolver 的 名字→路径 表撞键,
+        // 别的 dll 解析这个引用就 FileLoadException 崩整个扫描(实测);顺序 exe 旁在前,先见者留
         var pool = dlls
             // .NET 运行库
             .Concat(Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll"))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
             .ToList();
 
         // 使用 MetadataLoadContext 的原因在于:
@@ -150,7 +174,15 @@ public static class Discover
             if (attr is not null)
                 desc = (string)attr.ConstructorArguments[0].Value!;
 
-            args.Add(new ArgInfo(p.Name!, desc, t));
+            // 必填=没有默认值;默认值取字符串形式给用法页用。
+            // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛
+            var required = !p.HasDefaultValue;
+            var def = "";
+            if (!required && p.RawDefaultValue is { } v)
+                def = v is bool b ? (b ? "true" : "false")
+                    : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
+
+            args.Add(new ArgInfo(p.Name!, desc, t, required, def));
         }
 
         // 参数按名字排好:将来无论谁显示,顺序都是定的
