@@ -13,7 +13,7 @@ namespace Aix.Config;
 /// {
 ///     public string Addr { get; init; } = "0.0.0.0:0";
 ///     public string[] Tags { get; init; } = [];
-///     public RetryOptions Retry { get; init; } = new();              // 子表结构固定 → 嵌套 options 类型
+///     public RetryOptions Retry { get; init; } = new();              // 子表结构固定 → 嵌套类型
 ///     public Dictionary&lt;string, string&gt; Nodes { get; init; } = [];      // 命名子项、键不定 → 字符串键字典
 /// }
 ///
@@ -23,7 +23,7 @@ namespace Aix.Config;
 /// }
 /// </code>
 ///     对应的 TOML 段：
-///     <code>
+/// <code>
 /// [storage]
 /// addr = "10.0.0.1:9000"
 /// tags = ["ssd", "backup"]
@@ -32,7 +32,7 @@ namespace Aix.Config;
 /// [storage.retry]
 /// interval = 30
 /// </code>
-///     内联表与 [段.子表] 是同一数据形态：键固定为已知字段时声明嵌套 options 类型，键是命名子项时声明字符串键字典。
+///     内联表与 [段.子表] 是同一数据形态：键固定为已知字段时声明嵌套类型，键是命名子项时声明字符串键字典。
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 public sealed class ConfigSectionAttribute(string name) : Attribute

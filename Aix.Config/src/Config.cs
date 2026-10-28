@@ -15,7 +15,7 @@ namespace Aix.Config;
 /// </summary>
 public sealed class Config
 {
-    private readonly object _writeLock = new();
+    private readonly Lock _writeLock = new();
 
     // 已发布的树永不原地修改：写走写时复制，读端无锁直读
     private Dictionary<string, object> _root = new(StringComparer.OrdinalIgnoreCase);
@@ -66,7 +66,11 @@ public sealed class Config
         return new Config(root);
     }
 
-    /// <summary>按路径读取：叶键返回值，段键返回该段嵌套表的写前快照（只能读）；路径不存在返回 null。</summary>
+    /// <summary>
+    /// 按路径读取：叶键返回值，段键返回该段嵌套表的写前快照（只能读）；
+    /// 路径不存在返回 null。
+    /// 如: Config.Get("server.name")
+    /// </summary>
     /// <param name="path">dot 分隔的全限定路径。</param>
     /// <returns>路径上的值；路径不存在为 null。</returns>
     public object? Get(string path)
@@ -133,14 +137,16 @@ public sealed class Config
         }
     }
 
-    /// <summary>把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSection" /> 或类型名约定决定。</summary>
-    /// <typeparam name="T">options 类型。</typeparam>
-    /// <param name="options">要写入的对象。</param>
+    /// <summary>
+    /// 把一个对象整个写进它对应的配置段：对象会被逐属性拆开写进去；段名由 <see cref="ConfigSectionAttribute" /> 或类型名约定决定。
+    /// </summary>
+    /// <typeparam name="T">要写入的类型。</typeparam>
+    /// <param name="value">要写入的对象。</param>
     /// <exception cref="ConfigException">值无法分解（如含 null 值）。</exception>
-    public void Set<T>(T options) where T : class
+    public void Set<T>(T value) where T : class
     {
-        ArgumentNullException.ThrowIfNull(options);
-        Set(SectionName(typeof(T)), options);
+        ArgumentNullException.ThrowIfNull(value);
+        Set(SectionName(typeof(T)), value);
     }
 
     /// <summary>
@@ -149,7 +155,7 @@ public sealed class Config
     ///     段里出现类型上没有的键（多半是配置写错了）会抛错；唯一的例外是命名子项——
     ///     类型里恰好有一个字符串键字典属性时，匹配不上的键都收进那个字典。
     /// </summary>
-    /// <typeparam name="T">options 类型，须有无参构造。</typeparam>
+    /// <typeparam name="T">要绑定的类型，需要无参构造。</typeparam>
     /// <returns>绑定完成的实例。</returns>
     /// <exception cref="ConfigException">段内存在未知键、类型不匹配或无法构造实例。</exception>
     public T Bind<T>() where T : class, new()
@@ -157,18 +163,19 @@ public sealed class Config
         return (T)Bind(typeof(T));
     }
 
-    /// <summary>按类型绑定（非泛型版）。</summary>
-    /// <param name="optionsType">options 类型，须为含无参构造的引用类型。</param>
+    /// <summary>非泛型版：把 type 对应配置段的值绑定到 type 的新实例上并返回。</summary>
+    /// <param name="type">要绑定的类型，需要无参构造。</param>
     /// <returns>绑定完成的实例。</returns>
     /// <exception cref="ConfigException">段内存在未知键、类型不匹配或无法构造实例。</exception>
-    public object Bind(Type optionsType)
+    // ReSharper disable once MemberCanBePrivate.Global
+    public object Bind(Type type)
     {
-        ArgumentNullException.ThrowIfNull(optionsType);
-        var instance = Activator.CreateInstance(optionsType);
+        ArgumentNullException.ThrowIfNull(type);
+        var instance = Activator.CreateInstance(type);
         if (instance is null)
             throw new ConfigException(
-                $"Cannot create an instance of {optionsType.Name} (no parameterless constructor)");
-        var section = SectionName(optionsType);
+                $"Cannot create an instance of {type.Name} (no parameterless constructor)");
+        var section = SectionName(type);
         if (Volatile.Read(ref _root).GetValueOrDefault(section) is Dictionary<string, object> values)
             ConfigBinder.Bind(values, instance, section);
         return instance;
@@ -178,11 +185,11 @@ public sealed class Config
     ///     推导类型的配置段名：标注了 <see cref="ConfigSectionAttribute" /> 用注解给的；
     ///     否则类名末尾的 Options 字样去掉后转小写，不以 Options 结尾就整个类名转小写。
     /// </summary>
-    private static string SectionName(Type optionsType)
+    private static string SectionName(Type type)
     {
-        var attr = optionsType.GetCustomAttribute<ConfigSectionAttribute>();
+        var attr = type.GetCustomAttribute<ConfigSectionAttribute>();
         if (attr is not null) return attr.Name;
-        var name = optionsType.Name;
+        var name = type.Name;
         return name.EndsWith("Options", StringComparison.Ordinal)
             ? name[..^"Options".Length].ToLowerInvariant()
             : name.ToLowerInvariant();
