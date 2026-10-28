@@ -38,25 +38,30 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_选项的数据类型取自属性类型()
+    public void 扫描_动作来自方法_参数即选项()
     {
-        // DataType 记属性声明所用的类型名,bool 即开关(不带值);没写 Desc 的注解由解码侧补 ""。
-        // 选项在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
         var cmd = Find("start-demo");
+        // 动作名=C# 方法名,按名字排序;[Action(true)] 标记默认动作
         Assert.Equal(
-        [
-            new OptionInfo("debug") { DataType = "bool" },
-            new OptionInfo("node") { Desc = "节点名" },
-            new OptionInfo("port") { DataType = "int" },
-        ], cmd.Options);
+            [("Boom", false), ("Kickoff", false), ("Run", true)],
+            cmd.Actions.Select(a => (a.Name, a.Default)));
+
+        var run = cmd.Actions.Single(a => a.Name == "Run");
+        Assert.Equal("默认动作", run.Desc);
+        // 参数即选项:名字/类型来自参数声明,描述来自 [Desc],没写由解码侧补 "";
+        // 参数在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
+        Assert.Equal(
+            [("debug", "", "bool"), ("node", "节点名", "string"), ("port", "", "int")],
+            run.Args.Select(a => (a.Name, a.Desc, a.Type)));
     }
 
     [Fact]
-    public void 扫描_无选项命令得到空选项表()
+    public void 扫描_无参数动作得到空参数表()
     {
         var cmd = Find("bare");
         Assert.Equal("", cmd.Desc);
-        Assert.Empty(cmd.Options);
+        var action = Assert.Single(cmd.Actions);
+        Assert.Empty(action.Args);
     }
 
     [Fact]
@@ -90,28 +95,61 @@ public class DiscoverTests
         var scan = Discover.Scan(TestDir);
         Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
+
+        // Help 的动作无参数:命令清单从 Context 读,不在签名里
+        var help = scan.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
+        var action = Assert.Single(help.Actions);
+        Assert.Empty(action.Args);
     }
 
-    // ---------- 夹具:只活在本测试 dll 里的样例命令 ----------
+    [Fact]
+    public void 扫描_同一程序集两份拷贝不误报重名()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "aix-copy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // 部署目录里也放着一份 aix.dll:exe 旁已扫过同名同类,第二份拷贝该跳过而不是报重名
+            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
+            var scan = Discover.Scan(dir);
+            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // ---------- 夹具:只活在本测试 dll 里的样例命令(扫描+执行两用,须 public 可构造) ----------
 
     [Command("start-demo", Desc = "演示命令")]
-    private sealed class CmdFull
+    public sealed class CmdFull(Context ctx) : CommandBase(ctx)
     {
-        [Option("node", Desc = "节点名")]
-        public string Node { get; set; } = "";
+        [Action(true, Desc = "默认动作")]
+        public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
+        {
+            Context.WriteLine($"run node={node} port={port} debug={debug}");
+            return 0;
+        }
 
-        [Option("port")]
-        public int Port { get; set; }
+        [Action(false, Desc = "踢人下线")]
+        public Task<int> Kickoff(int userid)
+        {
+            Context.WriteLine($"kickoff {userid}");
+            return Task.FromResult(0);
+        }
 
-        [Option("debug")]
-        public bool Debug { get; set; }
-
-        // 无 [Option]:普通属性不该进选项表
-        public string? Plain { get; set; }
+        // 演示运行错:动作执行中抛异常,由 Aix.Run 兜底收口
+        [Action(false)]
+        public int Boom() => throw new InvalidOperationException("boom");
     }
 
     [Command("bare")]
-    private sealed class CmdBare;
+    public sealed class CmdBare(Context ctx) : CommandBase(ctx)
+    {
+        [Action(true)]
+        public int Run() => 0;
+    }
 
     [Command("abstract-cmd")]
     private abstract class CmdAbstract;

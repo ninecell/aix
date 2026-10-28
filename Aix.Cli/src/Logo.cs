@@ -11,11 +11,12 @@ public static partial class Logo
 {
     private const string Plain =
         """
-          ▄▄▄      ▄▄  ██   ▄█
-         ████▄     ▄▄    █ █
-         ██   █▄   ██     █
-         ██▄▄▄▄██  ██    █ █
-          █    ██  ██  ██   █▄
+             █████╗   ██╗  ██╗  ██╗
+            ██╔══██╗  ██║  ╚██╗██╔╝
+            ███████║  ██║   ╚███╔╝
+            ██╔══██║  ██║   ██╔██╗
+            ██║  ██║  ██║  ██╔╝ ██╗
+            ╚═╝  ╚═╝  ╚═╝  ╚═╝  ╚═╝
         """;
 
     private const string Reset = "\e[0m";
@@ -30,7 +31,9 @@ public static partial class Logo
     public static void Print(int r = 0x17, int g = 0x5E, int b = 0x43)
     {
         PrepareConsole();
+        Console.WriteLine();
         Console.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);
+        Console.WriteLine();
     }
 
     /// <summary>

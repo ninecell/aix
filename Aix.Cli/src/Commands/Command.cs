@@ -1,16 +1,18 @@
 ﻿namespace Aix.Cli.Commands;
 
-// 将一个类标记为 Aix Command 接口类
-// 配合 OptionAttribute 可以定义每个 command 的 options
+#region command related attributes
+
+// 将一个类标记为 aix 命令:命令名必填,get-only 堵死命名参数二次赋值。
+// 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
 // 示例:
-// [Command("start", Desc="start server"]
-// public sealed class Server.Start : ICommand
+// [Command("user", Desc = "user operations")]
+// public sealed class User(Context ctx) : CommandBase(ctx)
 // {
-//     [Option("node", Desc="node name")]
-//     public string Node {get; set; } = "";
+//     [Action(false, Desc = "踢人下线")]
+//     public Task<int> Kickoff([Desc("user id")] int userid) => ...;
 //
-//     [Option("basedir", Desc="node base directory")]
-//     public string? Basedir {get; set; }
+//     [Action(true)]
+//     public int Run() => 0;   // 默认动作:裸 aix user 时执行
 // }
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class CommandAttribute(string name) : Attribute
@@ -22,37 +24,61 @@ public sealed class CommandAttribute(string name) : Attribute
     public string Desc { get; set; } = "";
 }
 
-// command option:挂在命令类的属性上
-// 类型与开关不在这里声明,由属性自身表达:属性类型即选项类型,bool 即开关(不带值);
-// 默认值就是属性初始化器
-[AttributeUsage(AttributeTargets.Property, Inherited = false)]
-public sealed class OptionAttribute(string name) : Attribute
+// 将一个 [Command] 类的方法标记为 action:命令行第二个裸词按方法名匹配(忽略大小写);
+// 构造参数标记是否默认动作——默认动作每类至多一个,裸调用(不带动作词)时执行
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+public sealed class ActionAttribute(bool def) : Attribute
 {
-    // option name
-    public string Name { get; } = name;
+    // 标记是否该方法是 command 的默认 action
+    public bool Default { get; } = def;
 
-    // option desc
+    // action 描述
     public string Desc { get; set; } = "";
 }
 
-public sealed record OptionInfo(string Name)
+// 给方法参数(即命令行选项)添加说明;选项的名字/类型/默认值来自参数声明自身
+[AttributeUsage(AttributeTargets.Parameter)]
+public sealed class DescAttribute(string value) : Attribute
 {
-    public string Desc { get; internal set; } = "";
-
-    // 选项的数据类型,即属性声明所用的名字(string/int/float/bool);
-    // bool 意味着开关(不带值),开关与否由它推导,不另设字段
-    public string DataType { get; internal set; } = "string";
+    // 参数描述,会出现在 action 的帮助文档中
+    public string Value { get; } = value;
 }
 
+#endregion
+
+#region command related meta data
+
+// 方法参数信息:Name=参数名(即选项名),Type=string/int/float/bool(bool 即开关,不带值),Desc 来自 [Desc]。
+// 只装字符串:MetadataLoadContext 的类型对象出不了扫描这扇门
+public sealed record ArgInfo(string Name, string Desc, string Type);
+
+// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
+public sealed record ActionInfo(string Name, string Desc, List<ArgInfo> Args)
+{
+    public bool Default { get; internal set; }
+}
+
+// 命令信息:扫描世界的全部产出,只装字符串,Actions 已按名字排序
 public sealed record CommandInfo(
     string Name,
     string TypeName,
     string DllPath,
     string Desc,
-    List<OptionInfo> Options);
+    List<ActionInfo> Actions);
 
-// 命令执行契约:返回进程退出码——0 成功;2 用法错,1 运行错
-public interface ICommand
+#endregion
+
+// 所有 command 的基类:唯一的活儿是把 Runner 造实例时递进来的 Context 收下来,给动作方法用
+public abstract class CommandBase(Context ctx)
 {
-    int Execute(Context ctx);
+    // 正常
+    public const int Ok = 0;
+
+    // 命令错误
+    public const int Err = 1;
+
+    // 用法错误
+    public const int Invalid = 2;
+
+    protected readonly Context Context = ctx;
 }

@@ -1,47 +1,130 @@
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 namespace Aix.Cli.Commands;
 
-// 执行器:扫描只读元数据,这里才真加载命令 dll、造实例、灌参数、执行。
-// 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 两个字符串
+// 用法错(命令行输入没对上动作的参数表):Aix.Run 统一接住,打成一行错误加提示,退出码 2
+public sealed class UsageException(string message) : Exception(message);
+
+// 执行器:扫描只读元数据,这里才真加载命令 dll、造实例、挑动作、绑参数、调用。
+// 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static class Runner
 {
-    // cmd+options 是造实例的原料(造哪个类型、往 [Option] 属性灌什么),灌完即弃;
-    // ctx 才是实例跑起来后的把手,贯穿 Execute。命令只见绑好的属性,不见这份原始字典
-    // 命令类契约:public 无参构造 + 实现 ICommand
-    public static int Execute(CommandInfo cmd, Dictionary<string, string> options, Context ctx)
+    // words=命令词之后的裸词(第一个是动作词,再多就是用法错);
+    // options=-- 选项,按动作方法的参数名绑定,绑完即弃
+    public static async Task<int> Execute(CommandInfo cmd, List<string> words,
+        Dictionary<string, string> options, Context ctx)
     {
-        // 冷件命令进 Default ALC;热件命令将来换一次性 ALC,缝就在 LoadFrom 这一行
+        // 挑动作放在加载 dll 之前:动作词敲错时,连程序集都不用付
+        var action = PickAction(cmd, words);
+        var instance = CreateInstance(cmd, ctx);
+        var method = ResolveMethod(instance, action);
+        var args = BindOptions(cmd, action, method, options);
+        return await Invoke(instance, method, args);
+    }
+
+    // 挑动作:给了动作词按名字找(忽略大小写:命令行敲小写,方法名是 Pascal);没给就找默认动作
+    private static ActionInfo PickAction(CommandInfo cmd, List<string> words)
+    {
+        if (words.Count > 1)
+            throw new UsageException($"unexpected argument '{words[1]}'");
+        return words.Count > 0
+            ? cmd.Actions.FirstOrDefault(a =>
+                  string.Equals(a.Name, words[0], StringComparison.OrdinalIgnoreCase))
+              ?? throw new UsageException($"unknown action '{words[0]}' for command '{cmd.Name}'")
+            : cmd.Actions.FirstOrDefault(a => a.Default)
+              ?? throw new UsageException($"command '{cmd.Name}' requires an action");
+    }
+
+    // 冷件命令进 Default ALC;热件命令将来换一次性 ALC,缝就在 LoadFrom 这一行。
+    // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
+    private static CommandBase CreateInstance(CommandInfo cmd, Context ctx)
+    {
         var asm = Assembly.LoadFrom(cmd.DllPath);
         var type = asm.GetType(cmd.TypeName)
                    ?? throw new InvalidOperationException(
                        $"type '{cmd.TypeName}' not found in {cmd.DllPath}");
-        if (Activator.CreateInstance(type) is not ICommand instance)
-            throw new InvalidOperationException($"'{cmd.TypeName}' does not implement ICommand");
-
-        BindOptions(instance, type, options);
-        return instance.Execute(ctx);
+        return Activator.CreateInstance(type, ctx) as CommandBase
+               ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a CommandBase");
     }
 
-    // 运行时参数不走构造函数,走属性注入:[Option] 属性按名字收值,按属性类型转换,
-    // 命令行没给的选项保持属性初始化器里的默认值。
-    // 执行侧手里是真 Type,可以直接和 typeof(int) 比,不像扫描侧只能比全名字符串
-    private static void BindOptions(object instance, Type type, Dictionary<string, string> options)
+    // 扫描侧只记了方法名,执行侧拿实例的真类型换回可调用的 MethodInfo(仍按忽略大小写匹配)
+    private static MethodInfo ResolveMethod(CommandBase instance, ActionInfo action)
     {
-        foreach (var prop in type.GetProperties())
-        {
-            var attr = prop.GetCustomAttribute<OptionAttribute>();
-            if (attr is null) continue;
-            if (!options.TryGetValue(attr.Name, out var raw)) continue;
+        return instance.GetType().GetMethods()
+                   .FirstOrDefault(m =>
+                       string.Equals(m.Name, action.Name, StringComparison.OrdinalIgnoreCase))
+               ?? throw new InvalidOperationException(
+                   $"action method '{action.Name}' not found on '{instance.GetType().FullName}'");
+    }
 
-            // 数字按不变文化解析,不跟系统区域走
-            object value =
-                prop.PropertyType == typeof(int) ? int.Parse(raw, CultureInfo.InvariantCulture)
-                : prop.PropertyType == typeof(float) ? float.Parse(raw, CultureInfo.InvariantCulture)
-                : prop.PropertyType == typeof(bool) ? bool.Parse(raw)
-                : raw;
-            prop.SetValue(instance, value);
+    // 绑参数:命令行给了就转换,没给看参数默认值,都没就是缺必填选项;
+    // 选项表里没被任何参数认领的键是敲错了,当场报出来
+    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method,
+        Dictionary<string, string> options)
+    {
+        var parameters = method.GetParameters();
+        var args = new object?[parameters.Length];
+        var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var p = parameters[i];
+            if (options.TryGetValue(p.Name!, out var raw))
+            {
+                bound.Add(p.Name!);
+                args[i] = Convert(p, raw);
+            }
+            else if (p.HasDefaultValue)
+            {
+                args[i] = p.DefaultValue;
+            }
+            else
+            {
+                throw new UsageException(
+                    $"missing required option --{p.Name} for '{cmd.Name} {action.Name}'");
+            }
         }
+
+        foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
+            throw new UsageException($"unknown option --{key} for '{cmd.Name} {action.Name}'");
+        return args;
+    }
+
+    // 调用并收退出码:动作声明的是 int 或 Task<int>(扫描侧已校验),异步动作在这里等完
+    private static async Task<int> Invoke(CommandBase instance, MethodInfo method, object?[] args)
+    {
+        object? result;
+        try
+        {
+            result = method.Invoke(instance, args);
+        }
+        catch (TargetInvocationException e) when (e.InnerException is not null)
+        {
+            // 反射调用会把动作抛的异常裹进 TargetInvocationException,这里拆掉包装还原原异常,
+            // 堆栈也用 ExceptionDispatchInfo 接回——上层(Aix.Run)看到的就是动作自己的异常
+            ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+            throw; // 不会执行到
+        }
+
+        return result switch
+        {
+            Task<int> t => await t,
+            int code => code,
+            _ => throw new InvalidOperationException(
+                $"action '{method.Name}' must return int or Task<int>")
+        };
+    }
+
+    // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错
+    private static object Convert(ParameterInfo p, string raw)
+    {
+        if (p.ParameterType == typeof(string)) return raw;
+        if (p.ParameterType == typeof(int)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;
+        if (p.ParameterType == typeof(float)
+            && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) return f;
+        if (p.ParameterType == typeof(bool) && bool.TryParse(raw, out var b)) return b;
+        throw new UsageException($"invalid value '{raw}' for option --{p.Name}");
     }
 }
