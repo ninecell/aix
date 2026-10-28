@@ -1,7 +1,7 @@
-# Aix.Config 性能基准记录
+# Aix.Conf 性能基准记录
 
 基准数据是 tests/ 里的真实节点配置文件 server.toml；测法与跑法见
-[Program.cs](Program.cs)（`dotnet run -c Release --project Aix.Config/benchmarks`）：
+[Program.cs](Program.cs)（`dotnet run -c Release --project Aix.Conf/benchmarks`）：
 Stopwatch 括住整段循环除以次数，分配用 `GC.GetAllocatedBytesForCurrentThread` 前后差值除出。
 
 ## 本机硬件环境（2026-09-30 实测）

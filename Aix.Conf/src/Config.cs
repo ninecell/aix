@@ -2,7 +2,7 @@ using System.Reflection;
 using Tomlyn;
 using Tomlyn.Model;
 
-namespace Aix.Config;
+namespace Aix.Conf;
 
 /// <summary>
 ///     进程内共享的一棵配置树，装着这个进程的全部配置。

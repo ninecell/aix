@@ -2,7 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 
-namespace Aix.Config;
+namespace Aix.Conf;
 
 /// <summary>
 /// 配置树与对象互转（Config 内部使用）：Decompose 把写入值分解为标量、数组或嵌套表，

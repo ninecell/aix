@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Aix.Config.csproj"/>
+    <ProjectReference Include="..\src\Aix.Conf.csproj"/>
   </ItemGroup>
 
   <ItemGroup>

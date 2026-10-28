@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Aix.Config;
+namespace Aix.Conf;
 
 /// <summary>
 /// <c>${VAR}</c> 变量插值：把字符串里的 <c>${VAR}</c> 替换成变量值，

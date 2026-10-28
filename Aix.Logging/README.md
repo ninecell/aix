@@ -26,7 +26,7 @@ retainDays = 30             # 不配就永不删
 ## 2. 启动（宿主代码，全进程一次）
 
 ```csharp
-using Aix.Config;
+using Aix.Conf;
 using Aix.Logging;
 
 Config config = Config.Load("node.toml");

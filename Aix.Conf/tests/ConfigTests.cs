@@ -1,7 +1,7 @@
 using System.Text;
 using Xunit;
 
-namespace Aix.Config.Tests;
+namespace Aix.Conf.Tests;
 
 public class ConfigTests
 {

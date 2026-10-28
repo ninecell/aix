@@ -1,4 +1,4 @@
-namespace Aix.Config.Tests;
+namespace Aix.Conf.Tests;
 
 public enum NodeType
 {

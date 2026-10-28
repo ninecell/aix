@@ -1,8 +1,8 @@
 <Solution>
-    <Folder Name="/Aix.Config/">
-        <Project Path="Aix.Config/src/Aix.Config.csproj"/>
-        <Project Path="Aix.Config/tests/Aix.Config.Tests.csproj"/>
-        <Project Path="Aix.Config/benchmarks/Aix.Config.Benchmarks.csproj"/>
+    <Folder Name="/Aix.Conf/">
+        <Project Path="Aix.Conf/src/Aix.Conf.csproj"/>
+        <Project Path="Aix.Conf/tests/Aix.Conf.Tests.csproj"/>
+        <Project Path="Aix.Conf/benchmarks/Aix.Conf.Benchmarks.csproj"/>
     </Folder>
     <Folder Name="/Aix.Logging/">
         <Project Path="Aix.Logging/src/Aix.Logging.csproj"/>

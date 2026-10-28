@@ -15,7 +15,7 @@
 
 ## 2. 通用与业务分离
 
-通用库（Aix.Logging、Aix.Config、Aix.Ranker 这类多场景复用的包）不认识任何业务概念——player、room、service 名字、集群地址都不行。通用库只提供**机制**，具体**内容**由使用方在业务层填进来。
+通用库（Aix.Logging、Aix.Conf、Aix.Ranker 这类多场景复用的包）不认识任何业务概念——player、room、service 名字、集群地址都不行。通用库只提供**机制**，具体**内容**由使用方在业务层填进来。
 
 违背的样子（真实踩过）：想在日志里带 service address / service name，直接在 Aix.Logging 里内置这些字段和默认填充逻辑——日志库从此认识"服务"这个概念，客户端、工具等非服务端场景也被迫背着它。正确做法：日志库只提供 outputTemplate 这类模板机制和字段透传，字段值由使用方放进日志上下文。
 

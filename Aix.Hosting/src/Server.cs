@@ -1,7 +1,7 @@
 ﻿// ReSharper disable MemberCanBeMadePrivate.Global
 
 using Aix.Cli.Commands;
-using Aix.Config;
+using Aix.Conf;
 using Aix.Hosting.Booting;
 
 namespace Aix.Hosting;
@@ -21,7 +21,7 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
         };
         var variables = ConfigVariables.FromDictionary(param);
         var cf = Path.Combine(Context.Basedir, file);
-        Config.Config.Load(cf, variables);
+        Config.Load(cf, variables);
         return cf;
     }
 

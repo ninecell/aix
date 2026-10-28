@@ -20,7 +20,7 @@
   </PropertyGroup>
 
   <!--
-    构建产物统一放到仓库根 artifacts/：bin、obj、package 下按工程名分目录（如 artifacts/bin/Aix.Config/debug/），
+    构建产物统一放到仓库根 artifacts/：bin、obj、package 下按工程名分目录（如 artifacts/bin/Aix.Conf/debug/），
     各包目录里只留源码。这个开关必须设在 Directory.Build.props 里，设在项目文件里不起作用。
   -->
   <PropertyGroup>

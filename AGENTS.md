@@ -27,13 +27,13 @@ dotnet test Aix.slnx --no-restore      # 测试
 3. 仓库级基线（TFM、nullable、包元数据、MinVer）在根 `Directory.Build.props`，不要在项目文件里重复。
 4. 未经明确要求不 commit / 不 push；不主动引入新依赖与新公共 API，确需引入时先说明理由。
 5. **源码结构**：每个包一个顶层目录，自含 `src/`（主工程）与 `tests/`（对应测试工程），
-   如 `Aix.Config/src/Aix.Config.csproj` + `Aix.Config/tests/Aix.Config.Tests.csproj`；
+   如 `Aix.Conf/src/Aix.Conf.csproj` + `Aix.Conf/tests/Aix.Conf.Tests.csproj`；
    有性能基准需求的包可加 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，仅开发用，不发包）。
    不设仓库级 src/、tests/ 平铺，跨包集成测试放顶层独立目录。
-   `Aix.slnx` 按包名建解决方案文件夹，注意 slnx 文件夹名必须以 `/` 开头结尾（如 `/Aix.Config/`）。
+   `Aix.slnx` 按包名建解决方案文件夹，注意 slnx 文件夹名必须以 `/` 开头结尾（如 `/Aix.Conf/`）。
 6. **构建产物位置**：根 `Directory.Build.props` 设 `<UseArtifactsOutput>true</UseArtifactsOutput>`，
    编译输出、中间文件和打出的包统一放在仓库根 `artifacts/` 下，按工程名分目录
-   （如 `artifacts/bin/Aix.Config/debug/`、`artifacts/package/release/`），整个目录不入库；
+   （如 `artifacts/bin/Aix.Conf/debug/`、`artifacts/package/release/`），整个目录不入库；
    包目录里只放源码，不应出现 `bin/`、`obj/`。项目文件里不要设置 `OutputPath`、`BaseOutputPath`、
    `BaseIntermediateOutputPath` 等输出路径。
 

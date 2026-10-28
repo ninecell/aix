@@ -52,7 +52,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 
 ── L0 纯净库（不依赖 Proto.* 与 Aix.*；TFM 同全仓库 net10.0）──
 ├─ Aix.Guid/                 # 分布式唯一 ID（对位 guid）
-├─ Aix.Config/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
+├─ Aix.Conf/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
 ├─ Aix.Logging/              # 日志：ILogger 短名方法（Trace/Debug/Info/Warn/Error/Fatal），Serilog 实现控制台/文件输出（已落地）
 ├─ Aix.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
 ├─ Aix.Ranker/               # 跳表排行结构（对位 ranking/ranker）
@@ -113,7 +113,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 | `xtd` | 裁剪 | BCL 覆盖；有真实共享代码沉淀再立包 |
 | `lcs` | 裁剪 | 无 Lua VM 隔离问题 |
 | `aop` | 裁剪 | Proto.Actor middleware 体系（receive/sender/starter）即 actor 级 AOP |
-| `config` | 独立 | `Aix.Config`（L0） |
+| `config` | 独立 | `Aix.Conf`（L0） |
 | `datasheet` | 独立 | `Aix.Datasheet`（L0） |
 | `guid` | 独立 | `Aix.Guid`（L0） |
 | `timer` | 独立 | `Aix.Timer`（L2，依赖 Core；遵循 XIS 先例不并入 Core） |
@@ -222,7 +222,7 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Aix.Config**（首个项目，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
+2. **Aix.Conf**（首个项目，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
    验证还原、构建和测试
 3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
 4. **Aix.Hosting**：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验
@@ -295,8 +295,8 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
   根级 Directory.Build.props / Directory.Packages.props / nuget.config 按路径级联不受影响，
   且解锁按包 Directory.Build.props 覆盖点；跨包集成测试将来放顶层独立目录。
   有性能基准需求的包可加第三目录 `benchmarks/`（自带计时循环的控制台工程，零外部依赖，
-  仅开发不发包；Aix.Config 首个落地，基准数据复用 tests/ 的 server.toml，结果记录在包内 results.md）。
-- **2026-09-30 · 运维层配置定为 TOML，Aix.Config 首包落地**：节点配置 `node.toml`（对位
+  仅开发不发包；Aix.Conf 首个落地，基准数据复用 tests/ 的 server.toml，结果记录在包内 results.md）。
+- **2026-09-30 · 运维层配置定为 TOML，Aix.Conf 首包落地**：节点配置 `node.toml`（对位
   XIS 的节点配置/game.cnf）是纯数据格式，与 bootstrap.csx 按信任边界分离（ops/装服工具生成的
   文件不给代码执行能力）；级联第三层为**路径级 overlay**（`gateway.addr` 只覆盖显式写出的键），
   未知段/路径、类型不匹配启动期拒启（与 csx 构建期校验对称）；`${VAR}` 插值（`:-` 默认、`$$`

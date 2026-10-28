@@ -1,12 +1,12 @@
 using System.Diagnostics;
 
-namespace Aix.Config.Benchmarks;
+namespace Aix.Conf.Benchmarks;
 
 /// <summary>
 /// Config 性能基准：数据就是 tests/ 里的真实节点配置文件 server.toml。
 /// 一个 Stopwatch 括住整段循环再除以次数的老式测法，先预热再计时，看量级数字够用；
 /// 每次操作的内存分配用 GC.GetAllocatedBytesForCurrentThread 前后差值除出来。
-/// 跑法：dotnet run -c Release --project Aix.Config/benchmarks
+/// 跑法：dotnet run -c Release --project Aix.Conf/benchmarks
 /// 结果随机器环境一起记录在同目录 results.md。
 /// </summary>
 public static class Program
@@ -16,7 +16,7 @@ public static class Program
         var tomlPath = Path.Combine(AppContext.BaseDirectory, "server.toml");
         var config = Config.Load(tomlPath);
 
-        Console.WriteLine("== Aix.Config 基准 ==");
+        Console.WriteLine("== Aix.Conf 基准 ==");
         Console.WriteLine($"CPU      : {CpuName()}");
         Console.WriteLine($"逻辑核   : {Environment.ProcessorCount}");
         Console.WriteLine($"OS       : {Environment.OSVersion}");

@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Aix.Config.Tests;
+namespace Aix.Conf.Tests;
 
 public class ConfigExpanderTests
 {

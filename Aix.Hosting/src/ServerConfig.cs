@@ -1,4 +1,4 @@
-﻿using Aix.Config;
+﻿using Aix.Conf;
 
 namespace Aix.Hosting;
 

@@ -1,4 +1,4 @@
-namespace Aix.Config;
+namespace Aix.Conf;
 
 /// <summary>
 /// 配置相关的错误都用这个异常抛出：TOML 语法错误、变量未定义、路径/键不存在、类型转换失败等。

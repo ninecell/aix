@@ -66,7 +66,7 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 
 | 层 | 包 | 一句话职责 | 状态 |
 |---|---|---|---|
-| L0 | **Aix.Config** | 配置树：TOML 装载、`${VAR}` 插值、路径级读写、类型绑定；COW 并发安全 | **已落地** |
+| L0 | **Aix.Conf** | 配置树：TOML 装载、`${VAR}` 插值、路径级读写、类型绑定；COW 并发安全 | **已落地** |
 | L0 | **Aix.Logging** | 日志：ILogger 短名方法 Trace/Debug/Info/Warn/Error/Fatal；Serilog 实现控制台/文件输出，每路一个写入线程，队列满时等待、不丢日志 | **已落地** |
 | L0 | Aix.Guid | 分布式唯一 ID | 规划 |
 | L0 | Aix.Datasheet | 数值表加载/校验/热更 | 规划 |
@@ -195,7 +195,7 @@ Bind<T>() 类型绑定（未写出的键由类型默认值兜底）
 选型：解析库 Tomlyn 2.x（v1 起 `TOML.Parse` 已移除）；不采用 MS.Extensions.Configuration，
 级联语义自持；测试栈 xunit；配置段名 `[ConfigSection]` 特性优先、否则类型名去 Options 后缀小写。
 
-**Aix.Config（L0 首包，已落地）**：`Config` 一棵树，`Load` 装载即得（无需预注册类型），
+**Aix.Conf（L0 首包，已落地）**：`Config` 一棵树，`Load` 装载即得（无需预注册类型），
 `Get/TryGet(path)` 路径读、`Set(path, value)` / `Set<T>(obj)` 路径写、`Bind<T>()` 类型绑定；
 COW 并发安全——读无锁直读，写克隆路径原子换根；为低频更新设计。解析库自带基准
 （零依赖计时 + GC 分配统计，BenchmarkDotNet 交叉校验），数据记录于包内 `benchmarks/results.md`。
@@ -206,7 +206,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 |---|---|
 | TFM / 语言 | 全仓库单目标 net10.0（netstandard 多目标搁置，客户端形态明确时重议）；LangVersion latest；nullable |
 | SDK | `global.json` 锁 10.0.4xx，`latestFeature` 前滚 |
-| Solution | `Aix.slnx`（.NET 10 XML 格式），按包名建解决方案文件夹（`/Aix.Config/`） |
+| Solution | `Aix.slnx`（.NET 10 XML 格式），按包名建解决方案文件夹（`/Aix.Conf/`） |
 | 包管理 | CPM：版本只登记在根 `Directory.Packages.props` |
 | 版本 | MinVer 从 git tag 推导：`1.0.100-aix.1`；未打 tag 为 `0.0.0-aix.0` |
 | 包源 | `nuget.config` 从公网 nuget.org 还原第三方依赖；每项目提交 `packages.lock.json`，日常使用 locked mode，还原依赖不涉及发包 |
@@ -219,7 +219,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | # | 里程碑 | 状态 |
 |---|---|---|
 | 1 | 仓库基线（net10.0 / CPM / MinVer / slnx / 包源映射） | ✅ 完成 |
-| 2 | Aix.Config 首个项目落地，验证还原、构建和测试 | ✅ 完成 |
+| 2 | Aix.Conf 首个项目落地，验证还原、构建和测试 | ✅ 完成 |
 | 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、四阶段、编排抽象）——最难改的决定 | ⬅ 进行中（工程骨架已落地） |
 | 4 | Aix.Hosting：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验 | |
 | 5 | Cluster：membership、节点信息、grain RPC，跑通最小多节点 | |

@@ -169,7 +169,7 @@
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
-      "aix.config": {
+      "aix.conf": {
         "type": "Project",
         "dependencies": {
           "Tomlyn": "[2.10.1, )"

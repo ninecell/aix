@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Aix.Config;
+namespace Aix.Conf;
 
 /// <summary>
 ///     本注解用来提供 TOML 配置单元与 C# 结构体/类的自动映射：标注在类型上，指定它对应哪个配置段，
