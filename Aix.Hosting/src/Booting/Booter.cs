@@ -13,11 +13,10 @@ namespace Aix.Hosting.Booting;
 // Loader: 根据 manifest 加载程序集
 // ModuleLoadContext: 逐个加载程序集
 // 解析 bootstrap 进行服务编排
-public sealed class Booter(string basedir, string node, string conf, string manifest)
+public sealed class Booter(string basedir, string node, string manifest)
 {
     private string Basedir { get; init; } = basedir;
     private string Node { get; init; } = node;
-    private string Conf { get; init; } = conf;
     private string Manifest { get; init; } = manifest;
 
     internal Task<int> Run()

@@ -1,6 +1,7 @@
 ﻿// ReSharper disable MemberCanBeMadePrivate.Global
 
 using Aix.Cli.Commands;
+using Aix.Config;
 using Aix.Hosting.Booting;
 
 namespace Aix.Hosting;
@@ -9,6 +10,19 @@ namespace Aix.Hosting;
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed class Server(Context ctx) : CommandBase(ctx)
 {
+    // 加载服务器配置文件
+    private void LoadServerConfig(string node, string? conf = null)
+    {
+        var file = string.IsNullOrEmpty(conf) ? $"conf/{node}.toml" : conf;
+        var param = new Dictionary<string, string>
+        {
+            ["basedir"] = Context.Basedir,
+            ["node"] = node
+        };
+        var variables = ConfigVariables.FromDictionary(param);
+        Config.Config.Load(Path.Combine(Context.Basedir, file), variables);
+    }
+
     [Action(false, Desc = "start server")]
     public Task<int> Start(
         [Desc("server name")] string name,
@@ -18,11 +32,9 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
         string? manifest = null
     )
     {
-        conf ??= $"conf/{name}.toml";
+        LoadServerConfig(name, conf);
         manifest ??= "manifest.toml";
-        var cf = Path.Combine(Context.Basedir, conf);
-        var mf = Path.Combine(Context.Basedir, manifest);
-        var booter = new Booter(Context.Basedir, name, cf, mf);
+        var booter = new Booter(Context.Basedir, name, manifest);
         return booter.Run();
     }
 
@@ -33,6 +45,7 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
         string? conf = null
     )
     {
+        LoadServerConfig(name, conf);
         throw new NotImplementedException();
     }
 }
