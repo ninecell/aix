@@ -1,3 +1,4 @@
+using Aix.Core;
 using Aix.Core.Service;
 using Xunit;
 
@@ -72,23 +73,21 @@ public class ServiceNewTests
     [Fact]
     public async Task 同一个id两次New拿到同一个实例()
     {
-        await Runtime.StartAsync(typeof(PlayerService));
+        // New 自己就是启动入口,直接往 Services.System 里 spawn;
+        // 重复 id 再 New 会抛错,已有实例走 Reference.Of 取回
+        var first = await Services.New<PlayerService>(Identity.Of(1001), null);
+        var second = Reference.Of<PlayerService>(Identity.Of(1001));
 
-        var first = await Services.New<PlayerService>(1001);
-        var second = await Services.New<PlayerService>(1001);
-
-        Assert.Equal("Tests.PlayerService", first.Meta.Kind);
-        Assert.Equal("1001", first.Identity);
+        Assert.Equal("Tests.PlayerService", first.Kind);
+        Assert.Equal("1001", first.Identity.ToString());
         Assert.Equal(first.Pid, second.Pid);
     }
 
     [Fact]
     public async Task 不同id是不同实例()
     {
-        await Runtime.StartAsync(typeof(PlayerService));
-
-        var a = await Services.New<PlayerService, int>(1001);
-        var b = await Services.New<PlayerService, int>(2002);
+        var a = await Services.New<PlayerService>(Identity.Of(1001), null);
+        var b = await Services.New<PlayerService>(Identity.Of(2002), null);
 
         Assert.NotEqual(a.Pid, b.Pid);
     }

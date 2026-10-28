@@ -8,5 +8,6 @@ public partial class Runtime
 {
     private Task Dispatch(ActorContext context)
     {
+        throw new NotImplementedException();
     }
 }

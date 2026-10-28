@@ -26,6 +26,6 @@ public partial class Runtime
             Meta.Replace(Meta.Resolve(t));
         }
 
-        Service = new ServiceBase();
+        throw new NotImplementedException();
     }
 }
