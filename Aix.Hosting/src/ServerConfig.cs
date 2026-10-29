@@ -4,7 +4,6 @@ namespace Aix.Hosting;
 
 // 对应于 server.toml 中的 [server] 章节的配置
 
-[ConfigSection("server")]
 public sealed record ServerConfig : ConfigSectionBase
 {
     // server type
@@ -17,8 +16,11 @@ public sealed record ServerConfig : ConfigSectionBase
     public string Name { get; init; } = "";
 
     // admin port
-    public int Admin { get; init; }
+    public int AdminPort { get; init; }
 
     // 是否后台运行
     public bool Daemon { get; init; }
+
+    // 要加载的程序清单配置文件
+    public string Manifest { get; init; } = "";
 }

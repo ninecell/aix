@@ -21,7 +21,7 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
         };
         var variables = ConfigVariables.FromDictionary(param);
         var cf = Path.Combine(Context.Basedir, file);
-        Config.Load(cf, variables, true);
+        Config.Load(ConfigSpaces.Main, cf, new LoadOptions { Variables = variables });
         return cf;
     }
 
