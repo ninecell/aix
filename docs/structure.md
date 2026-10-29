@@ -197,8 +197,8 @@ new AixBootstrap
 - **Components 与 Modes 正交**（对位 include 与服务启动的解耦）：组件条目只写配置，
   不注册、不启动任何服务；
 - **组件默认配置 = options record**：默认值长在属性上、随包发布（对位组件自带的 inc 片段）；
-  配置合成：node.toml 装载 → bootstrap（csx）`Set` 覆盖 → `Bind` 绑定时类型默认兜底未写出的键，
-  每层只覆盖显式写出的项；
+  配置合成：node.toml 装进空间（可多文件合并）→ bootstrap（csx）`Set` 覆盖 → `Get<T>` 读段时
+  类型默认兜底未写出的键，每层只覆盖显式写出的项；
 - **组织基线**：`Game.Common` 静态类（对位 common 项目的 inc/component/*），各节点 bootstrap 引用；
 - **运行时 `Config` 配置树**（对位 XIS 的 config C 库）：文件装载与程序写入共用一棵树，服务 init 阶段读取；
 - 条件表达：`When(Mode.Is(...))` 数据谓词为主；csx 本身支持完整 C# 表达式（if 等）作为逃生舱；
@@ -234,6 +234,21 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 
 ## 决定记录
 
+- **2026-10-29 · Config 接口重排：空间取代 main，读写各留一条正路**：main 机制整个删掉——
+  `Load(space, file, opt)` 把文件装进一个有名字的空间，进程里随处 `Space(name)` 取同一棵树，
+  `Config.Main` 不复存在（Aix.Hosting 用常量 `main` 当空间名，只是约定，库不认识任何特权名字）。
+  同一空间装不同文件会合并（沿用 Set 的合并规则：只盖后装文件里写出来的键、后装的盖先装的、
+  数组整个替换），这一并落地了 9/30 定下的「路径级 overlay」（组织基线 + 节点覆盖）；
+  同一个文件往同一空间装两遍直接报错（按完整路径判定，防启动流程装错）。
+  不带空间的 `Load(file, opt)` 是临时树，谁调用谁持有（manifest 这类用完就扔的）。
+  装载参数收进 `LoadOptions`（第一项：`${VAR}` 变量源），Load 的参数面不再增加。
+  读只有一条路：`Get<T>(path)`——路径指到段就把整段绑成对象（段不存在报错），指到单个键就转成
+  数字/字符串；`TryGet<T>` 留给可能不存在的段，`Sections(path)` 列子段名（manifest 枚举节点类型用）。
+  写留 `Set(path, value)`（运行中改配置，如调日志级别）。
+  删除：路径裸读 `Get`/`TryGet`、类型整体写 `Set<T>`、`Bind` 与类型段名推导、`[ConfigSection]`
+  特性、按「类型里唯一的字符串键字典属性」收未知键的暗规则——未知键的出口只剩继承
+  `ConfigSectionBase`（收进 `Extra`，等于明说这个段允许带自定义参数）。原先靠暗规则吃的
+  键不定子段（datasource.main/minor 这类）改用 `Get<Dictionary<string, T>>(path)` 整表读。
 - **2026-10-22 · 热更只保证换手不丢，不保证崩溃不丢**：换版换手能把旧实例的状态交给新实例，前提是
   换手那一刻新旧两个世界同时活着——旧实例还在内存里，值能直接搬过去。崩溃没有这个前提：进程或
   actor 崩溃时旧世界已经死了，没有任何机制能从死对象里把值搬出来，只剩「崩溃前就存到外面」一条路。
