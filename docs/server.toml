@@ -1,18 +1,21 @@
 # 节点配置样本
-# node info
-[node]
-# 节点名
-name = 'game'
-# 节点业务ID
-id = 1001
+[server]
 # 节点类型
 type = 'game'
+# 节点业务ID
+id = 1001
+# 节点名
+name = 'game'
+# 模块清单
+manifest = "${basedir}/manifest.toml"
+# admin 端口
+adminPort = 9090
+# 后台模式
+daemon = true
 # 平台
 platform = 'pc'
 # 是否开发环境
 isdev = true
-# admin 端口
-admin = 9090
 
 
 # main datasource
