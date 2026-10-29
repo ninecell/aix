@@ -1,6 +1,6 @@
 namespace Aix.Conf.Benchmarks;
 
-/// <summary>Bind 基准用的绑定类型（段名按约定推导为 rpc，对应 server.toml 的 [rpc] 段）。</summary>
+/// <summary>Get 段绑定基准用的类型（对应 server.toml 的 [rpc] 段）。</summary>
 public sealed class RpcOptions
 {
     public Dictionary<string, string> Hosts { get; init; } = [];

@@ -3,7 +3,7 @@ using System.Collections;
 namespace Aix.Conf;
 
 /// <summary>
-/// <c>${VAR}</c> 插值的变量来源：装载配置时，字符串里的 <c>${VAR}</c> 从这里取值。
+/// <c>${VAR}</c> 的取值来源：装载配置时，字符串里的 <c>${VAR}</c> 从这里取值。
 /// 常见来源都备好了：环境变量（<see cref="FromEnvironment"/>）、
 /// 命令行 <c>--var NAME=VALUE</c>（<see cref="FromArgs"/>）、现成字典（<see cref="FromDictionary"/>）；
 /// 多个来源可以用 <see cref="Chain"/> 串成一条链，排前面的优先取，变量名不分大小写。

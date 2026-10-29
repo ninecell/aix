@@ -8,73 +8,156 @@ public class ConfigTests
     // 仓库 tests/ 下的真实节点配置文件（csproj 里 CopyToOutputDirectory 随测试部署）
     private static string ServerTomlPath => Path.Combine(AppContext.BaseDirectory, "server.toml");
 
-    private static Config LoadServer(ConfigVariables? variables = null)
+    private static Config LoadServer(LoadOptions? options = null)
     {
-        return Config.Load(ServerTomlPath, variables);
+        return Config.Load(ServerTomlPath, options);
     }
 
-    private static Config LoadTOML(string toml, ConfigVariables? variables = null, bool main = false)
+    private static Config LoadTOML(string toml, LoadOptions? options = null)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
-        return Config.Load(stream, variables, main);
+        return Config.Load(stream, options);
+    }
+
+    // 空间装载要认真实文件路径（挡同一个文件装两遍），测试往临时目录写
+    private static string WriteTemp(string name, string toml)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"aix-conf-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        File.WriteAllText(path, toml);
+        return path;
+    }
+
+    // 每个空间测试用自己的空间名，互不干扰（登记表是进程级静态的，测完也没法摘掉）
+    private static string NewSpace()
+    {
+        return $"s{Guid.NewGuid():N}";
     }
 
     // ---- 装载 ----
 
     [Fact]
-    public void 装载_从磁盘装载节点配置文件_标量类型正确()
+    public void 装载_从磁盘装载节点配置_标量类型正确()
     {
         var config = LoadServer();
-        Assert.Equal("game", config.Get("node.name"));
-        Assert.Equal(1001L, config.Get("node.id"));
-        Assert.Equal("game", config.Get("node.type"));
-        Assert.Equal("pc", config.Get("node.platform"));
-        Assert.True(config.Get("node.isdev") is true);
-        Assert.Equal(9090L, config.Get("node.admin"));
+        Assert.Equal("game", config.Get<string>("node.name"));
+        Assert.Equal(1001L, config.Get<long>("node.id"));
+        Assert.Equal(1001, config.Get<int>("node.id"));
+        Assert.Equal("game", config.Get<string>("node.type"));
+        Assert.Equal("pc", config.Get<string>("node.platform"));
+        Assert.True(config.Get<bool>("node.isdev"));
+        Assert.Equal(9090, config.Get<int>("node.admin"));
     }
 
     [Fact]
-    public void 装载_数组与内联表保留结构()
+    public void 装载_数组与内联表读成目标类型()
     {
         var config = LoadServer();
-        var diversion = Assert.IsType<object[]>(config.Get("datasource.main.diversion"));
-        Assert.Equal(new[] { "agent*", "*" }, diversion);
+        Assert.Equal(new[] { "agent*", "*" }, config.Get<string[]>("datasource.main.diversion"));
 
-        var hosts = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object>>(config.Get("rpc.hosts"));
+        var hosts = config.Get<Dictionary<string, string>>("rpc.hosts");
         Assert.Equal("0.0.0.0:10000", hosts["master"]);
         Assert.Equal("0.0.0.0:10001", hosts["localhost"]);
-        Assert.Equal(5000L, config.Get("rpc.ping"));
+        Assert.Equal(5000, config.Get<int>("rpc.ping"));
     }
 
     [Fact]
     public void 装载_嵌套段路径大小写不敏感()
     {
         var config = LoadServer();
-        Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
-        Assert.Equal("127.0.0.1:3306", config.Get("DATASOURCE.Main.Host"));
-        Assert.Equal("sqlite:minor", config.Get("datasource.minor.database"));
+        Assert.Equal("127.0.0.1:3306", config.Get<string>("datasource.main.host"));
+        Assert.Equal("127.0.0.1:3306", config.Get<string>("DATASOURCE.Main.Host"));
+        Assert.Equal("sqlite:minor", config.Get<string>("datasource.minor.database"));
     }
 
     [Fact]
-    public void 装载_不存在的路径返回null或false()
+    public void 读取_不存在的路径Get抛错TryGet返回false()
     {
         var config = LoadServer();
-        Assert.Null(config.Get("node.missing"));
-        Assert.Null(config.Get("no.such.path"));
-        Assert.False(config.TryGet("node.missing", out _));
-        Assert.True(config.TryGet("node.id", out var value));
-        Assert.Equal(1001L, value);
+        Assert.Throws<ConfigException>(() => config.Get<string>("node.missing"));
+        Assert.Throws<ConfigException>(() => config.Get<int>("no.such.path"));
+        Assert.False(config.TryGet("node.missing", out string? _));
+        Assert.True(config.TryGet("node.id", out long id));
+        Assert.Equal(1001L, id);
     }
 
     [Fact]
-    public void 主配置_装载时登记Main_重复登记抛错()
+    public void 读取_段配到标量类型报错()
     {
-        // _main 是静态的，全测试集只有这里碰它；将来别的测试要用 main: true 得先加复位口子
-        var config = LoadTOML("[node]\nname = \"game\"\n", main: true);
+        var config = LoadServer();
+        var e = Assert.Throws<ConfigException>(() => config.Get<int>("node"));
+        Assert.Equal("node", e.Path);
+    }
 
-        Assert.Same(config, Config.Main);
-        Assert.Equal("game", Config.Main.Get("node.name"));
-        Assert.Throws<ConfigException>(() => LoadTOML("[node]\nname = \"again\"\n", main: true));
+    // ---- 空间 ----
+
+    [Fact]
+    public void 空间_装载后随处可取_名字不分大小写()
+    {
+        var file = WriteTemp("a.toml", "[node]\nname = \"game\"\n");
+        var space = NewSpace();
+        var config = Config.Load(space, file);
+
+        Assert.Same(config, Config.Space(space));
+        Assert.Same(config, Config.Space(space.ToUpperInvariant()));
+        Assert.Equal("game", Config.Space(space).Get<string>("node.name"));
+    }
+
+    [Fact]
+    public void 空间_同一空间装不同文件_合并且后者只盖写出的键()
+    {
+        var baseFile = WriteTemp("base.toml", "[node]\nname = \"game\"\nid = 1\nadmin = 8080\n");
+        var nodeFile = WriteTemp("node.toml", "[node]\nid = 2\n[gateway]\naddr = \"0.0.0.0:1\"\n");
+        var space = NewSpace();
+        var config = Config.Load(space, baseFile);
+
+        var merged = Config.Load(space, nodeFile);
+
+        Assert.Same(config, merged);
+        Assert.Equal("game", config.Get<string>("node.name")); // 先装文件里没被盖的键还在
+        Assert.Equal(2, config.Get<int>("node.id")); // 后装的盖掉同键
+        Assert.Equal(8080, config.Get<int>("node.admin")); // 后装文件没写的键不动
+        Assert.Equal("0.0.0.0:1", config.Get<string>("gateway.addr")); // 新段并进来
+    }
+
+    [Fact]
+    public void 空间_同一个文件装两遍抛错()
+    {
+        var file = WriteTemp("dup.toml", "[node]\nname = \"x\"\n");
+        var space = NewSpace();
+        Config.Load(space, file);
+
+        Assert.Throws<ConfigException>(() => Config.Load(space, file));
+    }
+
+    [Fact]
+    public void 空间_路径写法不同但指同一个文件也算重复()
+    {
+        var file = WriteTemp("dup2.toml", "[node]\nname = \"x\"\n");
+        var space = NewSpace();
+        Config.Load(space, file);
+
+        var alias = Path.Combine(Path.GetDirectoryName(file)!, "." + Path.DirectorySeparatorChar, "dup2.toml");
+        Assert.Throws<ConfigException>(() => Config.Load(space, alias));
+    }
+
+    [Fact]
+    public void 空间_没装载过的空间抛错()
+    {
+        Assert.Throws<ConfigException>(() => Config.Space(NewSpace()));
+    }
+
+    [Fact]
+    public void 空间_同一个文件装进不同空间各算各的()
+    {
+        var file = WriteTemp("shared.toml", "[node]\nname = \"x\"\n");
+        var first = Config.Load(NewSpace(), file);
+        var second = Config.Load(NewSpace(), file);
+
+        Assert.NotSame(first, second);
+        Assert.Equal("x", first.Get<string>("node.name"));
+        Assert.Equal("x", second.Get<string>("node.name"));
     }
 
     // ---- 路径写入 ----
@@ -84,8 +167,8 @@ public class ConfigTests
     {
         var config = LoadServer();
         config.Set("node.admin", 9091L);
-        Assert.Equal(9091L, config.Get("node.admin"));
-        Assert.Equal(1001L, config.Get("node.id"));
+        Assert.Equal(9091, config.Get<int>("node.admin"));
+        Assert.Equal(1001L, config.Get<long>("node.id"));
     }
 
     [Fact]
@@ -94,8 +177,8 @@ public class ConfigTests
         var config = LoadServer();
         config.Set("gateway.addr", "0.0.0.0:18001");
         config.Set("gateway.capacity", 1000L);
-        Assert.Equal("0.0.0.0:18001", config.Get("gateway.addr"));
-        Assert.Equal(1000L, config.Get("gateway.capacity"));
+        Assert.Equal("0.0.0.0:18001", config.Get<string>("gateway.addr"));
+        Assert.Equal(1000, config.Get<int>("gateway.capacity"));
     }
 
     [Fact]
@@ -103,9 +186,9 @@ public class ConfigTests
     {
         var config = LoadServer();
         config.Set("datasource.main", new { Host = "10.0.0.1:3306" });
-        Assert.Equal("10.0.0.1:3306", config.Get("datasource.main.host"));
-        Assert.Equal("root:123456", config.Get("datasource.main.credential"));
-        Assert.Equal(10L, config.Get("datasource.main.connections"));
+        Assert.Equal("10.0.0.1:3306", config.Get<string>("datasource.main.host"));
+        Assert.Equal("root:123456", config.Get<string>("datasource.main.credential"));
+        Assert.Equal(10, config.Get<int>("datasource.main.connections"));
     }
 
     [Fact]
@@ -113,9 +196,9 @@ public class ConfigTests
     {
         var config = LoadServer();
         config.Set("datasource", new { Minor = new { DataFile = "minor2.db" } });
-        Assert.Equal("minor2.db", config.Get("datasource.minor.datafile"));
-        Assert.Equal("sqlite:minor", config.Get("datasource.minor.database"));
-        Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
+        Assert.Equal("minor2.db", config.Get<string>("datasource.minor.datafile"));
+        Assert.Equal("sqlite:minor", config.Get<string>("datasource.minor.database"));
+        Assert.Equal("127.0.0.1:3306", config.Get<string>("datasource.main.host"));
     }
 
     [Fact]
@@ -125,34 +208,12 @@ public class ConfigTests
         Assert.Throws<ConfigException>(() => config.Set("node", new { Name = (string?)null }));
     }
 
-    // ---- 类型整体写入 ----
+    // ---- 段读取 ----
 
     [Fact]
-    public void 类型写入_按约定段名分解全部属性()
+    public void 段读取_node段_标量与枚举()
     {
-        var config = LoadServer();
-        config.Set(new GatewayOptions { Addr = "127.0.0.1:20000" });
-        Assert.Equal("127.0.0.1:20000", config.Get("gateway.addr"));
-        Assert.Equal("TCP", config.Get("gateway.protocol"));
-        Assert.Equal(1000, config.Get("gateway.capacity"));
-    }
-
-    [Fact]
-    public void 类型写入_字典属性按键合并()
-    {
-        var config = LoadServer();
-        config.Set(new RpcOptions { Ping = 3000, Hosts = new Dictionary<string, string> { ["master"] = "1.1.1.1:1" } });
-        Assert.Equal(3000, config.Get("rpc.ping"));
-        Assert.Equal("1.1.1.1:1", config.Get("rpc.hosts.master"));
-        Assert.Equal("0.0.0.0:10001", config.Get("rpc.hosts.localhost"));
-    }
-
-    // ---- 类型绑定 ----
-
-    [Fact]
-    public void 绑定_node段_标量与枚举()
-    {
-        var node = LoadServer().Bind<NodeOptions>();
+        var node = LoadServer().Get<NodeOptions>("node");
         Assert.Equal("game", node.Name);
         Assert.Equal(1001, node.Id);
         Assert.Equal(NodeType.Game, node.Type);
@@ -162,79 +223,115 @@ public class ConfigTests
     }
 
     [Fact]
-    public void 绑定_datasource_字典子项与缺省默认()
+    public void 段读取_键不定的子段整表读成字典()
     {
-        var main = LoadServer().Bind<DataSourceOptions>().Sources["main"];
+        var sources = LoadServer().Get<Dictionary<string, ConnectionOptions>>("datasource");
+
+        var main = sources["main"];
         Assert.Equal("127.0.0.1:3306", main.Host);
         Assert.Equal("root:123456", main.Credential);
         Assert.Equal("mysql:game", main.Database);
         Assert.Equal(10, main.Connections);
         Assert.Equal(new[] { "agent*", "*" }, main.Diversion);
 
-        var minor = LoadServer().Bind<DataSourceOptions>().Sources["minor"];
+        var minor = sources["minor"];
         Assert.Equal("sqlite:minor", minor.Database);
         Assert.Equal("minor.db", minor.DataFile);
-        // minor 没写 host/connections → 类型默认兜底
+        // minor 没写 host/connections → 类型默认值补上
         Assert.Equal("", minor.Host);
         Assert.Equal(8, minor.Connections);
     }
 
     [Fact]
-    public void 绑定_rpc_内联表字符串字典()
+    public void 段读取_rpc_内联表字符串字典()
     {
-        var rpc = LoadServer().Bind<RpcOptions>();
+        var rpc = LoadServer().Get<RpcOptions>("rpc");
         Assert.Equal("0.0.0.0:10000", rpc.Hosts["master"]);
         Assert.Equal("0.0.0.0:10001", rpc.Hosts["localhost"]);
         Assert.Equal(5000, rpc.Ping);
     }
 
     [Fact]
-    public void 绑定_段不存在返回全默认实例()
+    public void 段读取_段不存在抛错TryGet为false()
     {
-        var gateway = LoadServer().Bind<GatewayOptions>();
-        Assert.Equal("TCP", gateway.Protocol);
-        Assert.Equal("0.0.0.0:0", gateway.Addr);
-        Assert.Equal(1000, gateway.Capacity);
+        var config = LoadServer();
+        Assert.Throws<ConfigException>(() => config.Get<GatewayOptions>("gateway"));
+        Assert.False(config.TryGet<GatewayOptions>("gateway", out _));
     }
 
     [Fact]
-    public void 绑定_字符串标量转数值()
+    public void 段读取_字符串标量转数值()
     {
         var config = LoadServer();
         config.Set("rpc.ping", "3000");
-        Assert.Equal(3000, config.Bind<RpcOptions>().Ping);
+        Assert.Equal(3000, config.Get<RpcOptions>("rpc").Ping);
     }
 
     [Fact]
-    public void 绑定_值类型不匹配抛错()
+    public void 段读取_值类型不匹配抛错()
     {
         var config = LoadServer();
         config.Set("node.admin", "not-a-number");
-        Assert.Throws<ConfigException>(() => config.Bind<NodeOptions>());
+        Assert.Throws<ConfigException>(() => config.Get<NodeOptions>("node"));
     }
 
     [Fact]
-    public void 绑定_段内未知键抛错()
+    public void 段读取_段内未知键抛错()
     {
         var config = LoadTOML("[node]\nfoo = 1\n");
-        var e = Assert.Throws<ConfigException>(() => config.Bind<NodeOptions>());
+        var e = Assert.Throws<ConfigException>(() => config.Get<NodeOptions>("node"));
         Assert.Equal("node", e.Path);
     }
 
-    // ---- 变量插值与语法错误（合成内容，覆盖真实文件覆盖不到的分支）----
+    [Fact]
+    public void 段读取_继承ConfigSectionBase的段_未知键收进Extra()
+    {
+        var config = LoadTOML("[extra]\nname = \"x\"\nweight = 2\ntags = \"a,b\"\n");
+        var extra = config.Get<ExtraOptions>("extra");
+
+        Assert.Equal("x", extra.Name);
+        Assert.Equal(2L, extra.Extra["weight"]);
+        Assert.Equal(2, extra.Get<int>("weight"));
+        Assert.Equal("a,b", extra.Get<string>("tags"));
+        Assert.Equal(9, extra.Get("missing", 9)); // key 不存在走默认
+    }
+
+    // ---- 段枚举 ----
 
     [Fact]
-    public void 装载_字符串值做变量插值()
+    public void 段枚举_列顶层段与子段_只认表()
     {
-        var variables = ConfigVariables.FromDictionary(
-            new Dictionary<string, string> { ["DB_USER"] = "u", ["DB_PASS"] = "p" });
+        var config = LoadServer();
+        Assert.Equal(new[] { "datasource", "node", "rpc" }, config.Sections().OrderBy(n => n).ToArray());
+        Assert.Equal(new[] { "main", "minor" }, config.Sections("datasource").OrderBy(n => n).ToArray());
+        Assert.Equal(new[] { "hosts" }, config.Sections("rpc")); // 内联表也是子段
+        Assert.Empty(config.Sections("node")); // 全是标量键，没有子段
+    }
+
+    [Fact]
+    public void 段枚举_路径不存在抛错()
+    {
+        var config = LoadServer();
+        Assert.Throws<ConfigException>(() => config.Sections("no.such"));
+    }
+
+    // ---- 变量展开与语法错误（合成内容，覆盖真实文件覆盖不到的分支）----
+
+    [Fact]
+    public void 装载_字符串里的变量替换成变量值()
+    {
+        var options = new LoadOptions
+        {
+            Variables = ConfigVariables.FromDictionary(
+                new Dictionary<string, string> { ["DB_USER"] = "u", ["DB_PASS"] = "p" })
+        };
         var config = LoadTOML("""
                               [datasource.main]
                               host = "${DB_HOST:-127.0.0.1}:3306"
                               credential = "${DB_USER}:${DB_PASS}"
-                              """, variables);
-        Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
-        Assert.Equal("u:p", config.Get("datasource.main.credential"));
+                              """, options);
+        Assert.Equal("127.0.0.1:3306", config.Get<string>("datasource.main.host"));
+        Assert.Equal("u:p", config.Get<string>("datasource.main.credential"));
     }
 
     [Fact]
@@ -252,11 +349,11 @@ public class ConfigTests
     // ---- 端到端 ----
 
     [Fact]
-    public void 端到端_装载_程序改写_类型绑定()
+    public void 端到端_装载_程序改写_段读取()
     {
         var config = LoadServer();
         config.Set("datasource.main.connections", 20L);
-        var main = config.Bind<DataSourceOptions>().Sources["main"];
+        var main = config.Get<Dictionary<string, ConnectionOptions>>("datasource")["main"];
         Assert.Equal(20, main.Connections);
         Assert.Equal("127.0.0.1:3306", main.Host);
     }
@@ -288,26 +385,25 @@ public class ConfigTests
         }
 
         foreach (var t in threads) t.Start();
-        // 写线程跑的同时主线程持续读路径与整体绑定，读写全程并发
+        // 写线程跑的同时主线程持续读路径与整段，读写全程并发
         while (threads.Any(t => t.IsAlive))
         {
-            Assert.Equal("127.0.0.1:3306", config.Get("datasource.main.host"));
-            _ = config.Bind<RpcOptions>();
+            Assert.Equal("127.0.0.1:3306", config.Get<string>("datasource.main.host"));
+            _ = config.Get<RpcOptions>("rpc");
         }
 
         foreach (var t in threads) t.Join();
         Assert.Null(failure);
-        for (var w = 0; w < writers; w++) Assert.Equal(iterations - 1, config.Get($"stress.k{w}"));
+        for (var w = 0; w < writers; w++) Assert.Equal(iterations - 1, config.Get<int>($"stress.k{w}"));
     }
 
     [Fact]
-    public void 线程安全_写入后旧段引用仍是写前快照()
+    public void 线程安全_读到的段是读那一刻的样子_之后的写不影响它()
     {
         var config = LoadServer();
-        var before = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object>>(config.Get("rpc"));
+        var before = config.Get<Dictionary<string, object>>("rpc");
         config.Set("rpc.ping", 3000L);
-        // 旧引用看到的是写前快照，树里已是新值
         Assert.Equal(5000L, before["ping"]);
-        Assert.Equal(3000L, config.Get("rpc.ping"));
+        Assert.Equal(3000L, config.Get<long>("rpc.ping"));
     }
 }

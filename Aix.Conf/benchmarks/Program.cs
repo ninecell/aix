@@ -24,10 +24,10 @@ public static class Program
         Console.WriteLine();
 
         Console.WriteLine($"{"操作",-12} {"ns/op",12} {"B/op",10}");
-        Measure("Get 叶路径", 10_000_000, () => config.Get("datasource.main.host"));
-        Measure("TryGet 未命中", 10_000_000, () => config.TryGet("no.such.path", out _));
-        Measure("Get 段路径", 10_000_000, () => config.Get("datasource"));
-        Measure("Bind 类型绑定", 1_000_000, () => config.Bind<RpcOptions>());
+        Measure("Get 叶路径", 10_000_000, () => config.Get<string>("datasource.main.host"));
+        Measure("Get 叶数值", 10_000_000, () => config.Get<int>("node.admin"));
+        Measure("TryGet 未命中", 10_000_000, () => config.TryGet("no.such.path", out int _));
+        Measure("Get 段绑定", 1_000_000, () => config.Get<RpcOptions>("rpc"));
         Measure("Set 叶路径", 1_000_000, () => config.Set("node.admin", 9091L));
         Measure("Set 段对象", 1_000_000, () => config.Set("datasource.main", new { Host = "10.0.0.1:3306" }));
         Measure("Load 文件", 10_000, () => Config.Load(tomlPath));

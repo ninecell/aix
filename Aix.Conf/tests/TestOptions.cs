@@ -6,7 +6,7 @@ public enum NodeType
     Battle
 }
 
-/// <summary>约定段名：NodeOptions → node。</summary>
+/// <summary>node 段的读取类型。</summary>
 public sealed record NodeOptions
 {
     public string Name { get; init; } = "";
@@ -17,13 +17,7 @@ public sealed record NodeOptions
     public int Admin { get; init; } = 8080;
 }
 
-/// <summary>命名子项段：datasource.main / datasource.minor。</summary>
-public sealed record DataSourceOptions
-{
-    public Dictionary<string, ConnectionOptions> Sources { get; init; } = [];
-}
-
-/// <summary>main 与 minor 共用：各自没写的键走默认值。</summary>
+/// <summary>datasource.main / datasource.minor 共用：各自没写的键走默认值。</summary>
 public sealed record ConnectionOptions
 {
     public string Host { get; init; } = "";
@@ -34,17 +28,23 @@ public sealed record ConnectionOptions
     public string DataFile { get; init; } = "";
 }
 
-/// <summary>内联表段：rpc.hosts。</summary>
+/// <summary>rpc 段的读取类型，hosts 是键不定的内联表。</summary>
 public sealed record RpcOptions
 {
     public Dictionary<string, string> Hosts { get; init; } = [];
     public int Ping { get; init; } = 5000;
 }
 
-/// <summary>server.toml 中不存在的段：绑定默认值兜底用。</summary>
+/// <summary>server.toml 里不存在的段：测缺段报错用。</summary>
 public sealed record GatewayOptions
 {
     public string Protocol { get; init; } = "TCP";
     public string Addr { get; init; } = "0.0.0.0:0";
     public int Capacity { get; init; } = 1000;
+}
+
+/// <summary>继承 ConfigSectionBase 的段：没对上属性的键收进 Extra。</summary>
+public sealed record ExtraOptions : ConfigSectionBase
+{
+    public string Name { get; init; } = "";
 }

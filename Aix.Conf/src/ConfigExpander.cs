@@ -3,11 +3,11 @@ using System.Text;
 namespace Aix.Conf;
 
 /// <summary>
-/// <c>${VAR}</c> 变量插值：把字符串里的 <c>${VAR}</c> 替换成变量值，
+/// <c>${VAR}</c> 变量替换：把字符串里的 <c>${VAR}</c> 替换成变量值，
 /// 让 TOML 这类纯数据格式也能引用外部值。
 /// 语法：<c>${VAR}</c> 取变量；<c>${VAR:-默认}</c> 在变量未定义时用默认值（默认可以是空串）；
 /// <c>$$</c> 表示字面上的 <c>$</c>。变量未定义又没有默认值时抛 <see cref="ConfigException"/>。
-/// 只展开一遍：变量值里再出现 <c>${...}</c> 不会继续展开，避免循环注入。
+/// 只替换一遍：变量值里再出现 <c>${...}</c> 不会继续替换，免得值里藏变量绕圈。
 /// </summary>
 public static class ConfigExpander
 {

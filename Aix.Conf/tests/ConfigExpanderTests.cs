@@ -16,7 +16,7 @@ public class ConfigExpanderTests
     }
 
     [Fact]
-    public void 字符串内局部插值()
+    public void 字符串内局部替换()
     {
         Assert.Equal("0.0.0.0:10010", ConfigExpander.Expand("${HOST}:10010", Vars(("HOST", "0.0.0.0"))));
     }
