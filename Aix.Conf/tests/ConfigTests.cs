@@ -8,12 +8,12 @@ public class ConfigTests
     // 仓库 tests/ 下的真实节点配置文件（csproj 里 CopyToOutputDirectory 随测试部署）
     private static string ServerTomlPath => Path.Combine(AppContext.BaseDirectory, "server.toml");
 
-    private static Config LoadServer(LoadOptions? options = null)
+    private static Space LoadServer(LoadOptions? options = null)
     {
         return Config.Load(ServerTomlPath, options);
     }
 
-    private static Config LoadTOML(string toml, LoadOptions? options = null)
+    private static Space LoadTOML(string toml, LoadOptions? options = null)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
         return Config.Load(stream, options);
@@ -102,6 +102,9 @@ public class ConfigTests
         Assert.Same(config, Config.Space(space));
         Assert.Same(config, Config.Space(space.ToUpperInvariant()));
         Assert.Equal("game", Config.Space(space).Get<string>("node.name"));
+        Assert.Equal(space, config.Name); // 容器带着自己的空间名
+        Assert.Equal(new[] { Path.GetFullPath(file) }, config.Files); // 来源文件按装载顺序记着
+        Assert.Contains(space, Config.Spaces());
     }
 
     [Fact]
@@ -119,6 +122,7 @@ public class ConfigTests
         Assert.Equal(2, config.Get<int>("node.id")); // 后装的盖掉同键
         Assert.Equal(8080, config.Get<int>("node.admin")); // 后装文件没写的键不动
         Assert.Equal("0.0.0.0:1", config.Get<string>("gateway.addr")); // 新段并进来
+        Assert.Equal(new[] { Path.GetFullPath(baseFile), Path.GetFullPath(nodeFile) }, config.Files);
     }
 
     [Fact]
@@ -146,6 +150,16 @@ public class ConfigTests
     public void 空间_没装载过的空间抛错()
     {
         Assert.Throws<ConfigException>(() => Config.Space(NewSpace()));
+    }
+
+    [Fact]
+    public void 空间_临时装载不进空间表()
+    {
+        var config = LoadServer(); // 只给文件名：临时容器，谁装载谁拿着
+
+        Assert.Equal("", config.Name); // 名字是空串
+        Assert.DoesNotContain("", Config.Spaces()); // 不在空间表里，Config.Space("") 取不到它
+        Assert.Throws<ConfigException>(() => Config.Space(""));
     }
 
     [Fact]
@@ -284,7 +298,7 @@ public class ConfigTests
     }
 
     [Fact]
-    public void 段读取_继承ConfigSectionBase的段_未知键收进Extra()
+    public void 段读取_继承Section的段_未知键收进Extra()
     {
         var config = LoadTOML("[extra]\nname = \"x\"\nweight = 2\ntags = \"a,b\"\n");
         var extra = config.Get<ExtraOptions>("extra");
@@ -322,7 +336,7 @@ public class ConfigTests
     {
         var options = new LoadOptions
         {
-            Variables = ConfigVariables.FromDictionary(
+            Variables = Variables.FromDictionary(
                 new Dictionary<string, string> { ["DB_USER"] = "u", ["DB_PASS"] = "p" })
         };
         var config = LoadTOML("""

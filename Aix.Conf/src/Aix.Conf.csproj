@@ -3,15 +3,11 @@
   <!-- L0 纯净库：不依赖 Proto.* / Aix.*，可在任意 .NET 环境使用 -->
 
   <PropertyGroup>
-    <Description>Aix 配置库：Config 配置树——TOML 装载（临时/空间两种）、${VAR} 变量替换、路径读写、段绑定</Description>
+    <Description>Aix 配置库：Config 门面 + Space 配置容器——TOML 装载（临时/空间两种）、${VAR} 变量替换、路径读写、段绑定</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Tomlyn"/>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Config\" />
   </ItemGroup>
 
 </Project>

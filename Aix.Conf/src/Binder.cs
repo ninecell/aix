@@ -9,7 +9,7 @@ namespace Aix.Conf;
 /// Merge 做段合并（同键后写胜出，返回新表、不改入参），Bind 把段内容填到实例属性上，
 /// ConvertValue 把树里的一个值转成想要的类型。
 /// </summary>
-internal static class ConfigBinder
+internal static class Binder
 {
     public static object Decompose(object value, string path)
     {
@@ -67,9 +67,9 @@ internal static class ConfigBinder
 
         if (rest is null) return;
 
-        // 类型继承 ConfigSectionBase 时，对不上的键收进 Extra（这个类型声明过允许带自定义参数）；
+        // 类型继承 Section 时，对不上的键收进 Extra（这个类型声明过允许带自定义参数）；
         // 其他类型的段出现对不上的键，多半是配置写错了，直接报错
-        if (instance is ConfigSectionBase section)
+        if (instance is Section section)
         {
             foreach (var key in rest) section.Extra[key] = values[key];
             return;

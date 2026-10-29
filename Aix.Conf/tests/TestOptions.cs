@@ -43,8 +43,8 @@ public sealed record GatewayOptions
     public int Capacity { get; init; } = 1000;
 }
 
-/// <summary>继承 ConfigSectionBase 的段：没对上属性的键收进 Extra。</summary>
-public sealed record ExtraOptions : ConfigSectionBase
+/// <summary>继承 Section 的段：没对上属性的键收进 Extra。</summary>
+public sealed record ExtraOptions : Section
 {
     public string Name { get; init; } = "";
 }

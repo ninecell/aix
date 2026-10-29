@@ -222,8 +222,8 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
-2. **Aix.Conf**（首个项目，已落地）：`Config` 配置树（TOML 装载、`${VAR}` 插值、路径级读写、类型绑定）；
-   验证还原、构建和测试
+2. **Aix.Conf**（首个项目，已落地）：`Config` 门面 + `Space` 配置容器（TOML 装载、`${VAR}` 插值、
+   路径级读写、段绑定）；验证还原、构建和测试
 3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
 4. **Aix.Hosting**：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验
 5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
@@ -240,14 +240,17 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
   同一空间装不同文件会合并（沿用 Set 的合并规则：只盖后装文件里写出来的键、后装的盖先装的、
   数组整个替换），这一并落地了 9/30 定下的「路径级 overlay」（组织基线 + 节点覆盖）；
   同一个文件往同一空间装两遍直接报错（按完整路径判定，防启动流程装错）。
-  不带空间的 `Load(file, opt)` 是临时树，谁调用谁持有（manifest 这类用完就扔的）。
+  不带空间的 `Load(file, opt)` 是临时容器，谁调用谁持有（manifest 这类用完就扔的，名字空串、不进空间表）。
+  类型切法：`Config` 收成纯静态门面（装载、空间登记、TOML 解析），`Space` 是实际的配置容器——
+  树、读 Get、写 Set、名字（`Name`）与来源文件（`Files`）都在它身上，另有 `Config.Spaces()`
+  列出已装载的空间名；辅助类型改短名（`Section`/`Variables`，内部还有 `Binder`/`Expander`）。
   装载参数收进 `LoadOptions`（第一项：`${VAR}` 变量源），Load 的参数面不再增加。
   读只有一条路：`Get<T>(path)`——路径指到段就把整段绑成对象（段不存在报错），指到单个键就转成
   数字/字符串；`TryGet<T>` 留给可能不存在的段，`Sections(path)` 列子段名（manifest 枚举节点类型用）。
   写留 `Set(path, value)`（运行中改配置，如调日志级别）。
   删除：路径裸读 `Get`/`TryGet`、类型整体写 `Set<T>`、`Bind` 与类型段名推导、`[ConfigSection]`
   特性、按「类型里唯一的字符串键字典属性」收未知键的暗规则——未知键的出口只剩继承
-  `ConfigSectionBase`（收进 `Extra`，等于明说这个段允许带自定义参数）。原先靠暗规则吃的
+  `Section`（收进 `Extra`，等于明说这个段允许带自定义参数）。原先靠暗规则吃的
   键不定子段（datasource.main/minor 这类）改用 `Get<Dictionary<string, T>>(path)` 整表读。
 - **2026-10-22 · 热更只保证换手不丢，不保证崩溃不丢**：换版换手能把旧实例的状态交给新实例，前提是
   换手那一刻新旧两个世界同时活着——旧实例还在内存里，值能直接搬过去。崩溃没有这个前提：进程或

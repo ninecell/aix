@@ -19,7 +19,7 @@ public sealed class Server(Context ctx) : CommandBase(ctx)
             ["basedir"] = Context.Basedir,
             ["node"] = node
         };
-        var variables = ConfigVariables.FromDictionary(param);
+        var variables = Variables.FromDictionary(param);
         var cf = Path.Combine(Context.Basedir, file);
         Config.Load(ConfigSpaces.Main, cf, new LoadOptions { Variables = variables });
         return cf;

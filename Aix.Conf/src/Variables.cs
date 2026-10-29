@@ -8,34 +8,34 @@ namespace Aix.Conf;
 /// 命令行 <c>--var NAME=VALUE</c>（<see cref="FromArgs"/>）、现成字典（<see cref="FromDictionary"/>）；
 /// 多个来源可以用 <see cref="Chain"/> 串成一条链，排前面的优先取，变量名不分大小写。
 /// </summary>
-public sealed class ConfigVariables
+public sealed class Variables
 {
     private readonly Dictionary<string, string> _values;
-    private readonly ConfigVariables? _next;
+    private readonly Variables? _next;
 
-    private ConfigVariables(Dictionary<string, string> values, ConfigVariables? next)
+    private Variables(Dictionary<string, string> values, Variables? next)
     {
         _values = values;
         _next = next;
     }
 
     /// <summary>空变量源：任何变量都取不到。</summary>
-    public static ConfigVariables Empty { get; } = new([], null);
+    public static Variables Empty { get; } = new([], null);
 
     /// <summary>从当前进程环境变量构建。</summary>
-    public static ConfigVariables FromEnvironment()
+    public static Variables FromEnvironment()
     {
         var env = Environment.GetEnvironmentVariables();
         var values = new Dictionary<string, string>(env.Count, StringComparer.OrdinalIgnoreCase);
         foreach (DictionaryEntry entry in env) values[(string)entry.Key] = (string?)entry.Value ?? "";
-        return new ConfigVariables(values, null);
+        return new Variables(values, null);
     }
 
     /// <summary>
     /// 从命令行参数解析 <c>--var NAME=VALUE</c> 对，其余参数忽略。
     /// </summary>
     /// <param name="args">完整命令行参数列表。</param>
-    public static ConfigVariables FromArgs(IReadOnlyList<string> args)
+    public static Variables FromArgs(IReadOnlyList<string> args)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < args.Count; i++)
@@ -49,13 +49,13 @@ public sealed class ConfigVariables
             i++;
         }
 
-        return new ConfigVariables(values, null);
+        return new Variables(values, null);
     }
 
     /// <summary>从程序内字典构建。</summary>
-    public static ConfigVariables FromDictionary(IReadOnlyDictionary<string, string> values)
+    public static Variables FromDictionary(IReadOnlyDictionary<string, string> values)
     {
-        return new ConfigVariables(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
+        return new Variables(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
     }
 
     /// <summary>
@@ -63,9 +63,9 @@ public sealed class ConfigVariables
     /// 源本身是链时展平接入（<c>Chain(Chain(a, b), c)</c> 等价于 <c>Chain(a, b, c)</c>）。
     /// </summary>
     /// <param name="sources">按优先级降序排列的变量源。</param>
-    public static ConfigVariables Chain(params ReadOnlySpan<ConfigVariables> sources)
+    public static Variables Chain(params ReadOnlySpan<Variables> sources)
     {
-        ConfigVariables? result = null;
+        Variables? result = null;
         for (var i = sources.Length - 1; i >= 0; i--)
         {
             if (sources[i] is not { } source) continue;
@@ -97,10 +97,10 @@ public sealed class ConfigVariables
         return false;
     }
 
-    private ConfigVariables WithTail(ConfigVariables tail)
+    private Variables WithTail(Variables tail)
     {
         return _next is null
-            ? new ConfigVariables(_values, tail)
-            : new ConfigVariables(_values, _next.WithTail(tail));
+            ? new Variables(_values, tail)
+            : new Variables(_values, _next.WithTail(tail));
     }
 }

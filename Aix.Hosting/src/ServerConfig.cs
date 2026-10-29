@@ -4,7 +4,7 @@ namespace Aix.Hosting;
 
 // 对应于 server.toml 中的 [server] 章节的配置
 
-public sealed record ServerConfig : ConfigSectionBase
+public sealed record ServerConfig : Section
 {
     // server type
     public string Type { get; init; } = "";

@@ -9,13 +9,13 @@ namespace Aix.Conf;
 /// <c>$$</c> 表示字面上的 <c>$</c>。变量未定义又没有默认值时抛 <see cref="ConfigException"/>。
 /// 只替换一遍：变量值里再出现 <c>${...}</c> 不会继续替换，免得值里藏变量绕圈。
 /// </summary>
-public static class ConfigExpander
+public static class Expander
 {
     /// <summary>展开输入字符串中的所有占位符。</summary>
     /// <param name="input">待展开字符串。</param>
     /// <param name="variables">变量解析链。</param>
     /// <returns>展开后的字符串；无占位符时原样返回。</returns>
-    public static string Expand(string input, ConfigVariables variables)
+    public static string Expand(string input, Variables variables)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(variables);
