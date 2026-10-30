@@ -6,6 +6,12 @@ namespace Aix.Logging.Options;
 /// </summary>
 public sealed record RootOptions
 {
+    /// <summary>
+    /// 全默认配置：只输出到控制台、Info 及以上、不写文件、默认行格式。配置段没写时拿它兜底。
+    /// 每次取都是新的一份，改它不影响别处；要定制就用 with 复制一份再改。
+    /// </summary>
+    public static RootOptions Default => new();
+
     /// <summary>日志级别：一个默认级别，加上按类别名单独指定的级别。</summary>
     public LevelOptions Level { get; init; } = new();
 
@@ -21,7 +27,7 @@ public sealed record RootOptions
     /// 模板里必须包含 {Message}（区分大小写，{Message:l} 这样带格式的也算），否则启动时直接报错；
     /// 结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
-    public string Template { get; init; } = "";
+    public string Template { get; init; } = "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}";
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path"/> 为空时不写文件。</summary>
     public FileOptions File { get; init; } = new();

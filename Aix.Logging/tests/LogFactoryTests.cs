@@ -164,6 +164,18 @@ public sealed class LogFactoryTests : LogTestBase
     }
 
     [Fact]
+    public void Default_全默认_只输出控制台_Info及以上_不写文件()
+    {
+        var options = RootOptions.Default;
+
+        Assert.True(options.Console);
+        Assert.Equal(Level.Info, options.Level.Default);
+        Assert.Empty(options.Level.Categories);
+        Assert.Equal("", options.Template);
+        Assert.Equal("", options.File.Path);
+    }
+
+    [Fact]
     public void 控制台输出_按行格式写到标准输出()
     {
         // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都发生在换回标准输出之前

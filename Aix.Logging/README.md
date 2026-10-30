@@ -31,7 +31,7 @@ using Aix.Logging;
 using Aix.Logging.Options;
 
 Space conf = Config.Load("node.toml");
-RootOptions options = conf.TryGet<RootOptions>("logging", out var o) ? o : new();
+RootOptions options = conf.TryGet<RootOptions>("logging", out var o) ? o : RootOptions.Default;
 Logger.Config(options);   // [logging] 段没写就用全默认
 
 // ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
