@@ -10,11 +10,10 @@ namespace Aix.Logging;
 /// 解析规则与配置一致：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有就用默认。
 /// 判断级别时不加锁——每次改动递增 <see cref="Version"/>，闸门发现版本变了才重新解析一次并缓存。
 /// </summary>
-internal sealed class LevelTable
+internal sealed class LevelTable(Level defaultLevel, IReadOnlyDictionary<string, Level> categories)
 {
     // 配置进来的，构造之后不再变
-    private readonly Level _configDefault;
-    private readonly Dictionary<string, Level> _config;
+    private readonly Dictionary<string, Level> _config = new(categories, StringComparer.Ordinal);
 
     // 运行时改动的条目
     private readonly ConcurrentDictionary<string, Level> _runtime = new(StringComparer.Ordinal);
@@ -22,12 +21,6 @@ internal sealed class LevelTable
     // 运行时改过的全局默认：-1 表示没改过，其余是 (int)Level
     private int _runtimeDefault = -1;
     private int _version;
-
-    public LevelTable(Level defaultLevel, IReadOnlyDictionary<string, Level> categories)
-    {
-        _configDefault = defaultLevel;
-        _config = new Dictionary<string, Level>(categories, StringComparer.Ordinal);
-    }
 
     /// <summary>条目内容的版本，任何改动都会 +1。</summary>
     public int Version => Volatile.Read(ref _version);
@@ -47,7 +40,7 @@ internal sealed class LevelTable
         }
 
         var runtimeDefault = Volatile.Read(ref _runtimeDefault);
-        return runtimeDefault >= 0 ? (Level)runtimeDefault : _configDefault;
+        return runtimeDefault >= 0 ? (Level)runtimeDefault : defaultLevel;
     }
 
     /// <summary>加一条或改一条运行时条目。</summary>

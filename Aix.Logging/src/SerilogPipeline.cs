@@ -1,4 +1,6 @@
 using System.Globalization;
+using Aix.Logging.Options;
+using FileOptions = Aix.Logging.Options.FileOptions;
 using Serilog;
 using Serilog.Configuration;
 using Serilog.Core;
@@ -6,7 +8,7 @@ using Serilog.Core;
 namespace Aix.Logging;
 
 /// <summary>
-/// 把 <see cref="LoggingOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
+/// 把 <see cref="RootOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
 /// 每一路输出各自包一层后台队列，由各自的专用线程按进队列的先后写出去。
 /// </summary>
 internal static class SerilogPipeline
@@ -29,7 +31,7 @@ internal static class SerilogPipeline
     /// <param name="file">文件输出；为 null 表示不写文件。</param>
     /// <param name="queueCapacity">每路输出的队列容量。</param>
     /// <returns>建好的 Serilog 日志对象，释放它会写完队列里剩下的日志并关闭输出。</returns>
-    public static Logger CreateLogger(LoggingOptions options, LogFileWriter? file, int queueCapacity)
+    public static Serilog.Core.Logger CreateLogger(RootOptions options, LogFileWriter? file, int queueCapacity)
     {
         var template = TemplateOf(options);
         var config = new LoggerConfiguration()
@@ -50,7 +52,7 @@ internal static class SerilogPipeline
     /// <param name="options">文件输出设置。</param>
     /// <param name="outputTemplate">每行日志的格式。</param>
     /// <returns>文件写入器。</returns>
-    public static ILogEventSink CreateFileSink(LogFileOptions options, string outputTemplate)
+    public static ILogEventSink CreateFileSink(FileOptions options, string outputTemplate)
     {
         // 不配 maxSizeMB 就不限大小，只按天换
         long? sizeLimitBytes = options.MaxSizeMB is int mb ? mb * 1024L * 1024L : null;
@@ -67,7 +69,7 @@ internal static class SerilogPipeline
     }
 
     /// <summary>配置留空时用默认行格式。</summary>
-    internal static string TemplateOf(LoggingOptions options)
+    internal static string TemplateOf(RootOptions options)
     {
         return string.IsNullOrWhiteSpace(options.Template) ? LineFormat : options.Template;
     }

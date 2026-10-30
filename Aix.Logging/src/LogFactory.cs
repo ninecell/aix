@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Aix.Logging.Options;
+using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Serilog.Debugging;
 using Serilog.Extensions.Logging;
@@ -6,7 +8,7 @@ using Serilog.Extensions.Logging;
 namespace Aix.Logging;
 
 /// <summary>
-/// 按 <see cref="LoggingOptions"/> 建好控制台和文件输出的日志工厂，各组件和业务代码都从它拿 <see cref="ILogger"/> 写日志。
+/// 按 <see cref="RootOptions"/> 建好控制台和文件输出的日志工厂，各组件和业务代码都从它拿 <see cref="ILogger"/> 写日志。
 /// 级别判断也归它管：[logging.level] 的配置是初始级别表，运行中可用 <see cref="SetLevel(string, Level)"/> 调
 /// （含带实例号的名字，即按实例调），改完下一次日志调用立即生效，不用重建 logger。
 /// 每一路输出（控制台、文件）背后都是一条先进先出的队列加一个专用写入线程：写日志的调用只把日志放进队列，
@@ -17,7 +19,8 @@ namespace Aix.Logging;
 /// 一个进程只建一个，最先创建、最后释放；释放时会把队列里剩下的日志全部写完再关闭文件，
 /// 释放之后再写的日志会丢失（Serilog 会在标准错误输出上报告）。
 /// </summary>
-public sealed class LogFactory : ILoggerFactory
+// 进程外的代码不直接碰它：建工厂、拿 logger、调级别都走 Logger 门面
+internal sealed class LogFactory : ILoggerFactory
 {
     private readonly SerilogLoggerFactory _factory;
     private readonly LevelTable _levels;
@@ -27,12 +30,12 @@ public sealed class LogFactory : ILoggerFactory
     /// <param name="options">日志配置。</param>
     /// <exception cref="ArgumentException">配置值不合法，如文件大小上限小于 1 MB。</exception>
     /// <exception cref="IOException">配置了文件但写不进去：目录建不了、没有写权限、磁盘满等。</exception>
-    public LogFactory(LoggingOptions options)
+    public LogFactory(RootOptions options)
         : this(options, SerilogPipeline.QueueCapacity)
     {
     }
 
-    internal LogFactory(LoggingOptions options, int queueCapacity)
+    internal LogFactory(RootOptions options, int queueCapacity)
     {
         ArgumentNullException.ThrowIfNull(options);
         Validate(options);
@@ -102,13 +105,13 @@ public sealed class LogFactory : ILoggerFactory
         return _levels.EffectiveLevel(name);
     }
 
-    /// <summary>不支持：日志写到哪里只由 <see cref="LoggingOptions"/> 决定，不能在运行中追加输出。</summary>
+    /// <summary>不支持：日志写到哪里只由 <see cref="RootOptions"/> 决定，不能在运行中追加输出。</summary>
     /// <param name="provider">要追加的输出。</param>
     /// <exception cref="NotSupportedException">总是抛出。</exception>
     public void AddProvider(ILoggerProvider provider)
     {
         throw new NotSupportedException(
-            "Log outputs are defined by LoggingOptions; adding logger providers is not supported.");
+            "Log outputs are defined by RootOptions; adding logger providers is not supported.");
     }
 
     /// <summary>把队列里剩下的日志全部写完，再关闭控制台和文件输出。</summary>
@@ -117,7 +120,7 @@ public sealed class LogFactory : ILoggerFactory
         _factory.Dispose();
     }
 
-    private static void Validate(LoggingOptions options)
+    private static void Validate(RootOptions options)
     {
         if (options.File.MaxSizeMB is int maxSize && maxSize < 1)
             throw new ArgumentException(
@@ -134,7 +137,7 @@ public sealed class LogFactory : ILoggerFactory
                 nameof(options));
     }
 
-    private static LogFileWriter OpenFile(LogFileOptions options, string outputTemplate)
+    private static LogFileWriter OpenFile(FileOptions options, string outputTemplate)
     {
         var writer = new LogFileWriter(
             options.Path, () => SerilogPipeline.CreateFileSink(options, outputTemplate), TimeProvider.System,

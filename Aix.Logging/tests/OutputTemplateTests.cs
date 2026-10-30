@@ -1,41 +1,20 @@
+using Aix.Logging.Options;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class OutputTemplateTests : IDisposable
+public sealed class OutputTemplateTests : LogTestBase
 {
-    // 每个测试一个临时目录，日志文件都写在这里
-    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");
-
-    public void Dispose()
-    {
-        _dir.Delete(true);
-    }
-
-    private LoggingOptions FileOnly(string template = "")
-    {
-        return new LoggingOptions
-        {
-            Console = false,
-            Template = template,
-            File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log") }
-        };
-    }
-
     // 写一条日志后读出文件的原始行；第一行是框架自己写的启动行，跳过
-    private string[] WriteAndReadBody(LoggingOptions options, Action<ILogger> write)
+    private string[] WriteAndReadBody(RootOptions options, Action<ILogger> write)
     {
         using (var factory = new LogFactory(options))
         {
             write(factory.CreateLogger("Game.Lobby"));
         }
 
-        return _dir.GetFiles("test-*.log")
-            .OrderBy(f => f.Name, StringComparer.Ordinal)
-            .SelectMany(f => File.ReadAllLines(f.FullName))
-            .Skip(1)
-            .ToArray();
+        return RawLines().Skip(1).ToArray();
     }
 
     [Fact]
@@ -80,10 +59,7 @@ public sealed class OutputTemplateTests : IDisposable
             logger.Info("second");
         }
 
-        var lines = _dir.GetFiles("test-*.log")
-            .OrderBy(f => f.Name, StringComparer.Ordinal)
-            .SelectMany(f => File.ReadAllLines(f.FullName))
-            .ToArray();
+        var lines = RawLines();
         Assert.Single(lines);
         Assert.EndsWith("firstsecond", lines[0]);
     }

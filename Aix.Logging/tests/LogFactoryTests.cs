@@ -1,52 +1,13 @@
 using System.Text.RegularExpressions;
+using Aix.Logging.Options;
+using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class LogFactoryTests : IDisposable
+public sealed class LogFactoryTests : LogTestBase
 {
-    // 每行：时间 [级别] 类别: 消息
-    private static readonly Regex Line = new(
-        @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[(?<level>[A-Z]{3})\] (?<category>\S+): (?<message>.*)$");
-
-    // 每个测试一个临时目录，日志文件都写在这里
-    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");
-
-    public void Dispose()
-    {
-        _dir.Delete(true);
-    }
-
-    private LoggingOptions FileOnly(int? maxSizeMB = null)
-    {
-        return new LoggingOptions
-        {
-            Console = false,
-            File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log"), MaxSizeMB = maxSizeMB }
-        };
-    }
-
-    // 按文件名排序读出全部行：test-20261013.log 排在 test-20261013_001.log 之前，正好是写入的先后
-    private List<Match> ReadLines()
-    {
-        var lines = new List<Match>();
-        foreach (var file in _dir.GetFiles("test-*.log").OrderBy(f => f.Name, StringComparer.Ordinal))
-        foreach (var text in File.ReadAllLines(file.FullName))
-        {
-            var match = Line.Match(text);
-            Assert.True(match.Success, $"Malformed line: {text}");
-            lines.Add(match);
-        }
-
-        return lines;
-    }
-
-    private static string Message(Match line)
-    {
-        return line.Groups["message"].Value;
-    }
-
     [Fact]
     public void 并发写入_队列很小也一条不丢_每个写入方自己的顺序不变()
     {
@@ -96,7 +57,7 @@ public sealed class LogFactoryTests : IDisposable
     {
         var options = FileOnly() with
         {
-            Level = new LogLevelOptions
+            Level = new LevelOptions
             {
                 Default = Level.Info,
                 Categories = new Dictionary<string, Level>
@@ -149,7 +110,7 @@ public sealed class LogFactoryTests : IDisposable
         string padding = new('x', 1000);
 
         // 每条约 1 KB，共约 1.5 MB，超过 1 MB 上限
-        using (var factory = new LogFactory(FileOnly(1)))
+        using (var factory = new LogFactory(FileOnly(maxSizeMB: 1)))
         {
             var logger = factory.CreateLogger("Roll");
             for (var seq = 0; seq < count; seq++) logger.Info("{Seq} {Padding}", seq, padding);
@@ -166,10 +127,10 @@ public sealed class LogFactoryTests : IDisposable
         // 同名文件挡住，日志目录建不出来
         var blocker = Path.Combine(_dir.FullName, "blocker");
         File.WriteAllText(blocker, "");
-        var options = new LoggingOptions
+        var options = new RootOptions
         {
             Console = false,
-            File = new LogFileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
+            File = new FileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
         };
 
         var e = Assert.Throws<IOException>(() => new LogFactory(options));
@@ -197,7 +158,7 @@ public sealed class LogFactoryTests : IDisposable
     [Fact]
     public void 创建_配置值不合法时抛出()
     {
-        Assert.Throws<ArgumentException>(() => new LogFactory(FileOnly(0)));
+        Assert.Throws<ArgumentException>(() => new LogFactory(FileOnly(maxSizeMB: 0)));
         Assert.Throws<ArgumentException>(() =>
             new LogFactory(FileOnly() with { File = FileOnly().File with { RetainDays = 0 } }));
     }
@@ -211,7 +172,7 @@ public sealed class LogFactoryTests : IDisposable
         Console.SetOut(output);
         try
         {
-            using (var factory = new LogFactory(new LoggingOptions()))
+            using (var factory = new LogFactory(new RootOptions()))
             {
                 factory.CreateLogger("Game.Lobby").Info("hello console");
             }

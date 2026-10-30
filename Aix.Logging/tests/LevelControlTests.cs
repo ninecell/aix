@@ -1,52 +1,11 @@
-using System.Text.RegularExpressions;
+using Aix.Logging.Options;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class LevelControlTests : IDisposable
+public sealed class LevelControlTests : LogTestBase
 {
-    // 每行：时间 [级别] 类别: 消息
-    private static readonly Regex Line = new(
-        @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[(?<level>[A-Z]{3})\] (?<category>\S+): (?<message>.*)$");
-
-    // 每个测试一个临时目录，日志文件都写在这里
-    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");
-
-    public void Dispose()
-    {
-        _dir.Delete(true);
-    }
-
-    private LoggingOptions FileOnly()
-    {
-        return new LoggingOptions
-        {
-            Console = false,
-            File = new LogFileOptions { Path = Path.Combine(_dir.FullName, "test-.log") }
-        };
-    }
-
-    private List<Match> ReadLines()
-    {
-        var lines = new List<Match>();
-        foreach (var file in _dir.GetFiles("test-*.log").OrderBy(f => f.Name, StringComparer.Ordinal))
-        foreach (var text in File.ReadAllLines(file.FullName))
-        {
-            var match = Line.Match(text);
-            Assert.True(match.Success, $"Malformed line: {text}");
-            lines.Add(match);
-        }
-
-        return lines;
-    }
-
-    // 第一行是框架自己写的启动行，跳过
-    private string[] Messages()
-    {
-        return ReadLines().Skip(1).Select(m => m.Groups["message"].Value).ToArray();
-    }
-
     [Fact]
     public void 运行时调级别_同一个logger对象立即生效()
     {
@@ -97,7 +56,7 @@ public sealed class LevelControlTests : IDisposable
     {
         var options = FileOnly() with
         {
-            Level = new LogLevelOptions
+            Level = new LevelOptions
             {
                 Default = Level.Error,
                 Categories = new Dictionary<string, Level> { ["Game.Room"] = Level.Warn }
@@ -153,7 +112,7 @@ public sealed class LevelControlTests : IDisposable
     {
         var options = FileOnly() with
         {
-            Level = new LogLevelOptions
+            Level = new LevelOptions
             {
                 Default = Level.Info,
                 Categories = new Dictionary<string, Level> { ["Game"] = Level.Warn }

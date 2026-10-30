@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace Aix.Logging;
+namespace Aix.Logging.Options;
 
 /// <summary>
 /// 日志级别设置：一个默认级别，加上按类别名单独指定的级别。低于级别的日志不写。
@@ -10,7 +10,7 @@ namespace Aix.Logging;
 /// 配置文件里写在 [logging.level] 段：default 是默认级别，其余每个键都是一个类别名；
 /// 类别名里带 "." 时要加引号，如 "Proto.Cluster" = "info"，不加引号 TOML 会把它拆成多层表。
 /// </summary>
-public sealed record LogLevelOptions
+public sealed record LevelOptions
 {
     /// <summary>默认级别：没有单独指定级别的类别都按它过滤。默认 Info。</summary>
     public Level Default { get; init; } = Level.Info;

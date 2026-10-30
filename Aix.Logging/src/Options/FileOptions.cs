@@ -1,4 +1,4 @@
-namespace Aix.Logging;
+namespace Aix.Logging.Options;
 
 /// <summary>
 /// 文件输出设置。日志文件每天换一个；配了 <see cref="MaxSizeMB"/> 时，单个文件写满也会换新文件接着写，不会停写。
@@ -6,7 +6,7 @@ namespace Aix.Logging;
 /// 同一天写满上限后依次是 logs/game-20261013_001.log、logs/game-20261013_002.log……
 /// 进程重启后接着往当天最新的那个文件末尾追加。
 /// </summary>
-public sealed record LogFileOptions
+public sealed record FileOptions
 {
     /// <summary>日志文件路径，为空表示不写文件。相对路径按进程的当前目录算；目录不存在会自动创建。</summary>
     public string Path { get; init; } = "";

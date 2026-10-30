@@ -1,8 +1,8 @@
 # Aix.Logging
 
-aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Info/Debug/Warn/Error/...`），输出由 Serilog 实现，按 `[logging]` 配置建出全进程共用的一个 `LogFactory`。
+aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Info/Debug/Warn/Error/...`），输出由 Serilog 实现，宿主按 `[logging]` 配置建出全进程共用的日志管道。
 
-用法三步：**启动时建一次工厂 → 各处按名字拿 logger → 用短名写**。
+用法三步：**启动时 `Logger.Config` 建一次 → 各处 `Logger.Create` 按名字拿 logger → 用短名写**。
 
 ## 1. 配置（node.toml 的 [logging] 段）
 
@@ -28,12 +28,16 @@ retainDays = 30             # 不配就永不删
 ```csharp
 using Aix.Conf;
 using Aix.Logging;
+using Aix.Logging.Options;
 
-Config config = Config.Load("node.toml");
-using LogFactory factory = new(config.Bind<LoggingOptions>());   // Bind 按 [logging] 段填充
+Space conf = Config.Load("node.toml");
+RootOptions options = conf.TryGet<RootOptions>("logging", out var o) ? o : new();
+Logger.Config(options);   // [logging] 段没写就用全默认
+
+// ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
+
+Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，不丢尾巴
 ```
-
-`using` 的意思是关服释放工厂时，会把队列里还没落盘的日志全部写完才退，不丢尾巴。
 
 ## 3. 写日志（业务/组件代码）
 
@@ -43,10 +47,7 @@ using Microsoft.Extensions.Logging;
 
 public sealed class LobbyService
 {
-    private readonly ILogger _log;          // 拿一次存成字段，名字跟着组件走
-
-    public LobbyService(ILoggerFactory factory)
-        => _log = factory.CreateLogger("Game.Lobby");
+    private readonly ILogger _log = Logger.Create("Game.Lobby");   // 拿一次存成字段，名字跟着组件走
 
     public void Enter(long playerId)
     {
@@ -174,7 +175,7 @@ default = "info"
 ```
 
 ```csharp
-factory.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
+Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
 ```
 
 改每行长什么样（时间格式、字段增减）配 `template`，见「时间戳与输出格式」。
@@ -217,11 +218,11 @@ template = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l
 级别在建工厂时读一次配置当初始值，之后可以在线改，改完下一次日志调用立即生效——不用重启、不用重建 logger，业务手里存着的 logger 字段全部继续有效：
 
 ```csharp
-factory.SetLevel(Level.Debug);                      // 全局默认
-factory.SetLevel("Game", Level.Debug);              // 所有 Game.* 类别
-factory.SetLevel("Game.Room.room-5", Level.Trace);  // 只这一个实例
-factory.ClearLevel("Game.Room.room-5");             // 删掉这条运行时条目，回落到 node.toml
-Level level = factory.GetLevel("Game.Lobby");       // 查当前生效的级别
+Logger.SetLevel(Level.Debug);                       // 全局默认
+Logger.SetLevel("Game", Level.Debug);               // 所有 Game.* 类别
+Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 只这一个实例
+Logger.ClearLevel("Game.Room.room-5");              // 删掉这条运行时条目，回落到 node.toml
+Level level = Logger.GetLevel("Game.Lobby");        // 查当前生效的级别
 ```
 
 规则与 [logging.level] 完全同一套：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有的用默认。所以**按实例调不需要单独的机制**——实例 logger 的名字里带上实例号（如 `Game.Room.room-5`），针对它加条目就是最长的那个，只影响它自己。
@@ -230,5 +231,5 @@ Level level = factory.GetLevel("Game.Lobby");       // 查当前生效的级别
 
 - 生效范围是本进程。要全集群调同一个服务，得由 Aix.Hosting 的管理命令广播到各节点（待建）。
 - 重启后回到 node.toml，运行时的改动不持久化。
-- 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `CreateLogger("Game.Room.room-5")` 就能用。
+- 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `Logger.Create("Game.Room.room-5")` 就能用。
 
