@@ -1,0 +1,43 @@
+﻿using Aix.Conf;
+
+namespace Aix.Hosting;
+
+// server config facade
+public static class Configure
+{
+    // 节点配置（conf/<node>.toml）装进这个空间
+    private const string SpaceName = "main";
+    private static Space? _cache;
+
+    private static Space Space =>
+        _cache ?? throw new Exception("config not loaded yet, call Load() first");
+
+    // 加载服务器配置文件
+    public static Space Load(string basedir, string conf)
+    {
+        var file = Path.Combine(basedir, conf);
+        if (_cache is not null) return _cache;
+        var variables = Variables.FromDictionary(new Dictionary<string, string>
+        {
+            ["basedir"] = basedir
+        });
+        _cache = Config.Load(SpaceName, file, new LoadOptions { Variables = variables });
+        return _cache;
+    }
+
+    // 根据 key 从配置中获取配置项
+    // key: 可嵌套,如: datasource.main
+    //      也可以是整个 section 名字,如: mesh
+    public static T Get<T>(string key)
+    {
+        return Space.Get<T>(key);
+    }
+
+    // 根据 key 从配置中获取配置项
+    // key: 可嵌套,如: datasource.main
+    //      也可以是整个 section 名字,如: mesh
+    public static bool TryGet<T>(string key, out T value)
+    {
+        return Space.TryGet(key, out value);
+    }
+}
