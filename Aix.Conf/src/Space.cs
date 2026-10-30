@@ -15,26 +15,13 @@ namespace Aix.Conf;
 /// </summary>
 public sealed class Space
 {
+    // 这棵树由哪些文件装出来（完整路径，按装载顺序），用来挡"同一个文件往一个空间装两遍"
+    private readonly List<string> _files = [];
     private readonly Lock _writeLock = new();
 
     // 当前这棵树。发布之后永不原地修改：写的时候复制一份、改完整个换掉，读的一边不用加锁。
     // 直接碰这个字段的只有下面两个出入口，读和写都走 Volatile
     private Dictionary<string, object> _root = new(StringComparer.OrdinalIgnoreCase);
-
-    // 读当前树：不加锁，拿到的一定是某一刻的完整版本
-    private Dictionary<string, object> Root => Volatile.Read(ref _root);
-
-    // 整棵换树：旧树从此不再有人改，还拿着旧树的读者不受影响
-    private void Publish(Dictionary<string, object> newRoot) => Volatile.Write(ref _root, newRoot);
-
-    // 这棵树由哪些文件装出来（完整路径，按装载顺序），用来挡"同一个文件往一个空间装两遍"
-    private readonly List<string> _files = [];
-
-    /// <summary>空间名：带空间名装载的容器就是它在登记表里的名字；临时容器是空串。</summary>
-    public string Name { get; }
-
-    /// <summary>这棵树由哪些文件装出来（完整路径，按装载顺序）；从流装载的没有来源文件，是空列表。</summary>
-    public IReadOnlyList<string> Files => _files.AsReadOnly();
 
     // 登记表建空间用：空容器，内容由 LoadMore 装进去
     internal Space(string name)
@@ -48,6 +35,21 @@ public sealed class Space
         Name = name;
         Publish(root);
         if (file is not null) _files.Add(file);
+    }
+
+    // 读当前树：不加锁，拿到的一定是某一刻的完整版本
+    private Dictionary<string, object> Root => Volatile.Read(ref _root);
+
+    /// <summary>空间名：带空间名装载的容器就是它在登记表里的名字；临时容器是空串。</summary>
+    public string Name { get; }
+
+    /// <summary>这棵树由哪些文件装出来（完整路径，按装载顺序）；从流装载的没有来源文件，是空列表。</summary>
+    public IReadOnlyList<string> Files => _files.AsReadOnly();
+
+    // 整棵换树：旧树从此不再有人改，还拿着旧树的读者不受影响
+    private void Publish(Dictionary<string, object> newRoot)
+    {
+        Volatile.Write(ref _root, newRoot);
     }
 
     // 把新解析的内容合并进这棵树（空间装第二、第三个文件时走这里）
@@ -84,11 +86,11 @@ public sealed class Space
     /// <typeparam name="T">想读成的类型。</typeparam>
     /// <param name="path">dot 分隔的路径。</param>
     /// <param name="value">读到的值；路径不存在为 default。</param>
-    public bool TryGet<T>(string path, out T value)
+    public bool TryGet<T>(string path, [MaybeNullWhen(false)] out T value)
     {
         if (!TryGetRaw(path, out var raw))
         {
-            value = default!;
+            value = default;
             return false;
         }
 
@@ -104,14 +106,12 @@ public sealed class Space
         ArgumentNullException.ThrowIfNull(path);
         var current = Root;
         if (path.Length > 0)
-        {
             foreach (var segment in path.Split('.'))
             {
                 if (current.GetValueOrDefault(segment) is not Dictionary<string, object> nested)
-                    throw new ConfigException($"Config path \"{path}\" does not exist", path);
+                    throw new ConfigException($"Config path '{path}' does not exist", path);
                 current = nested;
             }
-        }
 
         var names = new List<string>();
         foreach (var (key, value) in current)

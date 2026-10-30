@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Aix.Conf;
 
@@ -79,7 +80,7 @@ public sealed class Variables
     /// <param name="name">变量名（大小写不敏感）。</param>
     /// <param name="value">命中的值；未命中为 null。</param>
     /// <returns>是否命中。</returns>
-    public bool TryGet(string name, out string? value)
+    public bool TryGet(string name, [MaybeNullWhen(false)] out string value)
     {
         var current = this;
         while (current is not null)
