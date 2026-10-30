@@ -1,4 +1,5 @@
 ﻿using Aix.Conf;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Aix.Hosting;
 
@@ -36,7 +37,7 @@ public static class Configure
     // 根据 key 从配置中获取配置项
     // key: 可嵌套,如: datasource.main
     //      也可以是整个 section 名字,如: mesh
-    public static bool TryGet<T>(string key, out T value)
+    public static bool TryGet<T>(string key, [MaybeNullWhen(false)] out T value)
     {
         return Space.TryGet(key, out value);
     }

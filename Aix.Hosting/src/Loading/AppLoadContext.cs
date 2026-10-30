@@ -3,29 +3,26 @@ using System.Runtime.Loader;
 
 namespace Aix.Hosting.Loading;
 
-internal class AppLoadContext(string path) : AssemblyLoadContext(path, true)
+internal class AppLoadContext(IReadOnlyList<string> group)
+    : AssemblyLoadContext(string.Join(";", group), true)
 {
     // 组内程序集名(不带 .dll)
-    private readonly HashSet<string> _group = new(StringComparer.OrdinalIgnoreCase);
-    private readonly string _path = path;
+    private readonly HashSet<string> _group = new(group, StringComparer.OrdinalIgnoreCase);
 
-
-    protected override Assembly Load(AssemblyName name)
+    protected override Assembly? Load(AssemblyName name)
     {
+        // 运行时拿来解析的名字都带名字(引用表里的程序集名)
         var n = name.Name!;
 
-        // 本组内的继续由本 ACL 加载
-        if (_group.Contains(n))
-            return LoadFromAssemblyPath(Path.Combine(_path, n + ".dll"));
+        // 本组内的:装载时已逐个显式装进本 ALC,这里从已装集合里找
+        // 找不到说明清单漏了它(组员没有被装载)
+        if (!_group.Contains(n)) return null;
+        var loaded = Assemblies.FirstOrDefault(a =>
+            string.Equals(a.GetName().Name, n, StringComparison.OrdinalIgnoreCase));
+        return loaded ??
+               throw new Exception(
+                   $"assembly '{n}' is in the module group but was not loaded, check manifest assemblies");
 
-        try
-        {
-            // 交给默认 ACL 加载
-            return Assembly.Load(name);
-        }
-        catch (Exception e)
-        {
-            throw new Exception($"Could not load assembly '{name.Name}'", e);
-        }
+        // 组外:返回 null, 运行时会去默认 ALC 解析(框架与第三方包都在那边)
     }
 }

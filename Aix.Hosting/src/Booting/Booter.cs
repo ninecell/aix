@@ -1,5 +1,7 @@
 ﻿using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
+using Aix.Logging;
+using Aix.Logging.Options;
 
 namespace Aix.Hosting.Booting;
 
@@ -10,8 +12,8 @@ namespace Aix.Hosting.Booting;
 // :: BOOTER 服务
 // 根据参数 或 使用默认参数,定位 manifest 文件
 // Manifest: 读取 manifest 文件
-// Loader: 根据 manifest 加载程序集
-// ModuleLoadContext: 逐个加载程序集
+// AppLoader: 根据 manifest 加载程序集(互相依赖的一组共一个 ALC)
+// AppLoadContext: 组内程序集的路由
 // 解析 bootstrap 进行服务编排
 public sealed class Booter
 {
@@ -19,7 +21,7 @@ public sealed class Booter
     {
         Basedir = basedir;
         Node = node;
-        Config = Configure.Get<ServerSection>("server");
+        Config = Configure.Get<ServerSection>(ServerSection.ConfigSectionName);
     }
 
     private string Basedir { get; init; }
@@ -27,19 +29,20 @@ public sealed class Booter
 
     private ServerSection Config { get; }
 
-    private void ConfigLogger()
+    private static void ConfigLogger()
     {
+        Configure.TryGet<RootOptions>(Logger.ConfigName, out var options);
+        Logger.Config(options ?? RootOptions.Default);
     }
 
     private void LoadAssemblies()
     {
-        var manifests = Manifest.Load(Config.Manifest);
+        var manifests = Manifest.Load(Path.Combine(Basedir, Config.Manifest));
         var nodeType = Config.Type;
         manifests.TryGetValue(nodeType, out var manifest);
         if (manifest == null)
             throw new Exception($"no assembly found for {nodeType} in {Config.Manifest}");
-
-        foreach (var assembly in manifest.Assemblies) AppLoader.Load(assembly);
+        AppLoader.Load(manifest);
     }
 
     internal Task<int> Run()
