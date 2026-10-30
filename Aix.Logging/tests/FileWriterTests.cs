@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class LogFileWriterTests
+public sealed class FileWriterTests
 {
     private static readonly MessageTemplateParser Parser = new();
     private static readonly DateTimeOffset T0 = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
@@ -79,7 +79,7 @@ public sealed class LogFileWriterTests
         var disk = new FakeDisk();
         var time = new ManualTime();
         var errors = new StringWriter();
-        var writer = new LogFileWriter("app.log", disk.Open, time, errors);
+        var writer = new FileWriter("app.log", disk.Open, time, errors);
         writer.Start();
         writer.Emit(Event("before"));
 
@@ -118,7 +118,7 @@ public sealed class LogFileWriterTests
     public void 打不开文件_经失败通知报上来的也算丢失_不带日志的通知不算()
     {
         var errors = new StringWriter();
-        var writer = new LogFileWriter("app.log", () => new UnopenableFile(), new ManualTime(), errors);
+        var writer = new FileWriter("app.log", () => new UnopenableFile(), new ManualTime(), errors);
 
         var e = Assert.Throws<IOException>(writer.Start);
         Assert.Contains("the target file could not be opened or created", e.Message);
@@ -132,7 +132,7 @@ public sealed class LogFileWriterTests
     public void 不是文件故障的异常_原样抛出_不关闭文件()
     {
         var disk = new FakeDisk();
-        var writer = new LogFileWriter("app.log", disk.Open, new ManualTime(), new StringWriter());
+        var writer = new FileWriter("app.log", disk.Open, new ManualTime(), new StringWriter());
         writer.Start();
 
         Assert.Throws<InvalidOperationException>(() => writer.Emit(Event("poison")));
@@ -146,7 +146,7 @@ public sealed class LogFileWriterTests
     public void 关闭时还有丢失_不等重开间隔再补写一次说明()
     {
         var disk = new FakeDisk();
-        var writer = new LogFileWriter("app.log", disk.Open, new ManualTime(), new StringWriter());
+        var writer = new FileWriter("app.log", disk.Open, new ManualTime(), new StringWriter());
         writer.Start();
         disk.Full = true;
         writer.Emit(Event("lost"));
@@ -162,7 +162,7 @@ public sealed class LogFileWriterTests
     {
         var disk = new FakeDisk();
         var errors = new StringWriter();
-        var writer = new LogFileWriter("app.log", disk.Open, new ManualTime(), errors);
+        var writer = new FileWriter("app.log", disk.Open, new ManualTime(), errors);
         writer.Start();
         disk.Full = true;
         writer.Emit(Event("lost 1"));

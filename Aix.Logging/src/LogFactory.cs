@@ -137,9 +137,9 @@ internal sealed class LogFactory : ILoggerFactory
                 nameof(options));
     }
 
-    private static LogFileWriter OpenFile(FileOptions options, string outputTemplate)
+    private static FileWriter OpenFile(FileOptions options, string outputTemplate)
     {
-        var writer = new LogFileWriter(
+        var writer = new FileWriter(
             options.Path, () => SerilogPipeline.CreateFileSink(options, outputTemplate), TimeProvider.System,
             Console.Error);
         writer.Start();

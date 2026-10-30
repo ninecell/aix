@@ -11,7 +11,7 @@ namespace Aix.Logging;
 /// 每条日志写完都立刻交给操作系统，不在进程里攒着，所以进程崩溃时已经写出的日志不会丢。
 /// 只由文件输出的写入线程调用（<see cref="Start"/> 在写入线程启动之前调用），所以内部状态不加锁。
 /// </summary>
-internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, IDisposable
+internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisposable
 {
     // 文件打不开时 Serilog 自己要隔 30 分钟才重试；这里改成扔掉旧写入器重建，最多隔 1 秒，磁盘腾出空间后很快恢复。
     // 也不能每条日志都重试：开文件比写一行慢得多，写入线程被拖慢后队列会满，所有写日志的调用都得跟着等
@@ -48,7 +48,7 @@ internal sealed class LogFileWriter : ILogEventSink, ILoggingFailureListener, ID
     /// <param name="openFile">新建 Serilog 文件写入器；出故障后会扔掉旧的、重新调用它。</param>
     /// <param name="time">时钟，用来控制重开间隔、给补写的说明打时间。</param>
     /// <param name="errors">报告写入故障的地方，通常是标准错误输出。</param>
-    public LogFileWriter(string path, Func<ILogEventSink> openFile, TimeProvider time, TextWriter errors)
+    public FileWriter(string path, Func<ILogEventSink> openFile, TimeProvider time, TextWriter errors)
     {
         _path = path;
         _openFile = openFile;
