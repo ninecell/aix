@@ -2,6 +2,7 @@
 using Aix.Hosting.Loading;
 using Aix.Logging;
 using Aix.Logging.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Aix.Hosting.Booting;
 
@@ -17,6 +18,8 @@ namespace Aix.Hosting.Booting;
 // 解析 bootstrap 进行服务编排
 public sealed class Booter
 {
+    private static ILogger? _logger;
+
     internal Booter(string basedir, string node)
     {
         Basedir = basedir;
@@ -24,7 +27,7 @@ public sealed class Booter
         Config = Configure.Get<ServerSection>(ServerSection.ConfigSectionName);
     }
 
-    private string Basedir { get; init; }
+    private string Basedir { get; }
     private string Node { get; }
 
     private ServerSection Config { get; }
@@ -33,6 +36,7 @@ public sealed class Booter
     {
         Configure.TryGet<RootOptions>(Logger.ConfigName, out var options);
         Logger.Config(options ?? RootOptions.Default);
+        _logger = Logger.Create("aix.Hosting.Booter");
     }
 
     private void LoadAssemblies()
