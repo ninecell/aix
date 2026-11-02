@@ -20,4 +20,7 @@
         <Project Path="Aix.Cli/src/Aix.Cli.csproj"/>
         <Project Path="Aix.Cli/tests/Aix.Cli.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Demo/">
+        <Project Path="Aix.Demo/src/Aix.Demo.csproj"/>
+    </Folder>
 </Solution>

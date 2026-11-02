@@ -1,0 +1,21 @@
+# demo 节点配置。aix server start --name=demo 不带 --conf 时默认就读 conf/demo.toml
+
+[server]
+type = "demo"              # 节点类型, 对应 manifest.toml 里的段名
+id = 1
+name = "demo-1"
+adminPort = 8181
+manifest = "manifest.toml" # 相对 basedir(运行树的根)
+
+[logging]
+console = true
+
+# 级别: 默认 info, demo 服务开到 debug。
+# 这一段是纯字典: default 是保留键当默认级别, 其余每个键都是类别名
+[logging.level]
+default = "info"
+demo = "debug"
+
+# 文件一路输出(相对当前目录, 即运行树根下的 logs/)
+[logging.file]
+path = "logs/demo-.log"

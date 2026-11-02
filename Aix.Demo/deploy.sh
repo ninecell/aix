@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# 组装 demo 运行树到 artifacts/demo/。用法: bash Aix.Demo/deploy.sh [debug|release]
+# 之后: cd artifacts/demo && ./aix server start --name=demo
+set -euo pipefail
+
+conf="${1:-debug}"
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+out="$root/artifacts/demo"
+cli="$root/artifacts/bin/Aix.Cli/$conf"
+app="$root/artifacts/bin/Aix.Demo/$conf"
+
+for dir in "$cli" "$app"; do
+    [ -d "$dir" ] || { echo "missing build output: $dir (run: dotnet build Aix.slnx)"; exit 1; }
+done
+
+rm -rf "$out"
+mkdir -p "$out/libs" "$out/apps" "$out/conf"
+
+# 根上放通用宿主: aix.exe + 它自己的依赖(deps.json 等), 运行时从这里起
+cp -r "$cli"/* "$out/"
+
+# libs 放框架件: server 命令住在 Aix.Hosting.dll, 连带 Conf/Logging/Core/Proto.* 一串。
+# 框架依赖发布即可: Aix.Cli 挂了 Microsoft.AspNetCore.App FrameworkReference,
+# aix.exe 的 runtimeconfig 声明了共享框架, Microsoft.Extensions.* 这些框架件由机器的
+# ASP.NET Core Runtime 提供, 树里不拷(机器须装 ASP.NET Core Runtime, 与部署定调一致)
+dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
+    -o "$out/libs" -v q --nologo
+
+# apps 只放 demo 自己的 dll——它的依赖全在 libs, 装载管线会把引用路由过去;
+# 多拷一个依赖 dll 进 apps, 扫描去重就分不清该用哪份了
+cp "$app/Aix.Demo.dll" "$out/apps/"
+cp "$app/Aix.Demo.pdb" "$out/apps/" 2>/dev/null || true
+
+cp "$here/conf/demo.toml" "$out/conf/"
+
+# manifest 要绝对路径, 装载管线不展开变量, 按实际部署位置现写。
+# TOML 字符串里反斜杠是转义符, 统一写成正斜杠(Windows 一样认); pwd -W 出 D:/ 型路径
+apppath="$(cd "$out/apps" && pwd -W 2>/dev/null || pwd)"
+apppath="${apppath//\\//}"
+printf '[demo]\nassemblies = ["%s/Aix.Demo.dll"]\n' "$apppath" > "$out/manifest.toml"
+
+echo "deployed to: $out"
+echo "run: cd \"$out\" && ./aix server start --name=demo"

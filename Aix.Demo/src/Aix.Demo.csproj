@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 观察场工程（不是发布包）：demo 服务与消息都住这里，部署时整只 Aix.Demo.dll 放运行树的 apps/，
+       由 manifest 声明、装载管线装进热更 ALC。
+       它不被任何工程引用——一进引用链就上了默认 ALC 一侧的名字，manifest 再装它会被门禁拒掉
+       （同 Aix.Hosting/tests/samples 的规矩，见 TestSetup.cs 的注释）。 -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
+    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
+  </ItemGroup>
+
+</Project>
