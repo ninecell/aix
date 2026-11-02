@@ -310,6 +310,21 @@ public class ConfigTests
         Assert.Equal(9, extra.Get("missing", 9)); // key 不存在走默认
     }
 
+    [Fact]
+    public void 装载_点路径存成嵌套表_不是平键()
+    {
+        // 存储形状的契约:树按段逐层嵌套,A.B.C 落成 A→B→C 三层,
+        // 不存在 "A.B" 这样的合成键——Sections 能逐层走下去就是证明
+        var config = LoadTOML("A.B.C = 1\nA.B.D = 2\nZ.X.Y = 3\nA.K = 4\n");
+
+        Assert.Equal(new[] { "A", "Z" }, config.Sections().OrderBy(n => n).ToArray());
+        Assert.Equal(new[] { "B" }, config.Sections("A")); // K 是标量,不算段
+        Assert.Empty(config.Sections("A.B")); // B 下面全是标量,没有更深的段
+        Assert.Equal(new[] { "X" }, config.Sections("Z"));
+        Assert.Equal(1L, config.Get<long>("A.B.C"));
+        Assert.Equal(4L, config.Get<long>("A.K"));
+    }
+
     // ---- 段枚举 ----
 
     [Fact]

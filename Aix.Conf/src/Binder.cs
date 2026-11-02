@@ -68,7 +68,8 @@ internal static class Binder
         if (rest is null) return;
 
         // 类型继承 Section 时，对不上的键收进 Extra（这个类型声明过允许带自定义参数）；
-        // 其他类型的段出现对不上的键，多半是配置写错了，直接报错
+        // 不继承的类型对不上的键直接报错（多半是配置写错了，越早报越好）。
+        // 按属性配对象、按字典配字典，各走各的：字典形状的段把目标类型写成字典属性就行
         if (instance is Section section)
         {
             foreach (var key in rest) section.Extra[key] = values[key];
