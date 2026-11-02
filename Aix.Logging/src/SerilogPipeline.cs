@@ -14,13 +14,6 @@ namespace Aix.Logging;
 internal static class SerilogPipeline
 {
     /// <summary>
-    /// 每行日志的格式：本地时间（到毫秒）、三个字母的级别、类别名、消息；有异常时堆栈另起行跟在后面。
-    /// 消息里的参数按普通文本写出：字符串不加引号，枚举、时间等也不会被写成带引号的 JSON 字符串。
-    /// </summary>
-    public const string LineFormat =
-        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
-
-    /// <summary>
     /// 每路输出的队列容量。队列满了写日志的调用会等待，所以它不决定丢不丢日志，
     /// 只限制写入跟不上时内存里最多积压多少条。
     /// </summary>
@@ -68,9 +61,9 @@ internal static class SerilogPipeline
             retainedFileTimeLimit: options.RetainDays is int days ? TimeSpan.FromDays(days) : null));
     }
 
-    /// <summary>配置留空时用默认行格式。</summary>
+    /// <summary>配置留空时用默认行格式；默认值只有一处，物化在 <see cref="RootOptions.Template"/>。</summary>
     internal static string TemplateOf(RootOptions options)
     {
-        return string.IsNullOrWhiteSpace(options.Template) ? LineFormat : options.Template;
+        return string.IsNullOrWhiteSpace(options.Template) ? RootOptions.Default.Template : options.Template;
     }
 }

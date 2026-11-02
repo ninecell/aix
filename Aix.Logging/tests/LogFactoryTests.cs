@@ -171,7 +171,7 @@ public sealed class LogFactoryTests : LogTestBase
         Assert.True(options.Console);
         Assert.Equal(Level.Info, options.Level.Default);
         Assert.Empty(options.Level.Categories);
-        Assert.Equal("", options.Template);
+        Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}", options.Template);
         Assert.Equal("", options.File.Path);
     }
 
@@ -195,7 +195,7 @@ public sealed class LogFactoryTests : LogTestBase
         }
 
         Assert.Matches(
-            @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello console\r?\n$",
+            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] hello console\r?\n$",
             output.ToString());
     }
 }

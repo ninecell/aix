@@ -69,9 +69,7 @@ public sealed class OutputTemplateTests : LogTestBase
     {
         var lines = WriteAndReadBody(FileOnly(" "), logger => logger.Info("hello"));
 
-        Assert.Matches(
-            @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello$",
-            lines[0]);
+        Assert.Matches(@"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] hello$", lines[0]);
     }
 
     [Fact]

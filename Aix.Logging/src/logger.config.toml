@@ -1,13 +1,13 @@
 # 日志配置样本（完整版，实际使用按需删减；这一份全删 = 默认行为：info 及以上只输出到控制台）
 # 段名固定是 [logging]；跟其他节点配置写在同一个 toml 里，宿主用 Get<RootOptions>("logging") 读
 #
-# 每行日志的默认格式（template 不配时）：
-#   2026-10-30 11:30:05.123 [INF] Game.Lobby: player 1001 entered
+# 每行日志的默认格式（template 不配或留空时）：
+#   11:30:05.123 [INF] player 1001 entered
 
 [logging]
 console = true                  # 是否输出到控制台（标准输出），默认 true
 template = ""                   # 每行格式（控制台与文件共用），不配或留空 = 默认格式
-                                # 例："{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
+                                # 默认即 "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
                                 # 必须包含 {Message}（区分大小写），否则启动直接报错；换行要自己写 {NewLine}
 
 [logging.level]

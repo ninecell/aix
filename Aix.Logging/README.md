@@ -70,8 +70,8 @@ public sealed class LobbyService
 写出来的样子：
 
 ```
-2026-10-13 20:15:03.482 [INF] Game.Lobby: player 1001 entered
-2026-10-13 20:15:04.101 [ERR] Game.Lobby: enter failed, player 1001
+20:15:03.482 [INF] player 1001 entered
+20:15:04.101 [ERR] enter failed, player 1001
 System.InvalidOperationException: ...
    at LobbyService.Enter(...)
 ```
@@ -182,14 +182,14 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 
 ## 时间戳与输出格式
 
-不配 `template` 时，每行日志用默认格式（写死在 `SerilogPipeline.LineFormat`）：
+不配 `template`（或留空）时，每行日志用默认格式（默认值就定义在 `RootOptions.Template`）：
 
 ```
-2026-10-14 09:30:05.123 [INF] Game.Lobby: player 1001 entered
-└── 年-月-日 时:分:秒.毫秒 ──┘ └级别┘ └─ 类别 ─┘ └── 消息 ──┘
+09:30:05.123 [INF] player 1001 entered
+└时:分:秒.毫秒┘ └级别┘ └──消息──┘
 ```
 
-**毫秒已经有了**（`.fff` 三位毫秒）。要换格式就配 `template`，比如只要时间不要日期、精确到微秒、加时区：
+**毫秒已经有了**（`.fff` 三位毫秒）。要换格式就配 `template`，比如精确到微秒、带上类别名、加时区：
 
 ```toml
 [logging]
