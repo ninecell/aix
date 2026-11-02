@@ -56,10 +56,10 @@ public sealed class LevelControlTests : LogTestBase
     {
         var options = FileOnly() with
         {
-            Level = new LevelOptions
+            Level = new Dictionary<string, Level>
             {
-                Default = Level.Error,
-                Categories = new Dictionary<string, Level> { ["Game.Room"] = Level.Warn }
+                ["default"] = Level.Error,
+                ["Game.Room"] = Level.Warn
             }
         };
 
@@ -112,10 +112,10 @@ public sealed class LevelControlTests : LogTestBase
     {
         var options = FileOnly() with
         {
-            Level = new LevelOptions
+            Level = new Dictionary<string, Level>
             {
-                Default = Level.Info,
-                Categories = new Dictionary<string, Level> { ["Game"] = Level.Warn }
+                ["default"] = Level.Info,
+                ["Game"] = Level.Warn
             }
         };
 

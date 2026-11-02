@@ -57,15 +57,12 @@ public sealed class LogFactoryTests : LogTestBase
     {
         var options = FileOnly() with
         {
-            Level = new LevelOptions
+            Level = new Dictionary<string, Level>
             {
-                Default = Level.Info,
-                Categories = new Dictionary<string, Level>
-                {
-                    ["Noisy"] = Level.Warn,
-                    ["Noisy.Detail"] = Level.Debug,
-                    ["Muted"] = Level.None
-                }
+                ["default"] = Level.Info,
+                ["Noisy"] = Level.Warn,
+                ["Noisy.Detail"] = Level.Debug,
+                ["Muted"] = Level.None
             }
         };
 
@@ -169,8 +166,9 @@ public sealed class LogFactoryTests : LogTestBase
         var options = RootOptions.Default;
 
         Assert.True(options.Console);
-        Assert.Equal(Level.Info, options.Level.Default);
-        Assert.Empty(options.Level.Categories);
+        Assert.Empty(options.Level); // 没写 default 键 = 默认级别 Info,由 LogFactory 兜底
+        using (var factory = new LogFactory(options))
+            Assert.Equal(Level.Info, factory.GetLevel("anybody"));
         Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}", options.Template);
         Assert.Equal("", options.File.Path);
     }

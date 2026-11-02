@@ -39,7 +39,15 @@ internal sealed class LogFactory : ILoggerFactory
     {
         ArgumentNullException.ThrowIfNull(options);
         Validate(options);
-        _levels = new LevelTable(options.Level.Default, options.Level.Categories);
+
+        // [logging.level] 是纯字典："default" 是保留键当全局默认，其余每个键都是类别名。
+        // 保留键按不分大小写找——树路径键全程不分大小写，照着树里其他键的读法来
+        var defaultLevel = Level.Info;
+        var categories = new Dictionary<string, Level>(StringComparer.Ordinal);
+        foreach (var (name, level) in options.Level)
+            if (name.Equals("default", StringComparison.OrdinalIgnoreCase)) defaultLevel = level;
+            else categories[name] = level;
+        _levels = new LevelTable(defaultLevel, categories);
 
         // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
         SelfLog.Enable(Console.Error);

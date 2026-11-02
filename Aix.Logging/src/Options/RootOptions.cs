@@ -12,8 +12,15 @@ public sealed record RootOptions
     /// </summary>
     public static RootOptions Default => new();
 
-    /// <summary>日志级别：一个默认级别，加上按类别名单独指定的级别。</summary>
-    public LevelOptions Level { get; init; } = new();
+    /// <summary>
+    /// 级别表：键是类别名，值是该类别的级别；配置写在 [logging.level] 段，一个键一行。
+    /// "default" 是保留键 = 没单独指定的类别都按它过滤（没写按 Info）。
+    /// 类别名就是 <see cref="global::Microsoft.Extensions.Logging.ILogger"/> 的类别，通常是写日志那个类型的全名；
+    /// 单独指定的级别按点号前缀匹配，而且只在 "." 分隔处匹配：写 Proto 管得到 Proto 和 Proto.Remote.Endpoint，
+    /// 管不到 ProtoBuf；同时命中好几条时，写得最长的那条生效。设为 None 表示该类别一条都不写。
+    /// 类别名里带 "." 时要加引号，如 "Proto.Cluster" = "info"，不加引号 TOML 会把它拆成多层表。
+    /// </summary>
+    public Dictionary<string, Level> Level { get; init; } = [];
 
     /// <summary>是否输出到控制台（标准输出）。默认输出。</summary>
     public bool Console { get; init; } = true;

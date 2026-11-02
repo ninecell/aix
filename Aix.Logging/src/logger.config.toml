@@ -10,8 +10,8 @@ template = ""                   # 每行格式（控制台与文件共用），�
                                 # 默认即 "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
                                 # 必须包含 {Message}（区分大小写），否则启动直接报错；换行要自己写 {NewLine}
 
-[logging.level]
-default = "info"                # 全局默认级别：trace / debug / info / warn / error / fatal / none
+[logging.level]                 # 本段是纯字典：每个键都是一个类别名
+default = "info"                # 保留键 = 全局默认级别：trace / debug / info / warn / error / fatal / none；没写按 info
 "Game" = "debug"                # 按类别名单独指定：键按点号前缀匹配，最长的条目赢
 "Game.Lobby" = "warn"           # 写了更精确的条目，它压过更宽泛的（Lobby 用 warn，Game 其余用 debug）
 "Noisy" = "none"                # none = 整类静音
