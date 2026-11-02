@@ -167,6 +167,28 @@ public class DiscoverTests
         }
     }
 
+    [Fact]
+    public void 扫描_读不出元数据的dll跳过并进报告单()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // 业务侧常带原生库进部署树,坏文件同理:MLC 对它们抛 BadImageFormatException(实测),
+            // 整个扫描不能因此报废——跳过、记进 NonManaged 给调用方报告
+            var bad = Path.Combine(dir, "native.dll");
+            File.WriteAllText(bad, "not a managed dll");
+            var scan = Discover.Scan(dir);
+            Assert.Contains(bad, Discover.NonManaged);
+            // 树里没有别的命令 dll,exe 旁内建命令照常在
+            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // ---------- 夹具:只活在本测试 dll 里的样例命令(扫描+执行两用,须 public 可构造) ----------
 
     [Command("start-demo", Desc = "演示命令")]

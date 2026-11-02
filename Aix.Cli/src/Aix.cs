@@ -77,6 +77,10 @@ internal static class Aix
         }
 
         var commands = Discover.Scan(basedir);
+        // 扫描跳过的原生 dll 报一声:跳是正常行为,但静默跳过会让"命令没扫到"变成悬案
+        if (Discover.NonManaged.Count > 0)
+            stderr.WriteLine(
+                $"aix: note: skipped non-managed or unreadable dlls: {string.Join(", ", Discover.NonManaged.Select(Path.GetFileName))}");
         var ctx = new Context(basedir, stdout, stderr, commands);
 
         // 分目录部署(libs/apps):命令 dll 的依赖可能躺在另一个子目录里,

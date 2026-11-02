@@ -20,4 +20,12 @@
     <PackageReference Include="System.Reflection.MetadataLoadContext"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 框架件(Microsoft.Extensions.* 等)住在 ASP.NET Core 共享框架里，NETCore.App 没有。
+         Aix.Hosting→Aix.Core→Proto.Remote 这条链引用它们；挂上后 aix.exe 的 runtimeconfig
+         声明该框架，运行时由机器的 ASP.NET Core Runtime 提供，部署树不拷也不该拷这些件：
+         运行环境是环境的事，不是框架的事 -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App"/>
+  </ItemGroup>
+
 </Project>

@@ -21,12 +21,18 @@ public static class Discover
     // 分目录部署时命令 dll 引用的包在别的子目录里,默认解析找不到(实测),必须有人指路
     internal static IReadOnlyList<string> Dirs { get; private set; } = [];
 
+    // 本次扫描跳过的读不出托管元数据的 dll(原生库/坏文件)路径:调用方拿来在启动时报告,
+    // 静默跳过会让"命令没扫到"变成悬案
+    internal static IReadOnlyList<string> NonManaged { get; private set; } = [];
+
     // 扫描清单 = exe 旁 + root 两个目录,exe 旁在前:内建命令(help/version)先注册,
     // root 是调用方给的部署目录(业务命令)——aix 全局安装后不住在部署目录,内建命令只能从自己身边找;
     // exe 旁平铺一层就够(自己的安装目录不搞分层);root 递归全部子目录(部署结构按 libs/apps 分目录放);
     // pool 里的运行时 dll 只做类型解析,不产出结果
     public static Dictionary<string, CommandInfo> Scan(string root)
     {
+        NonManaged = [];
+
         // 扫描清单同样按文件名去重(先见者留):同名 dll 在部署子目录再来一份时,
         // MLC 对同名第二个路径直接 FileLoadException(实测);程序集简单名本就要求全库唯一,
         // 同名不同内容的摆法自身不合法,真撞了会在部署期就该暴露
@@ -42,8 +48,10 @@ public static class Discover
         // (构建输出会把引用拷进 libs),PathAssemblyResolver 的 名字→路径 表撞键,
         // 别的 dll 解析这个引用就 FileLoadException 崩整个扫描(实测);顺序 exe 旁在前,先见者留
         var pool = dlls
-            // .NET 运行库
-            .Concat(Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll"))
+            // 框架件(Microsoft.Extensions.* 等不住在 NETCore.App 里的)必须喂进池子,
+            // 不然扫到引用它们的 dll 会在解析特性类型时直接崩(实测);
+            // 部署树的同名件排在前,树上的版本优先
+            .Concat(FrameworkDlls())
             .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
@@ -56,18 +64,78 @@ public static class Discover
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
 
         var commands = new Dictionary<string, CommandInfo>();
+        var nonManaged = new List<string>();
 
         // pool 是"名字→文件"的解析字典,喂给 resolver 用;扫描清单就是上面那份 dlls
         foreach (var dll in dlls)
         {
             // MLC 加载的内容, 不进任何 ALC——Default ALC 没多东西,热 ALC 更没碰,进程的程序集表零变化
-            // 这里不能 new 注解实例(那要执行构造函数),只能读参数表
-            var asm = mlc.LoadFromAssemblyPath(dll);
+            // 这里不能 new 注解实例(那要执行构造函数),只能读参数表。
+            // 读不出托管元数据的 dll 抛 BadImageFormatException(实测):大多是原生库——
+            // 业务侧带原生 dll 进部署树是常事;也可能是拷到一半/损坏的坏文件。跳过、
+            // 记下来交给调用方报告,不当静默——命令 dll 坏了也会走这条路,报告会说清是谁
+            Assembly asm;
+            try
+            {
+                asm = mlc.LoadFromAssemblyPath(dll);
+            }
+            catch (BadImageFormatException)
+            {
+                nonManaged.Add(dll);
+                continue;
+            }
+
             foreach (var type in asm.GetTypes())
                 AddCommand(commands, type, dll);
         }
 
+        NonManaged = nonManaged;
         return commands;
+    }
+
+    // 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
+    // 框架文件"清单(挂 FrameworkReference 后 ASP.NET 框架件全在里面,实测 316 件)。
+    // 装在哪、装了几个版本、DOTNET_ROOT 指到哪,启动器都已按 runtimeconfig 算好,
+    // 比自己扫目录猜布局可靠。TPA 拿不到的宿主退回扫目录的老办法
+    private static IEnumerable<string> FrameworkDlls()
+    {
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)
+        {
+            var files = tpa.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (files.Length > 0) return files;
+        }
+
+        return Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
+            .Concat(SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll")));
+    }
+
+    // TPA 拿不到时的退路:收集机器上全部共享框架目录。GetRuntimeDirectory() 形如
+    // <dotnet 根>/shared/Microsoft.NETCore.App/<版本>/,同级还住着 Microsoft.AspNetCore.App
+    // 等别的框架(各自可有多个版本);版本倒序,同名 dll 新版本先进池先见者留。
+    // 布局不标准就当没有:顶多少喂别的框架的件,NETCore.App 自己那份由 Scan 单独喂着
+    private static IEnumerable<string> SharedFrameworkDirs()
+    {
+        // GetRuntimeDirectory() 带尾分隔符(实测),不剥掉的话 GetDirectoryName 会把它
+        // 当文件名剥浅一层,拿到的是版本目录自己
+        var runtime = RuntimeEnvironment.GetRuntimeDirectory()
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var versions = Path.GetDirectoryName(runtime);
+        // 自包含/单文件布局下 GetRuntimeDirectory() 是 exe 目录本身,再往上走会把任意
+        // 目录里的 dll 误收进池子——只有确实住在 NETCore.App 的版本目录下时才认这层布局
+        if (versions is null || Path.GetFileName(versions) != "Microsoft.NETCore.App") yield break;
+        var frameworks = Path.GetDirectoryName(versions);
+        if (frameworks is null) yield break;
+
+        var dirs = new List<(System.Version Ver, string Path)>();
+        var options = new EnumerationOptions { IgnoreInaccessible = true };
+        foreach (var framework in Directory.EnumerateDirectories(frameworks, "*", options))
+            foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
+                if (System.Version.TryParse(Path.GetFileName(version), out var ver))
+                    dirs.Add((ver, version));
+
+        dirs.Sort((a, b) => b.Ver.CompareTo(a.Ver));
+        foreach (var (_, path) in dirs)
+            yield return path;
     }
 
     // 识别一个类型:不是命令直接跳过,是命令就读注解、查重、校验、登记
