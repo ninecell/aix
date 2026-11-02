@@ -113,7 +113,7 @@ public class AixTests
     public async Task 运行_动作抛异常按运行错一行报错退1()
     {
         var (exitCode, stdout, stderr) = await Run("start-demo", "boom");
-        Assert.Equal((int)CommandBase.Err, exitCode);
+        Assert.Equal((int)Command.Err, exitCode);
         Assert.Empty(stdout);
         // 一行 = 异常类型 + 消息,不带堆栈(堆栈帧以缩进的 at 开头)
         Assert.Contains("aix: InvalidOperationException: boom", stderr);
@@ -127,7 +127,7 @@ public class AixTests
         try
         {
             var (exitCode, _, stderr) = await Run("start-demo", "boom");
-            Assert.Equal((int)CommandBase.Err, exitCode);
+            Assert.Equal((int)Command.Err, exitCode);
             Assert.Contains("boom", stderr);
             Assert.Contains("   at ", stderr);
         }
@@ -141,7 +141,7 @@ public class AixTests
     public async Task 运行_缺动作词报错并附该命令用法()
     {
         var (exitCode, stdout, stderr) = await Run("no-default");
-        Assert.Equal((int)CommandBase.Invalid, exitCode);
+        Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
         Assert.Contains("command 'no-default' requires an action", stderr);
         Assert.Contains("try 'aix help no-default'", stderr);
@@ -155,7 +155,7 @@ public class AixTests
     public async Task 运行_help带命令名打印该命令用法()
     {
         var (exitCode, stdout, stderr) = await Run("help", "start-demo");
-        Assert.Equal((int)CommandBase.Ok, exitCode);
+        Assert.Equal((int)Command.Ok, exitCode);
         Assert.Empty(stderr);
         Assert.Contains("Usage: aix start-demo <action> [options]", stdout);
         Assert.Contains("演示命令", stdout);
@@ -173,7 +173,7 @@ public class AixTests
     public async Task 运行_help带未知命令名报用法错()
     {
         var (exitCode, stdout, stderr) = await Run("help", "bogus");
-        Assert.Equal((int)CommandBase.Invalid, exitCode);
+        Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
         Assert.Contains("unknown command 'bogus'", stderr);
     }

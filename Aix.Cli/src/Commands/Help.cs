@@ -2,7 +2,7 @@ namespace Aix.Cli.Commands;
 
 // help 也是普通命令:走同一条扫描-分发管线,清单从 Context 的全量命令表现拼
 [Command("help", Desc = "print this usage")]
-public class Help(Context ctx) : CommandBase(ctx)
+public class Help(Context ctx) : Command(ctx)
 {
     // command 参数收 'aix help server' 里的 server——入口把裸词翻译成 --command 递进来(见 Aix.Run)
     [Action(true)]

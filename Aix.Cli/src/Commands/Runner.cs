@@ -43,18 +43,18 @@ public static class Runner
 
     // 冷件命令进 Default ALC;热件命令将来换一次性 ALC,缝就在 LoadFrom 这一行。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
-    private static CommandBase CreateInstance(CommandInfo cmd, Context ctx)
+    private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
         var asm = Assembly.LoadFrom(cmd.DllPath);
         var type = asm.GetType(cmd.TypeName)
                    ?? throw new InvalidOperationException(
                        $"type '{cmd.TypeName}' not found in {cmd.DllPath}");
-        return Activator.CreateInstance(type, ctx) as CommandBase
-               ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a CommandBase");
+        return Activator.CreateInstance(type, ctx) as Command
+                       ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a Command");
     }
 
     // 扫描侧只记了方法名,执行侧拿实例的真类型换回可调用的 MethodInfo(仍按忽略大小写匹配)
-    private static MethodInfo ResolveMethod(CommandBase instance, ActionInfo action)
+    private static MethodInfo ResolveMethod(Command instance, ActionInfo action)
     {
         return instance.GetType().GetMethods()
                    .FirstOrDefault(m =>
@@ -96,7 +96,7 @@ public static class Runner
     }
 
     // 调用并收退出码:动作声明的是 int 或 Task<int>(扫描侧已校验),异步动作在这里等完
-    private static async Task<int> Invoke(CommandBase instance, MethodInfo method, object?[] args)
+    private static async Task<int> Invoke(Command instance, MethodInfo method, object?[] args)
     {
         object? result;
         try

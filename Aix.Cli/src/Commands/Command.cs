@@ -6,7 +6,7 @@
 // 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
 // 示例:
 // [Command("user", Desc = "user operations")]
-// public sealed class User(Context ctx) : CommandBase(ctx)
+// public sealed class User(Context ctx) : Command(ctx)
 // {
 //     [Action(false, Desc = "踢人下线")]
 //     public Task<int> Kickoff([Desc("user id")] int userid) => ...;
@@ -70,7 +70,7 @@ public sealed record CommandInfo(
 #endregion
 
 // 所有 command 的基类:唯一的活儿是把 Runner 造实例时递进来的 Context 收下来,给动作方法用
-public abstract class CommandBase(Context ctx)
+public abstract class Command(Context ctx)
 {
     // 正常
     public const int Ok = 0;

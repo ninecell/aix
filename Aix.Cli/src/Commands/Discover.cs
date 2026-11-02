@@ -103,7 +103,7 @@ public static class Discover
             new CommandInfo(name, type.FullName!, dll, desc, DiscoverActions(type, name)));
     }
 
-    // 命令类契约:public 构造函数收一个 Context——Runner 造实例时递给它,经 CommandBase 基类交给动作方法
+    // 命令类契约:public 构造函数收一个 Context——Runner 造实例时递给它,经 Command 基类交给动作方法
     private static void ValidateContract(Type type, string name)
     {
         var ok = type.GetConstructors().Any(c =>

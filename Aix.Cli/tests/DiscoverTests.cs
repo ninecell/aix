@@ -170,7 +170,7 @@ public class DiscoverTests
     // ---------- 夹具:只活在本测试 dll 里的样例命令(扫描+执行两用,须 public 可构造) ----------
 
     [Command("start-demo", Desc = "演示命令")]
-    public sealed class CmdFull(Context ctx) : CommandBase(ctx)
+    public sealed class CmdFull(Context ctx) : Command(ctx)
     {
         [Action(true, Desc = "默认动作")]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
@@ -192,7 +192,7 @@ public class DiscoverTests
     }
 
     [Command("bare")]
-    public sealed class CmdBare(Context ctx) : CommandBase(ctx)
+    public sealed class CmdBare(Context ctx) : Command(ctx)
     {
         [Action(true)]
         public int Run() => 0;
@@ -200,7 +200,7 @@ public class DiscoverTests
 
     // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(AixTests 那边的运行错场景)
     [Command("no-default", Desc = "无默认动作")]
-    public sealed class CmdNoDefault(Context ctx) : CommandBase(ctx)
+    public sealed class CmdNoDefault(Context ctx) : Command(ctx)
     {
         [Action(false, Desc = "动作甲")]
         public int Alpha() => 0;

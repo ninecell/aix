@@ -7,7 +7,7 @@ namespace Aix.Hosting;
 
 [Command("server", Desc = "server control")]
 // ReSharper disable once ClassNeverInstantiated.Global
-public sealed class Server(Context ctx) : CommandBase(ctx)
+public sealed class Server(Context ctx) : Command(ctx)
 {
     // 启动服务器
     [Action(false, Desc = "start server")]

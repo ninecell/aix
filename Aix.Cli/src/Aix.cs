@@ -102,7 +102,7 @@ internal static class Aix
             if (!commands.TryGetValue(words[0], out var cmd))
             {
                 ctx.WriteError($"aix: unknown command '{words[0]}', try 'aix help'");
-                return CommandBase.Invalid;
+                return Command.Invalid;
             }
 
             return await Runner.Execute(cmd, words.Skip(1).ToList(), options, ctx);
@@ -120,7 +120,7 @@ internal static class Aix
                 ctx.WriteError($"aix: {e.Message}, try 'aix help'");
             }
 
-            return CommandBase.Invalid;
+            return Command.Invalid;
         }
         catch (Exception e)
         {
@@ -128,7 +128,7 @@ internal static class Aix
             // 排障需要完整堆栈时设 AIX_DEBUG 环境变量(名字带前缀:DEBUG 本身太常见,容易被误开)
             var debug = Environment.GetEnvironmentVariable("AIX_DEBUG") is { Length: > 0 };
             ctx.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
-            return CommandBase.Err;
+            return Command.Err;
         }
     }
 }

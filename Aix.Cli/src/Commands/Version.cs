@@ -3,7 +3,7 @@ using System.Reflection;
 namespace Aix.Cli.Commands;
 
 [Command("version", Desc = "print the tool version")]
-public class Version(Context ctx) : CommandBase(ctx)
+public class Version(Context ctx) : Command(ctx)
 {
     [Action(true)]
     public int Print()
