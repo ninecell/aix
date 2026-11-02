@@ -15,6 +15,9 @@
     <Folder Name="/Aix.Hosting/">
         <Project Path="Aix.Hosting/src/Aix.Hosting.csproj"/>
         <Project Path="Aix.Hosting/tests/Aix.Hosting.Tests.csproj"/>
+        <Project Path="Aix.Hosting/tests/samples/SampleA/SampleA.csproj"/>
+        <Project Path="Aix.Hosting/tests/samples/SampleB/SampleB.csproj"/>
+        <Project Path="Aix.Hosting/tests/samples/SampleC/SampleC.csproj"/>
     </Folder>
     <Folder Name="/Aix.Cli/">
         <Project Path="Aix.Cli/src/Aix.Cli.csproj"/>

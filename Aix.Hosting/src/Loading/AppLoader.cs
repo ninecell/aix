@@ -17,6 +17,10 @@ internal static class AppLoader
     // 已经热更过，等待被回收的 ALC
     private static readonly List<AppLoadContext> Retired = new();
 
+    // 两张表的只读视图, 给测试和将来的巡检看
+    internal static IReadOnlyDictionary<string, AppLoadContext> RunningGroups => Running;
+    internal static IReadOnlyCollection<AppLoadContext> RetiredGroups => Retired;
+
     // 装载一个节点的程序集清单: 全路径门禁 -> 依赖分组 -> 挡掉归默认 ALC 管的 -> 一组一个 ALC 装载
     public static void Load(Manifest manifest)
     {

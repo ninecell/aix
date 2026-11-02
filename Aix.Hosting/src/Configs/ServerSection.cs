@@ -6,7 +6,7 @@ namespace Aix.Hosting.Configs;
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed record ServerSection : Section
 {
-    public const string ConfigSectionName = "server";
+    public const string ConfigName = "server";
 
     // server type
     public string Type { get; init; } = "";

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 给装载测试当输入的样例工程: 引用 SampleB 形成一条真依赖边。
+       不被测试工程引用(一引用就进测试进程的依赖清单, 样例名会被当成"默认 ALC 一侧"的已占名字拒掉),
+       测试按路径直接读它的编译产物。 -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SampleB\SampleB.csproj"/>
+  </ItemGroup>
+
+</Project>

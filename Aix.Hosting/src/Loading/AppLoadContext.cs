@@ -15,7 +15,7 @@ internal class AppLoadContext(IReadOnlyList<string> group)
         var n = name.Name!;
 
         // 本组内的:装载时已逐个显式装进本 ALC,这里从已装集合里找
-        // 找不到说明清单漏了它(组员没有被装载)
+        // 找不到说明清单漏了它; 这个错经运行时转手, 到调用方手上长成 FileLoadException(装载失败)
         if (!_group.Contains(n)) return null;
         var loaded = Assemblies.FirstOrDefault(a =>
             string.Equals(a.GetName().Name, n, StringComparison.OrdinalIgnoreCase));

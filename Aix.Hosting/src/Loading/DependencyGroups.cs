@@ -70,7 +70,13 @@ internal static class DependencyGroups
         for (var i = 0; i < items.Length; i++)
         {
             var root = Find(parent, i);
-            (groups[root] ??= []).Add(items[i]);
+            // 字典的取值下标在键不存在时会抛, 得先试后写
+            if (!groups.TryGetValue(root, out var list))
+            {
+                list = [];
+                groups[root] = list;
+            }
+            list.Add(items[i]);
         }
 
         return [.. groups.Values];

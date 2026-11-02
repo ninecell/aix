@@ -17,8 +17,7 @@ public sealed class Server(Context ctx) : Command(ctx)
         string? conf = null
     )
     {
-        conf ??= $"conf/{name}.toml";
-        Configure.Load(Context.Basedir, conf);
+        Configure.Load(Context.Basedir, conf ?? $"conf/{name}.toml");
         var booter = new Booter(Context.Basedir, name);
         return booter.Run();
     }
@@ -31,8 +30,7 @@ public sealed class Server(Context ctx) : Command(ctx)
         string? conf = null
     )
     {
-        conf ??= $"conf/{name}.toml";
-        Configure.Load(Context.Basedir, conf);
+        Configure.Load(Context.Basedir, conf ?? $"conf/{name}.toml");
         throw new NotImplementedException();
     }
 }
