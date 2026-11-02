@@ -2,14 +2,15 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.Loader;
+using Aix.Core.Service;
 
 namespace Aix.Core.Reloading;
 
-// 热更换手时的状态搬运:旧实例的值逐成员直接搬进新实例,不经过字节。
+// 热更换手时的状态迁移:旧实例的值逐成员直接迁进新实例,不经过字节。
 // 换手时刻新旧两个世界同时活着,这是它成立的前提(崩溃重启没有这个前提,见 docs/structure.md)。
 //
-// 按 (旧类型, 新类型) 生成一份搬运计划,用表达式树编译成委托后缓存复用:
-// 反射只在计划生成时用一次,逐对象的搬运循环里只调用委托。
+// 按 (旧类型, 新类型) 生成一份迁移计划,用表达式树编译成委托后缓存复用:
+// 反射只在计划生成时用一次,逐对象的迁移循环里只调用委托。
 //
 // 名词说明——热类型/冷类型,按"类型定义所在的程序集住在哪一侧"分:
 //   热类型:定义在热更模块里的类型。模块程序集装载在可回收的 AssemblyLoadContext,
@@ -18,16 +19,24 @@ namespace Aix.Core.Reloading;
 //          整个进程只有一份,从不卸载
 // (判定实现见下方 IsHot:看程序集是否挂在可回收 ALC 上)
 //
-// 成员配对规则(按名字):
-// - 旧/新成员是同一个 Type:值直接搬。基元/枚举按值,字符串/List/冷类型按引用共享
-// - 双方都是热 class(新旧程序集里的同名类型):递归搬运,对子类型再生成一份计划
-// - 旧有新无:值被丢弃(进 Dropped)
-// - 新有旧无:新实例保持默认值(进 Defaulted)
-// - 同名但类型对不上(如 int -> string、冷热混):不搬(进 Incompatible)
+// 成员配对规则(按名字,标注以新侧为准):
+// - 新类型里标了 [StateField] 的成员,按名字到旧实例里找值——旧侧不看注解:
+//   旧版本忘标的字段,新版本补上注解就能把数据迁过来(补救窗口永远在还没换版的新代码里)
+// - 旧/新成员是同一个 Type:值直接迁。基元/枚举按值,字符串/List/冷类型按引用共享
+// - 双方都是热 class(新旧程序集里的同名类型):递归迁移,对子类型再生成一份计划
+// - 新侧标注、旧侧没有这个名字:新实例保持默认值(进 Defaulted)
+// - 旧侧标了 [StateField] 但新侧没进面(成员删了、没标或写不进):值不迁(进 Dropped)——报出来,不静默
+// - 同名但类型对不上(如 int -> string、冷热混):不迁(进 Incompatible)
 //
-// 搬运面 = public 实例字段(非 readonly)+ 有 public getter/setter 的属性。
-// 不想被搬运的成员(派生缓存等)写成只读属性或 readonly 字段,天然跳过;
-// ServiceBase 的注入成员(internal set)也不在搬运面,由换版流程重新注入。
+// 新侧标注 = 可读写实例成员才进面:
+// 想跨版本活下来的状态就标注——业务状态常写在私有字段、非 public 属性上
+// (ServiceBase.Store 就是 protected internal)，可见性不该决定状态存亡。
+// 没标注的不迁：包着原生库数据的成员(如 C++ 寻路库加载的网格、句柄)本来就不能按引用带进新版本，
+// 不标注、换版后新实例自己重建；框架注入的成员(ActorContext/Logger)没标注，天然不迁，
+// 换版流程在迁移后重新注入。ServiceBase.Store 标着 [StateField(Id=0)]，按冷类型引用共享迁——
+// 状态仓库跨版本是同一个对象。注解上的 Id 是给序列化对位用的(消费方还没落地)，迁移不看它，按名字配对。
+// 自动属性的背板字段(<X>k__BackingField)与编译器生成的字段不进面——属性本身已入面，
+// 背板再迁一份就是同一个值写两遍。
 //
 // 限制:
 // - 热元素集合(如 List<热Item>)不递归,整成员按 Incompatible 处理
@@ -66,7 +75,7 @@ public static class Transfer
     [Reloadaware(Tips = "编译出的委托引用着新旧类型的成员,不清掉就钉着旧 ALC;换版收尾必须按旧程序集 Forget")]
     private static readonly ConcurrentDictionary<(Type Old, Type New), Plan> Cache = new();
 
-    // 取 (旧类型, 新类型) 的搬运计划;第一次会反射比对成员并编译委托
+    // 取 (旧类型, 新类型) 的迁移计划;第一次会反射比对成员并编译委托
     public static Plan GetPlan(Type oldType, Type newType)
     {
         return GetPlanInternal(oldType, newType, new HashSet<(Type, Type)>());
@@ -90,7 +99,7 @@ public static class Transfer
         // 同一对类型递归回来 = 循环引用
         if (!building.Add((oldType, newType)))
             throw new InvalidOperationException(
-                $"热更搬运遇到循环引用: {oldType.FullName} <-> {newType.FullName}");
+                $"热更迁移遇到循环引用: {oldType.FullName} <-> {newType.FullName}");
 
         try
         {
@@ -108,10 +117,10 @@ public static class Transfer
     {
         if (!newType.IsClass || newType.IsAbstract)
             throw new InvalidOperationException(
-                $"热更搬运的目标类型必须是具体 class: {newType.FullName}");
+                $"热更迁移的目标类型必须是具体 class: {newType.FullName}");
         if (newType.GetConstructor(Type.EmptyTypes) is null)
             throw new InvalidOperationException(
-                $"热更搬运的目标类型需要公共无参构造: {newType.FullName}");
+                $"热更迁移的目标类型需要公共无参构造: {newType.FullName}");
 
         var oldMembers = ReadableMembers(oldType);
         var newMembers = WritableMembers(newType);
@@ -125,11 +134,11 @@ public static class Transfer
         var src = Expression.Parameter(typeof(object), "old");
         var srcTyped = Expression.Convert(src, oldType);
 
-        foreach (var (name, oldMember) in oldMembers)
+        foreach (var (name, newMember) in newMembers)
         {
-            if (!newMembers.TryGetValue(name, out var newMember))
+            if (!oldMembers.TryGetValue(name, out var oldMember))
             {
-                dropped.Add(name);
+                defaulted.Add(name);
                 continue;
             }
 
@@ -138,7 +147,7 @@ public static class Transfer
 
             if (oldMemberType == newMemberType)
             {
-                // 同一个 Type:值直接搬,引用类型按引用共享
+                // 同一个 Type:值直接迁,引用类型按引用共享
                 bindings.Add(Expression.Bind(newMember,
                     Expression.MakeMemberAccess(srcTyped, oldMember)));
                 copied.Add(name);
@@ -146,7 +155,7 @@ public static class Transfer
             else if (oldMemberType.IsClass && newMemberType.IsClass
                      && IsHot(oldMemberType) && IsHot(newMemberType))
             {
-                // 新旧程序集里的同名热类型:递归搬运
+                // 新旧程序集里的同名热类型:递归迁移
                 var sub = GetPlanInternal(oldMemberType, newMemberType, building);
                 var getOld = Expression.Convert(
                     Expression.MakeMemberAccess(srcTyped, oldMember), typeof(object));
@@ -168,10 +177,10 @@ public static class Transfer
             }
         }
 
-        foreach (var (name, _) in newMembers)
-        {
-            if (!oldMembers.ContainsKey(name)) defaulted.Add(name);
-        }
+        // 旧侧标了 [StateField] 但新侧没进面(删了、没标或写不进):值不迁,报告出来不静默
+        foreach (var (name, oldMember) in oldMembers)
+            if (!newMembers.ContainsKey(name) && oldMember.GetCustomAttribute<StateFieldAttribute>() is not null)
+                dropped.Add(name);
 
         var body = Expression.MemberInit(Expression.New(newType), bindings);
         var copy = Expression.Lambda<Func<object, object>>(
@@ -189,27 +198,45 @@ public static class Transfer
         return member is FieldInfo f ? f.FieldType : ((PropertyInfo)member).PropertyType;
     }
 
-    // 旧侧搬运面:读得到的 public 成员(字段总能读,属性要有 public getter)
+    // 旧侧候选:读得到的实例成员(字段总能读,属性要有 getter),不限可见性,不看注解——
+    // 标注以新侧为准,旧版本忘标的成员照样能被新版本的注解捞回来。
+    // 反射的 NonPublic 只回"本人声明"的 private 成员、不回基类的(CLR 语义),必须逐层 BaseType
+    // 用 DeclaredOnly 收齐——业务基类(RoomBase 之类)的私有状态也要在候选里,否则静默丢;
+    // 同名成员派生侧赢(TryAdd,循环从最派生类型往基类走)。'<' 开头的是编译器生成的
+    // 字段(自动属性背板等),属性本身已入候选,不收
     private static Dictionary<string, MemberInfo> ReadableMembers(Type type)
     {
         var result = new Dictionary<string, MemberInfo>();
-        foreach (var f in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
-            result[f.Name] = f;
-        foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            if (p.GetGetMethod(false) != null && p.GetIndexParameters().Length == 0)
-                result[p.Name] = p;
+        var declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var t = type; t is not null; t = t.BaseType)
+        {
+            foreach (var f in t.GetFields(declared))
+                if (!f.Name.StartsWith('<')) result.TryAdd(f.Name, f);
+            foreach (var p in t.GetProperties(declared))
+                if (p.GetGetMethod(true) != null && p.GetIndexParameters().Length == 0)
+                    result.TryAdd(p.Name, p);
+        }
+
         return result;
     }
 
-    // 新侧搬运面:写得进去的 public 成员(非 readonly 字段,或带 public setter 的属性)
+    // 新侧迁移面:标了 [StateField] 且写得进去的实例成员(非 readonly 字段,或带 setter 的属性),不限可见性;
+    // 同样逐层收基类的 private 声明
     private static Dictionary<string, MemberInfo> WritableMembers(Type type)
     {
         var result = new Dictionary<string, MemberInfo>();
-        foreach (var f in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
-            if (!f.IsInitOnly) result[f.Name] = f;
-        foreach (var p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            if (p.GetSetMethod(false) != null && p.GetIndexParameters().Length == 0)
-                result[p.Name] = p;
+        var declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var t = type; t is not null; t = t.BaseType)
+        {
+            foreach (var f in t.GetFields(declared))
+                if (!f.IsInitOnly && !f.Name.StartsWith('<') && f.GetCustomAttribute<StateFieldAttribute>() is not null)
+                    result.TryAdd(f.Name, f);
+            foreach (var p in t.GetProperties(declared))
+                if (p.GetCustomAttribute<StateFieldAttribute>() is not null
+                    && p.GetSetMethod(true) != null && p.GetIndexParameters().Length == 0)
+                    result.TryAdd(p.Name, p);
+        }
+
         return result;
     }
 
@@ -219,7 +246,7 @@ public static class Transfer
         return AssemblyLoadContext.GetLoadContext(type.Assembly) is { IsCollectible: true };
     }
 
-    // 一对 (旧类型, 新类型) 的搬运计划
+    // 一对 (旧类型, 新类型) 的迁移计划
     public sealed class Plan
     {
         internal Plan(Func<object, object> copy,
@@ -233,19 +260,19 @@ public static class Transfer
             Incompatible = incompatible;
         }
 
-        // 搬运委托:传旧实例,返回按新类型无参构造再逐成员赋值的新实例;传 null 返回 null
+        // 迁移委托:传旧实例,返回按新类型无参构造再逐成员赋值的新实例;传 null 返回 null
         public Func<object, object> Copy { get; }
 
-        // 搬过去的成员名(含直搬和递归搬运)
+        // 迁过去的成员名(含直迁和递归迁移)
         public IReadOnlyList<string> Copied { get; }
 
-        // 旧有新无,值被丢弃
+        // 旧侧标了 [StateField] 但新侧没进面(删了、没标或写不进),值被丢弃
         public IReadOnlyList<string> Dropped { get; }
 
         // 新有旧无,新实例保持默认值
         public IReadOnlyList<string> Defaulted { get; }
 
-        // 同名但类型对不上,没搬
+        // 同名但类型对不上,没迁
         public IReadOnlyList<string> Incompatible { get; }
 
         public override string ToString()
