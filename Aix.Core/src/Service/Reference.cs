@@ -57,6 +57,10 @@ public partial class Reference : Message
 
     public static void Add(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
 
+    // 登记一个引用; 同一个实例(同 kind、同 identity)已经登记过就不登记, 返回 false。
+    // "查有没有"和"登记"是一步完成的, 两个线程同时登记同一个实例, 只有一个能成功
+    internal static bool TryAdd(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
+
     #endregion
 
 

@@ -17,7 +17,8 @@ public static class Services
     internal static readonly ActorSystem System = new();
 
     // 启动指定服务的实例并完成自身初始化(init)。
-    // 若该实例已在运行,直接复用,不会产生第二个实例。
+    // 同一个实例(同 kind、同 identity)已经存在时直接抛异常, 两个线程同时 New 同一个实例也只有一个能成功;
+    // 要重启走 restart 接口(待建)。
     // 注意: args 会被框架长期持有, restart 时要用同样的参数重新启动服务
     // 所以 args 的对象图里不能出现业务模块里的类型(业务对象/装业务对象的容器/绑业务方法的委托)
     // 框架攥着它, 它就带着旧 ALC 里的类型一直活着, 热更后旧 ALC 永远卸不掉
@@ -32,11 +33,7 @@ public static class Services
         var kind = meta.Kind;
 
         // 如果要重启服务,走 restart 接口
-        if (Reference.Exists(kind, identity))
-        {
-            var cname = typeof(T).FullName;
-            throw new Exception($"Service already exists: {kind}<{identity}>, class: {cname}");
-        }
+        if (Reference.Exists(kind, identity)) throw AlreadyExists<T>(kind, identity);
 
         var props = Props.Empty.WithProducer((system, ctx) =>
             // 如果把 meta 传到闭包，会导致 meta 被闭包持有
@@ -46,9 +43,18 @@ public static class Services
             new Runtime.Runtime(kind, identity, ctx)
         );
         var pid = System.Root.Spawn(props);
+
+        // 上面的查重和这里的登记分成了两步: 两个线程同时 New 同一个实例时, 两边都能通过查重、各起一个 actor。
+        // 登记本身是一步完成的, 只有一边能登记成功; 登记失败的一边把自己刚起的 actor 停掉, 再报"已存在"。
+        // 注意: 被停掉的那个已经造出了服务对象(构造函数跑过), 停的时候还会收到 Started/Stopping/Stopped。
+        // 以后 Runtime 接上生命周期时, 不能让这种没 New 成功的实例跑服务的 Init/Stop(比如加载数据、存盘),
+        // 否则输掉的这一份会去初始化、甚至用空数据覆盖赢的那一份存的盘
         var reference = new Reference(kind, identity, pid);
-        // add to registry
-        Reference.Add(reference);
+        if (!Reference.TryAdd(reference))
+        {
+            await System.Root.StopAsync(pid);
+            throw AlreadyExists<T>(kind, identity);
+        }
 
         // TODO 发送 Init 命令,让服务完成自身初始化
         return reference;
@@ -67,8 +73,13 @@ public static class Services
         return New<T>(id, args);
     }
 
+    private static Exception AlreadyExists<T>(string kind, Identity identity)
+    {
+        return new Exception($"Service already exists: {kind}<{identity}>, class: {typeof(T).FullName}");
+    }
+
     // 从程序集中扫描发现 service 信息
-    public static IDictionary<string, Meta> Discover(List<Assembly> assemblies)
+    public static IReadOnlyDictionary<string, Meta> Discover(List<Assembly> assemblies)
     {
         foreach (var type in assemblies.SelectMany(SafeGetTypes))
         {
@@ -98,11 +109,17 @@ public static class Services
     }
 
     // 挂了 [Service] 但形状不对的, 现在报清楚, 好过 spawn 时死得不明不白
-    private static void CheckShape(Type type)
+    // Runtime 用 Activator.CreateInstance(type) 造实例: 只认具体的类, 而且要有 public 无参构造
+    // internal: 测试直接调它
+    internal static void CheckShape(Type type)
     {
         if (!typeof(ServiceBase).IsAssignableFrom(type))
             throw new Exception($"[Service] on non-service type: {type.FullName}, must derive ServiceBase");
         if (type.IsAbstract)
             throw new Exception($"service type is abstract: {type.FullName}");
+        if (type.ContainsGenericParameters)
+            throw new Exception($"service type is generic: {type.FullName}, must be a concrete class");
+        if (type.GetConstructor(Type.EmptyTypes) is null)
+            throw new Exception($"service type has no public parameterless constructor: {type.FullName}");
     }
 }

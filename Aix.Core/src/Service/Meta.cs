@@ -69,9 +69,12 @@ public readonly struct Meta
     // 系统启动时注册 meta，如果发现重复会抛出错误
     public static void Add(Meta meta)
     {
-        var kind = meta.Kind;
-        if (Cache.ContainsKey(kind)) throw new Exception($"Duplicate service: {kind}");
-        Cache.TryAdd(kind, meta);
+        if (Cache.TryAdd(meta.Kind, meta)) return;
+
+        // 最常见的情况是两个模块用了同一个 kind, 报错带上两边的类名才好查
+        Cache.TryGetValue(meta.Kind, out var existing);
+        throw new Exception(
+            $"Duplicate service kind: {meta.Kind}, declared by {existing.Type?.FullName} and {meta.Type?.FullName}");
     }
 
     // 热更时用新的 meta 替换旧的 meta
@@ -101,7 +104,7 @@ public readonly struct Meta
     }
 
     // return a readonly map
-    public static IDictionary<string, Meta> Metas => Cache.AsReadOnly();
+    public static IReadOnlyDictionary<string, Meta> Metas => Cache.AsReadOnly();
 
     #endregion
 
