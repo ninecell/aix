@@ -6,7 +6,7 @@ namespace Aix.Core.Messaging;
 public abstract class Message
 {
     // 默认超时。TODO: 后续从配置读
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+    private static readonly Timeout DefaultTimeout = Timeout.FiveSeconds;
 
     // 把 proto 返回的原始结果变成 Task<T>:要么是 T,要么带着异常
     private async Task<T> Unwrap<T>(Task<MessageEnvelope> raw) where T : Response
@@ -21,12 +21,26 @@ public abstract class Message
         };
     }
 
+    // Timeout 翻译成 proto 的两次调用:Infinite 走无超时重载(不挂计时器,一直等),
+    // 有限值换算成 TimeSpan 走带超时重载(到点抛 TimeoutException)
+    private static Task<MessageEnvelope> RequestRaw(ISenderContext sender, PID pid, Request req, Timeout timeout)
+    {
+        // 有限值必须是正数:0 会变成"立即超时",其他负数会让 proto 深处抛参数越界,
+        // 都在门口拦下, 报个看得懂的错
+        if (timeout != Timeout.Infinite && timeout.Mill <= 0)
+            throw new ArgumentException($"invalid timeout: {timeout.Mill}ms, must be positive or Timeout.Infinite");
+
+        return timeout == Timeout.Infinite
+            ? sender.RequestAsync<MessageEnvelope>(pid, req)
+            : sender.RequestAsync<MessageEnvelope>(pid, req, TimeSpan.FromMilliseconds(timeout.Mill));
+    }
+
     protected void Send(PID pid, Request req)
     {
         Services.System.Root.Send(pid, req);
     }
 
-    protected void Call<T>(PID pid, Request<T> req, Callback<T> callback, TimeSpan? timeout = null)
+    protected void Call<T>(PID pid, Request<T> req, Callback<T> callback, Timeout? timeout = null)
         where T : Response
     {
         // Call 只能在服务内发起:ReenterAfter 只在 actor 的 IContext 上有,回调必须排回本服务的邮箱
@@ -35,7 +49,7 @@ public abstract class Message
                          "ReenterCall can only be called inside a service. Please use 'AsyncCall' instead.");
         var actor = caller.ActorContext;
 
-        var task = actor.RequestAsync<MessageEnvelope>(pid, req, timeout ?? DefaultTimeout);
+        var task = RequestRaw(actor, pid, req, timeout ?? DefaultTimeout);
 
         // 回调与 Context.Current,整个说明都在这里:
         //
@@ -68,13 +82,13 @@ public abstract class Message
         });
     }
 
-    protected async Task<T> AsyncCall<T>(PID pid, Request<T> req, TimeSpan? timeout = null) where T : Response
+    protected async Task<T> AsyncCall<T>(PID pid, Request<T> req, Timeout? timeout = null) where T : Response
     {
         // 自调用护栏:await 期间本服务邮箱停摆,回信永远进不来,只能白等到超时
         if (Context.Current is { } c && c.ActorContext.Self.Equals(pid))
             throw new InvalidOperationException("服务不能 AsyncCall 自己:等待期间邮箱停摆,回信永远到不了,请改用 Call");
 
-        var task = Services.System.Root.RequestAsync<MessageEnvelope>(pid, req, timeout ?? DefaultTimeout);
+        var task = RequestRaw(Services.System.Root, pid, req, timeout ?? DefaultTimeout);
         return await Unwrap<T>(task);
     }
 }

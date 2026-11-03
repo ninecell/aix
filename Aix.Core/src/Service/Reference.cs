@@ -68,15 +68,16 @@ public partial class Reference : Message
 
     // 对目标服务发起调用，等待并在回调中处理返回结果
     // 不会阻塞当前服务，Call 之后的代码块会继续执行。
-    // 如果超时
-    public void Call<T>(Request<T> req, Callback<T> callback, TimeSpan? timeout = null) where T : Response
+    // 默认 5 秒超时；要"等多久都行"就传 Timeout.Infinite
+    public void Call<T>(Request<T> req, Callback<T> callback, Timeout? timeout = null) where T : Response
         => Call(this.Pid, req, callback, timeout);
 
     // 向目标服务发起一次调用，并等待返回结果
     // 需要配合 await 使用，代码逻辑会在方法调用处阻塞
     // 此方法会阻塞整个服务
     // 如果超时会在调用点抛出 TimeoutException，程序需要自己捕捉并处理
-    public async Task<T> Request<T>(Request<T> req, TimeSpan? timeout = null) where T : Response
+    // 默认 5 秒；要"等多久都行"就传 Timeout.Infinite
+    public async Task<T> Request<T>(Request<T> req, Timeout? timeout = null) where T : Response
         => await this.AsyncCall(this.Pid, req, timeout);
 
     #endregion
