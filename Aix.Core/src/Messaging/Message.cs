@@ -6,7 +6,10 @@ namespace Aix.Core.Messaging;
 public abstract class Message
 {
     // 默认超时。TODO: 后续从配置读
-    private static readonly Timeout DefaultTimeout = Timeout.FiveSeconds;
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+
+    // 计时器能接受的最长时间(约 49.7 天); 再长, proto 新建计时器时会抛参数越界
+    internal static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     // 把 proto 返回的原始结果变成 Task<T>:要么是 T,要么带着异常
     private async Task<T> Unwrap<T>(Task<MessageEnvelope> raw) where T : Response
@@ -21,18 +24,22 @@ public abstract class Message
         };
     }
 
-    // Timeout 翻译成 proto 的两次调用:Infinite 走无超时重载(不挂计时器,一直等),
-    // 有限值换算成 TimeSpan 走带超时重载(到点抛 TimeoutException)
-    private static Task<MessageEnvelope> RequestRaw(ISenderContext sender, PID pid, Request req, Timeout timeout)
+    // 超时翻译成 proto 的两种调用: Timeout.InfiniteTimeSpan 不挂计时器、一直等; 其余到点抛 TimeoutException。
+    // internal: 测试直接调它
+    internal static Task<MessageEnvelope> RequestRaw(ISenderContext sender, PID pid, Request req, TimeSpan timeout)
     {
-        // 有限值必须是正数:0 会变成"立即超时",其他负数会让 proto 深处抛参数越界,
-        // 都在门口拦下, 报个看得懂的错
-        if (timeout != Timeout.Infinite && timeout.Mill <= 0)
-            throw new ArgumentException($"invalid timeout: {timeout.Mill}ms, must be positive or Timeout.Infinite");
+        // 注意: proto 那个不带超时参数的 RequestAsync 并不是不限时, 它用 ActorSystem 配置里的默认请求超时(默认 5 秒)。
+        // 要一直等, 得走带 CancellationToken 的重载、传 None: 不挂计时器, 回信不来就一直等
+        if (timeout == Timeout.InfiniteTimeSpan)
+            return sender.RequestAsync<MessageEnvelope>(pid, req, CancellationToken.None);
 
-        return timeout == Timeout.Infinite
-            ? sender.RequestAsync<MessageEnvelope>(pid, req)
-            : sender.RequestAsync<MessageEnvelope>(pid, req, TimeSpan.FromMilliseconds(timeout.Mill));
+        // 有限值只能在 1 毫秒到约 49.7 天之间: 不到 1 毫秒(含负数)和太长的值, 到了 proto 里
+        // 要么抛参数越界, 要么变成立即超时或永不超时, 都在门口拦下, 报个看得懂的错
+        if (timeout < TimeSpan.FromMilliseconds(1) || timeout > MaxTimeout)
+            throw new ArgumentOutOfRangeException(nameof(timeout), timeout,
+                "Timeout must be between 1 ms and about 49.7 days, or Timeout.InfiniteTimeSpan to wait without a limit.");
+
+        return sender.RequestAsync<MessageEnvelope>(pid, req, timeout);
     }
 
     protected void Send(PID pid, Request req)
@@ -40,13 +47,14 @@ public abstract class Message
         Services.System.Root.Send(pid, req);
     }
 
-    protected void Call<T>(PID pid, Request<T> req, Callback<T> callback, Timeout? timeout = null)
+    protected void Call<T>(PID pid, Request<T> req, Callback<T> callback, TimeSpan? timeout = null)
         where T : Response
     {
         // Call 只能在服务内发起:ReenterAfter 只在 actor 的 IContext 上有,回调必须排回本服务的邮箱
         var caller = Context.Current
                      ?? throw new InvalidOperationException(
-                         "ReenterCall can only be called inside a service. Please use 'AsyncCall' instead.");
+                         "Call can only be used inside a service: its callback runs in the calling service's mailbox. " +
+                         "Outside a service, use Request instead.");
         var actor = caller.ActorContext;
 
         var task = RequestRaw(actor, pid, req, timeout ?? DefaultTimeout);
@@ -82,11 +90,12 @@ public abstract class Message
         });
     }
 
-    protected async Task<T> AsyncCall<T>(PID pid, Request<T> req, Timeout? timeout = null) where T : Response
+    protected async Task<T> AsyncCall<T>(PID pid, Request<T> req, TimeSpan? timeout = null) where T : Response
     {
         // 自调用护栏:await 期间本服务邮箱停摆,回信永远进不来,只能白等到超时
         if (Context.Current is { } c && c.ActorContext.Self.Equals(pid))
-            throw new InvalidOperationException("服务不能 AsyncCall 自己:等待期间邮箱停摆,回信永远到不了,请改用 Call");
+            throw new InvalidOperationException(
+                "A service cannot Request itself: while it waits, its mailbox is paused, so the reply can never arrive. Use Call instead.");
 
         var task = RequestRaw(Services.System.Root, pid, req, timeout ?? DefaultTimeout);
         return await Unwrap<T>(task);
