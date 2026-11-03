@@ -15,8 +15,14 @@ for dir in "$cli" "$app"; do
 done
 
 # 终端自己站在运行树里再跑部署时, Windows 会占住目录节点删不掉(rm 清空内容后在节点上报错)。
-# 内容已被清走, 复用这个节点继续铺新树即可, 不当致命错
+# 这种情况只剩空目录, 复用这些目录继续铺新树即可; 要是还有文件没删掉(多半是 demo 还在跑, 日志文件被它占着), 就停下
 rm -rf "$out" || true
+# 目录不存在时 find 会失败, 不加 || true 的话 set -e 会让脚本在这一行直接退出
+left="$(find "$out" -type f 2>/dev/null | head -n 1 || true)"
+if [ -n "$left" ]; then
+    echo "cannot clean $out: $left is still in use (stop the running demo first)"
+    exit 1
+fi
 mkdir -p "$out/libs" "$out/apps" "$out/conf"
 
 # 根上放通用宿主: aix.exe + 它自己的依赖(deps.json 等), 运行时从这里起

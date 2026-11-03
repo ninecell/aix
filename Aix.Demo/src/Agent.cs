@@ -17,10 +17,10 @@ public sealed class Agent : ServiceBase
     // 消息分发还没实现, 入口形态未定稿, 先用普通方法承载逻辑
     public Task<EchoResponse> Echo(EchoRequest request)
     {
-        Logger.Info($"Agent service called {nameof(Echo)}, request: {request}");
+        Logger.Info("Agent.Echo called, text: {Text}", request.Text);
         _handled++;
         Store.Of("agent").Add("lastEcho", request.Text);
-        Logger.Info($"echo #{_handled}: {request.Text}");
+        Logger.Info("echo #{Count}: {Text}", _handled, request.Text);
         return Task.FromResult(new EchoResponse { Text = request.Text, Count = _handled });
     }
 }
