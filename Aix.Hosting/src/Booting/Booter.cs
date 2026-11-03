@@ -47,9 +47,9 @@ internal sealed class Booter
     }
 
     // 加载业务程序集
-    // 不会加载 aix 框架及更底层框架的程序集
-    // 这些程序集由 Default ALC, 在 aix start 的时候就由 .NET 运行时默认加载了
-    // 所以 aix 及底层框架程序集，是无法热更的
+    // 不会加载 aix 框架及更底层框架的程序集: 它们在 Default ALC 里
+    // (.NET 运行时第一次用到时自动装进去, 并不是 aix start 时一次全部装好)
+    // Default ALC 卸载不了, 所以 aix 及底层框架程序集，是无法热更的
     // 但这里加载的程序集，是我们自定义的 ALC，所以是可以热更的
     private List<Assembly> LoadAssemblies()
     {
@@ -68,7 +68,7 @@ internal sealed class Booter
     {
         var assemblies = LoadAssemblies();
         // assemblies 只包含业务程序集
-        // 所以还得把 aix 框架的程序集加载进来
+        // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
         // 后续如果还有 aix 组件，里面也有 service 需要扫描的话
         // 还得再想办法
         List<Assembly> composed = [.. assemblies, typeof(Bootstrapper).Assembly];

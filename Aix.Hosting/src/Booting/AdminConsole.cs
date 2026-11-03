@@ -3,6 +3,6 @@
 namespace Aix.Hosting.Booting;
 
 [Service(Kind = "Aix.AdminConsole")]
-public class AdminConsole : ServiceBase
+internal sealed class AdminConsole : ServiceBase
 {
 }
