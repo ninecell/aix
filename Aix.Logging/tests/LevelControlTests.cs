@@ -129,12 +129,52 @@ public sealed class LevelControlTests : LogTestBase
     }
 
     [Fact]
-    public void 名字空白_调级别直接抛出()
+    public void 名字空白_调级别和查级别都直接抛出()
     {
         using var factory = new LogFactory(FileOnly());
 
         Assert.Throws<ArgumentException>(() => factory.SetLevel(" ", Level.Debug));
         Assert.Throws<ArgumentException>(() => factory.ClearLevel(""));
+        Assert.Throws<ArgumentException>(() => factory.GetLevel(" "));
+    }
+
+    [Fact]
+    public void 类别名不分大小写_配置与运行时条目都认()
+    {
+        var options = FileOnly() with
+        {
+            Level = new Dictionary<string, Level>
+            {
+                ["DEFAULT"] = Level.Warn,
+                ["game"] = Level.Debug
+            }
+        };
+
+        using var factory = new LogFactory(options);
+        Assert.Equal(Level.Warn, factory.GetLevel("Other"));
+        Assert.Equal(Level.Debug, factory.GetLevel("Game.Lobby"));
+        factory.SetLevel("GAME.ROOM", Level.Trace);
+        Assert.Equal(Level.Trace, factory.GetLevel("Game.Room.room-5"));
+        factory.ClearLevel("game.room");
+        Assert.Equal(Level.Debug, factory.GetLevel("Game.Room.room-5"));
+    }
+
+    [Fact]
+    public void 默认级别不能是None_配置和运行时都直接抛出()
+    {
+        var options = FileOnly() with { Level = new Dictionary<string, Level> { ["default"] = Level.None } };
+        Assert.Throws<ArgumentException>(() => new LogFactory(options));
+
+        using var factory = new LogFactory(FileOnly());
+        Assert.Throws<ArgumentException>(() => factory.SetLevel(Level.None));
+
+        // 配置里写数字也能读成枚举值：比 None 还大的同样等于全关，负数也不是合法级别，都要拦
+        Assert.Throws<ArgumentException>(() => factory.SetLevel((Level)7));
+        Assert.Throws<ArgumentException>(() => factory.SetLevel((Level)(-1)));
+
+        // 单个类别设 None 照样可以：整类静音
+        factory.SetLevel("Noisy", Level.None);
+        Assert.Equal(Level.None, factory.GetLevel("Noisy.A"));
     }
 
     [Fact]

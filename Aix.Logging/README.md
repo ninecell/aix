@@ -70,15 +70,15 @@ public sealed class LobbyService
 写出来的样子：
 
 ```
-20:15:03.482 [INF] player 1001 entered
-20:15:04.101 [ERR] enter failed, player 1001
+20:15:03.482 [INF] Game.Lobby: player 1001 entered
+20:15:04.101 [ERR] Game.Lobby: enter failed, player 1001
 System.InvalidOperationException: ...
    at LobbyService.Enter(...)
 ```
 
 ## 要点
 
-- **logger 的名字就是调级别的钥匙**：配置里 `"Game" = "debug"` 按点号前缀作用到 `Game.Lobby`、`Game.Room.X`（最长的条目赢）；写成 `"none"` 就整类静音。名字跟组件/模块走，别乱起。
+- **logger 的名字就是调级别的钥匙**：配置里 `"Game" = "debug"` 按点号前缀作用到 `Game.Lobby`、`Game.Room.X`（最长的条目赢，不分大小写）；写成 `"none"` 就整类静音。名字跟组件/模块走，别乱起。
 - **logger 拿一次存字段重复用**，不要每条日志现拿。
 - **级别没开时不产生日志对象**，关着的级别一次调用就返回。
 - **顺序和完整性不用管**：多条日志谁先调用谁先落盘，同一个 actor 写的顺序一定保持；队列满了调用会等而不是丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。
@@ -92,8 +92,8 @@ console = true                  # 是否输出到控制台（标准输出）。t
 template = ""                   # 自定义每行格式，控制台和文件共用；不配（默认）用下面的默认格式，写法见「时间戳与输出格式」
 
 [logging.level]
-default = "info"                # 全局默认级别，默认 info
-"Game" = "debug"                # 其他的键都是"类别名 = 级别"：按点号前缀匹配，最长的条目赢
+default = "info"                # 全局默认级别，默认 info；不能写 none（会关掉整个进程的日志，启动直接报错）
+"Game" = "debug"                # 其他的键都是"类别名 = 级别"：按点号前缀匹配，最长的条目赢，类别名不分大小写
 "Game.Lobby" = "warn"           # 同一类名可以写多条，精确的压过宽泛的
 "Noisy" = "none"                # none = 整类静音
 
@@ -115,9 +115,9 @@ retainDays = 30                 # 旧文件保留天数，至少 1；不配（�
 | `warn` | 可疑但不影响运行 |
 | `error` | 出错，当前操作失败 |
 | `fatal` | 致命，整个进程/节点要完 |
-| `none` | 关闭。不用于 default（等于全关），用于单个类别=整类静音 |
+| `none` | 关闭。不能用于 default（等于全关，启动直接报错），用于单个类别=整类静音 |
 
-类别的匹配规则：按 `.` 断开做前缀匹配，最长的一条生效——`"Game" = "debug"` 作用到 `Game.Lobby`、`Game.Room.X`；同时配了 `"Game.Lobby"` 的，`Game.Lobby` 用自己那条。没配到的类别用 `default`。
+类别的匹配规则：按 `.` 断开做前缀匹配，最长的一条生效，类别名不分大小写——`"Game" = "debug"` 作用到 `Game.Lobby`、`Game.Room.X`；同时配了 `"Game.Lobby"` 的，`Game.Lobby` 用自己那条。没配到的类别用 `default`。
 
 ### 文件的行为
 
@@ -185,15 +185,15 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 不配 `template`（或留空）时，每行日志用默认格式（默认值就定义在 `RootOptions.Template`）：
 
 ```
-09:30:05.123 [INF] player 1001 entered
-└时:分:秒.毫秒┘ └级别┘ └──消息──┘
+09:30:05.123 [INF] Game.Lobby: player 1001 entered
+└时:分:秒.毫秒┘ └级别┘ └─类别─┘ └──消息──┘
 ```
 
-**毫秒已经有了**（`.fff` 三位毫秒）。要换格式就配 `template`，比如精确到微秒、带上类别名、加时区：
+**毫秒已经有了**（`.fff` 三位毫秒）。要换格式就配 `template`，比如带上日期、精确到微秒、加时区：
 
 ```toml
 [logging]
-template = "{Timestamp:HH:mm:ss.ffffff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
+template = "{Timestamp:yyyy-MM-dd HH:mm:ss.ffffff zzz} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
 ```
 
 模板就是一段普通文本，`{字段名}` 会被替换成对应内容。字段分两类：
@@ -225,10 +225,11 @@ Logger.ClearLevel("Game.Room.room-5");              // 删掉这条运行时条�
 Level level = Logger.GetLevel("Game.Lobby");        // 查当前生效的级别
 ```
 
-规则与 [logging.level] 完全同一套：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有的用默认。所以**按实例调不需要单独的机制**——实例 logger 的名字里带上实例号（如 `Game.Room.room-5`），针对它加条目就是最长的那个，只影响它自己。
+规则与 [logging.level] 完全同一套：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），类别名不分大小写，都没有的用默认。所以**按实例调不需要单独的机制**——实例 logger 的名字里带上实例号（如 `Game.Room.room-5`），针对它加条目就是最长的那个，只影响它自己。
 
 边界：
 
+- 全局默认不能设成 `Level.None`（等于全关），传了直接抛错；要静音某一类，就对那个类别名设 None。
 - 生效范围是本进程。要全集群调同一个服务，得由 Aix.Hosting 的管理命令广播到各节点（待建）。
 - 重启后回到 node.toml，运行时的改动不持久化。
 - 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `Logger.Create("Game.Room.room-5")` 就能用。

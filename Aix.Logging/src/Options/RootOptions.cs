@@ -14,10 +14,10 @@ public sealed record RootOptions
 
     /// <summary>
     /// 级别表：键是类别名，值是该类别的级别；配置写在 [logging.level] 段，一个键一行。
-    /// "default" 是保留键 = 没单独指定的类别都按它过滤（没写按 Info）。
+    /// "default" 是保留键 = 没单独指定的类别都按它过滤（没写按 Info；不能写 None，那等于全关，启动直接报错）。
     /// 类别名就是 <see cref="global::Microsoft.Extensions.Logging.ILogger"/> 的类别，通常是写日志那个类型的全名；
     /// 单独指定的级别按点号前缀匹配，而且只在 "." 分隔处匹配：写 Proto 管得到 Proto 和 Proto.Remote.Endpoint，
-    /// 管不到 ProtoBuf；同时命中好几条时，写得最长的那条生效。设为 None 表示该类别一条都不写。
+    /// 管不到 ProtoBuf；同时命中好几条时，写得最长的那条生效；类别名不分大小写。设为 None 表示该类别一条都不写。
     /// 类别名里带 "." 时要加引号，如 "Proto.Cluster" = "info"，不加引号 TOML 会把它拆成多层表。
     /// </summary>
     public Dictionary<string, Level> Level { get; init; } = [];
@@ -34,7 +34,8 @@ public sealed record RootOptions
     /// 模板里必须包含 {Message}（区分大小写，{Message:l} 这样带格式的也算），否则启动时直接报错；
     /// 结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
-    public string Template { get; init; } = "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}";
+    public string Template { get; init; } =
+        "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path"/> 为空时不写文件。</summary>
     public FileOptions File { get; init; } = new();

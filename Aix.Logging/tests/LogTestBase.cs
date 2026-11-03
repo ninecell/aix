@@ -8,7 +8,7 @@ namespace Aix.Logging.Tests;
 // 各测试类共用的脚手架：每个测试一个临时目录，日志文件都写在这里
 public abstract class LogTestBase : IDisposable
 {
-    // 脚手架自带日期和类别名的行格式，Line 正则按它解析；产品默认格式（无日期无类别）另在 OutputTemplateTests 单测
+    // 脚手架自带日期和类别名的行格式，Line 正则按它解析；产品默认格式（不带日期）另在 OutputTemplateTests 单测
     private const string FileTemplate =
         "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 

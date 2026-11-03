@@ -169,7 +169,8 @@ public sealed class LogFactoryTests : LogTestBase
         Assert.Empty(options.Level); // 没写 default 键 = 默认级别 Info,由 LogFactory 兜底
         using (var factory = new LogFactory(options))
             Assert.Equal(Level.Info, factory.GetLevel("anybody"));
-        Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}", options.Template);
+        Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}",
+            options.Template);
         Assert.Equal("", options.File.Path);
     }
 
@@ -193,7 +194,7 @@ public sealed class LogFactoryTests : LogTestBase
         }
 
         Assert.Matches(
-            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] hello console\r?\n$",
+            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello console\r?\n$",
             output.ToString());
     }
 }

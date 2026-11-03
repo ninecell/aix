@@ -1,18 +1,19 @@
 # 日志配置样本（完整版，实际使用按需删减；这一份全删 = 默认行为：info 及以上只输出到控制台）
-# 段名固定是 [logging]；跟其他节点配置写在同一个 toml 里，宿主用 Get<RootOptions>("logging") 读
+# 段名固定是 [logging]；跟其他节点配置写在同一个 toml 里，代码里用 TryGet<RootOptions>("logging") 读，段没写就用 RootOptions.Default
 #
 # 每行日志的默认格式（template 不配或留空时）：
-#   11:30:05.123 [INF] player 1001 entered
+#   11:30:05.123 [INF] Game.Lobby: player 1001 entered
 
 [logging]
 console = true                  # 是否输出到控制台（标准输出），默认 true
 template = ""                   # 每行格式（控制台与文件共用），不配或留空 = 默认格式
-                                # 默认即 "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:l}{NewLine}{Exception}"
+                                # 默认即 "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
                                 # 必须包含 {Message}（区分大小写），否则启动直接报错；换行要自己写 {NewLine}
 
 [logging.level]                 # 本段是纯字典：每个键都是一个类别名
-default = "info"                # 保留键 = 全局默认级别：trace / debug / info / warn / error / fatal / none；没写按 info
-"Game" = "debug"                # 按类别名单独指定：键按点号前缀匹配，最长的条目赢
+default = "info"                # 保留键 = 全局默认级别：trace / debug / info / warn / error / fatal；没写按 info
+                                # 不能写 none（那会关掉整个进程的日志），写了启动直接报错
+"Game" = "debug"                # 按类别名单独指定：键按点号前缀匹配，最长的条目赢；类别名不分大小写
 "Game.Lobby" = "warn"           # 写了更精确的条目，它压过更宽泛的（Lobby 用 warn，Game 其余用 debug）
 "Noisy" = "none"                # none = 整类静音
 # 按实例调不写在配置里，是运行时动作：Logger.SetLevel("Game.Room.room-5", Level.Trace)

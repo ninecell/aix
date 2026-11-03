@@ -41,9 +41,9 @@ internal sealed class LogFactory : ILoggerFactory
         Validate(options);
 
         // [logging.level] 是纯字典："default" 是保留键当全局默认，其余每个键都是类别名。
-        // 保留键按不分大小写找——树路径键全程不分大小写，照着树里其他键的读法来
+        // 保留键和类别名都不分大小写——树路径键全程不分大小写，照着树里其他键的读法来
         var defaultLevel = Level.Info;
-        var categories = new Dictionary<string, Level>(StringComparer.Ordinal);
+        var categories = new Dictionary<string, Level>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, level) in options.Level)
             if (name.Equals("default", StringComparison.OrdinalIgnoreCase)) defaultLevel = level;
             else categories[name] = level;
@@ -77,6 +77,7 @@ internal sealed class LogFactory : ILoggerFactory
 
     /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
     /// <param name="level">新的默认级别。</param>
+    /// <exception cref="ArgumentException">level 为 None：默认级别不能是 None，那等于全关。</exception>
     public void SetLevel(Level level)
     {
         _levels.SetDefaultLevel(level);
@@ -91,8 +92,7 @@ internal sealed class LogFactory : ILoggerFactory
     /// <exception cref="ArgumentException">name 为 null 或空白。</exception>
     public void SetLevel(string name, Level level)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
+        RequireName(name);
         _levels.SetLevel(name, level);
     }
 
@@ -101,15 +101,16 @@ internal sealed class LogFactory : ILoggerFactory
     /// <exception cref="ArgumentException">name 为 null 或空白。</exception>
     public void ClearLevel(string name)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
+        RequireName(name);
         _levels.ClearLevel(name);
     }
 
     /// <summary>查一个名字当前生效的级别（配置与运行时改动算完后的结果）。</summary>
     /// <param name="name">类别名，或带实例号的全名。</param>
+    /// <exception cref="ArgumentException">name 为 null 或空白。</exception>
     public Level GetLevel(string name)
     {
+        RequireName(name);
         return _levels.EffectiveLevel(name);
     }
 
@@ -143,6 +144,12 @@ internal sealed class LogFactory : ILoggerFactory
             throw new ArgumentException(
                 $"Output template must contain {{Message}} (case-sensitive), but was: {options.Template}",
                 nameof(options));
+    }
+
+    private static void RequireName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Level name must not be null or whitespace.", nameof(name));
     }
 
     private static FileWriter OpenFile(FileOptions options, string outputTemplate)

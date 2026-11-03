@@ -16,10 +16,16 @@ namespace Aix.Logging;
 /// </summary>
 public static class Logger
 {
-    // 配置文件中的 section 名
+    /// <summary>配置文件里日志配置的段名，即 [logging]。</summary>
     public const string ConfigName = "logging";
+
     private static LogFactory? _factory;
 
+    /// <summary>
+    ///     按配置建好全进程唯一的日志工厂；进程启动时最先调一次，没 <see cref="Dispose" /> 之前再调直接抛错。
+    ///     配置不对（如默认级别写成 none）或配了文件却写不进去，也直接抛错。
+    /// </summary>
+    /// <param name="options">日志配置；[logging] 段没写就传 <see cref="RootOptions.Default" />。</param>
     public static void Config(RootOptions options)
     {
         // 先查再建：LogFactory 配了文件会当场写第一行，先建后查会在构造函数里先炸 IOException，把这里的报错挡住
@@ -32,12 +38,18 @@ public static class Logger
         throw new InvalidOperationException("Logger.Config called more than once");
     }
 
-    public static ILogger Create(string key)
+    /// <summary>
+    ///     按名字拿一个 logger；同一个名字每次拿到的是同一个对象，拿一次存成字段重复用。
+    ///     名字本身区分大小写（Game.Lobby 和 game.lobby 是两个 logger），只有按名字匹配级别时不分大小写。
+    /// </summary>
+    /// <param name="name">类别名，如 Game.Lobby；[logging.level] 和运行时调级别都按它匹配，带上实例号就能按实例调。</param>
+    /// <returns>写日志用的 logger。</returns>
+    public static ILogger Create(string name)
     {
-        return Factory().CreateLogger(key);
+        return Factory().CreateLogger(name);
     }
 
-    /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
+    /// <summary>调全局默认级别，改完下一次日志调用就生效。不能传 None（那等于全关），传了直接抛错。</summary>
     /// <param name="level">新的默认级别。</param>
     public static void SetLevel(Level level)
     {
@@ -69,6 +81,7 @@ public static class Logger
         return Factory().GetLevel(name);
     }
 
+    /// <summary>写完队列里剩下的日志再关闭输出，门面退回未配置状态；进程退出前最后调用。</summary>
     public static void Dispose()
     {
         Interlocked.Exchange(ref _factory, null)?.Dispose();

@@ -26,6 +26,6 @@ public enum Level
     /// <summary>致命，整个进程/节点要完。</summary>
     Fatal = 5,
 
-    /// <summary>关闭。不用于默认级别（等于全关）；用于单个类别 = 整类静音。</summary>
+    /// <summary>关闭。不能用作默认级别（等于全关，配置里写或运行时设都会直接报错）；用于单个类别 = 整类静音。</summary>
     None = 6
 }
