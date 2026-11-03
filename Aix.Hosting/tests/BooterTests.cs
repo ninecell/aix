@@ -16,7 +16,7 @@ public class BooterTests
     }
 
     [Fact]
-    public void 启动_配置到装载走通_停在未实现处()
+    public async Task 启动_配置到装载走通_停在未实现处()
     {
         // toml 里路径用正斜杠, 反斜杠会被当成转义
         var a = Samples.A.Replace('\\', '/');
@@ -40,10 +40,9 @@ public class BooterTests
         Configure.Load(dir, "conf/node.toml");
         var booter = new Booter(dir, "game");
 
-        // Run 的下一站还没写, 走到 NotImplementedException = 配置/清单/装载全链路都通了
-        // (Run 返回 Task 但此刻同步就抛; Record.Exception 不挑返回类型)
-        var e = Record.Exception(() => { booter.Run(); });
-        Assert.IsType<NotImplementedException>(e);
+        // Run 的下一站还没写, 走到 NotImplementedException = 配置/清单/装载/起编排服务全链路都通了
+        // (Run 是 async, 异常装在返回的 Task 里, 得用 ThrowsAsync 接)
+        var e = await Assert.ThrowsAsync<NotImplementedException>(() => booter.Run());
         Assert.Contains("SampleA;SampleB", AppLoader.RunningGroups);
     }
 }

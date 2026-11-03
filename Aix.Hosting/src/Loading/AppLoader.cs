@@ -1,5 +1,4 @@
 ﻿using System.Reflection;
-using System.Runtime.Loader;
 using Aix.Hosting.Configs;
 
 namespace Aix.Hosting.Loading;
@@ -29,6 +28,12 @@ internal static class AppLoader
         DefaultAssemblies.Reject(groups.SelectMany(g => g));
         foreach (var members in groups)
             LoadGroup(members);
+    }
+
+    // 获取当前运行的程序集列表
+    internal static List<Assembly> Assemblies()
+    {
+        return [.. Running.Values.SelectMany(c => c.Assemblies)];
     }
 
     // manifest 里的 assemblies 必须是全路径
