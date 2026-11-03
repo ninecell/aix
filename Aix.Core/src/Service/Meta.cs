@@ -100,6 +100,9 @@ public readonly struct Meta
         return Cache.TryGetValue(kind, out meta);
     }
 
+    // return a readonly map
+    public static IDictionary<string, Meta> Metas => Cache.AsReadOnly();
+
     #endregion
 
 
