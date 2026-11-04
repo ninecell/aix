@@ -19,11 +19,12 @@ internal static class Samples
     public static string A => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleA", Config, "SampleA.dll");
     public static string B => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleB", Config, "SampleB.dll");
     public static string C => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleC", Config, "SampleC.dll");
+    public static string Boot => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleBoot", Config, "SampleBoot.dll");
 
     // 样例没编译出来时给一句能看懂的报错, 不让测试死在找不到文件
     public static void RequireAll()
     {
-        foreach (var file in new[] { A, B, C })
+        foreach (var file in new[] { A, B, C, Boot })
             Assert.True(File.Exists(file), $"sample dll not found: {file}, build the solution first");
     }
 }

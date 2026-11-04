@@ -2,6 +2,8 @@
 
 using Aix.Cli.Commands;
 using Aix.Hosting.Booting;
+using Aix.Hosting.Configs;
+using Aix.Logging;
 
 namespace Aix.Hosting;
 
@@ -11,15 +13,32 @@ public sealed class Server(Context ctx) : Command(ctx)
 {
     // 启动服务器
     [Action(false, Desc = "start server")]
-    public Task<int> Start(
+    public async Task<int> Start(
         [Desc("server name")] string name,
+        [Desc("start mode")] string mode = Modes.Run,
         [Desc("server config, default: conf/<server>.toml")]
         string? conf = null
     )
     {
+        // --mode= 传成空串在这拦,别把空值写进配置
+        if (string.IsNullOrWhiteSpace(mode))
+            throw new Exception("mode is required");
+
         Configure.Load(Context.Basedir, conf ?? $"conf/{name}.toml");
+        // mode 只从命令行来:写进配置,后面所有地方统一从配置读
+        Configure.Set($"{NodeSection.ConfigName}.mode", mode);
+
+        // Run 管节点的一辈子(boot → 挂住等停止信号 → 收尾);这里只管把日志冲干净
         var booter = new Booter(Context.Basedir, name);
-        return booter.Run();
+        try
+        {
+            return await booter.Run();
+        }
+        finally
+        {
+            // 文件输出有自己的写线程:不管正常停还是起挂了,把没落盘的冲完再退
+            Logger.Dispose();
+        }
     }
 
     // 停止服务器

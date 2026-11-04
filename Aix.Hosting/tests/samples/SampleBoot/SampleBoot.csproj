@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 给启动链测试当输入的样例工程: 里面有编排器(IOrchestrator)和一对带依赖关系的 [Service] 服务,
+       用来端到端验证"装载→找编排器→闭包拓扑→按序起服务"。
+       引用 Aix.Hosting 拿接口与基类: 装载时它的名字不在 manifest 里,由默认 ALC 解析,不会被门禁拦。
+       不被测试工程引用(规矩同 SampleA), 产物在 artifacts 里, 按相对路径拿 -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Aix.Hosting.csproj"/>
+  </ItemGroup>
+
+</Project>

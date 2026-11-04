@@ -18,6 +18,7 @@
         <Project Path="Aix.Hosting/tests/samples/SampleA/SampleA.csproj"/>
         <Project Path="Aix.Hosting/tests/samples/SampleB/SampleB.csproj"/>
         <Project Path="Aix.Hosting/tests/samples/SampleC/SampleC.csproj"/>
+        <Project Path="Aix.Hosting/tests/samples/SampleBoot/SampleBoot.csproj"/>
     </Folder>
     <Folder Name="/Aix.Cli/">
         <Project Path="Aix.Cli/src/Aix.Cli.csproj"/>

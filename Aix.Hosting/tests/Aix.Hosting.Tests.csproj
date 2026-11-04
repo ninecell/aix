@@ -21,6 +21,7 @@
     <ProjectReference Include="samples\SampleA\SampleA.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleB\SampleB.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleC\SampleC.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\SampleBoot\SampleBoot.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

@@ -41,4 +41,11 @@ public static class Configure
     {
         return Space.TryGet(key, out value);
     }
+
+    // 按路径写一个配置项(缺的段自动创建)
+    // 启动参数进配置走这里,如:把命令行的 --mode 写成 node.mode
+    public static void Set(string key, object value)
+    {
+        Space.Set(key, value);
+    }
 }
