@@ -1,7 +1,7 @@
 using Aix.Core.Service;
 using Aix.Logging;
 
-namespace Aix.Demo;
+namespace Aix.Demo.Services;
 
 // agent 服务: 演示 [StateField] 字段状态——热更落地后 _handled 的值要跟着搬到新实例
 [Service(Kind = "demo.Agent", Depends = ["demo.Counter"])]

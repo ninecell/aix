@@ -1,7 +1,7 @@
 using Aix.Core.Service;
 using Aix.Logging;
 
-namespace Aix.Demo;
+namespace Aix.Demo.Services;
 
 // 计数服务: 演示 StateStore 的动态键——按名字一格, 换版后值从字节还原
 [Service(Kind = "demo.Counter")]

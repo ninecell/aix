@@ -1,6 +1,6 @@
 # demo 节点配置。aix server start --name=demo 不带 --conf 时默认就读 conf/demo.toml
 
-[server]
+[node]
 type = "demo"              # 节点类型, 对应 manifest.toml 里的段名
 id = 1
 name = "demo-1"

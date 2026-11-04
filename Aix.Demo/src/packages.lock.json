@@ -137,6 +137,18 @@
         "resolved": "10.0.0",
         "contentHash": "inRnbpCS0nwO/RuoZIAqxQUuyjaknOOnCEZB55KSMMjRhl0RQDttSmLSGsUJN3RQ3ocf5NDLFd2mOQViHqMK5w=="
       },
+      "aix": {
+        "type": "Project",
+        "dependencies": {
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
+        }
+      },
+      "aix.conf": {
+        "type": "Project",
+        "dependencies": {
+          "Tomlyn": "[2.10.1, )"
+        }
+      },
       "aix.core": {
         "type": "Project",
         "dependencies": {
@@ -145,6 +157,15 @@
           "Proto.Actor": "[1.8.0, )",
           "Proto.Cluster": "[1.8.0, )",
           "Proto.Remote": "[1.8.0, )"
+        }
+      },
+      "aix.hosting": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Conf": "[1.0.0, )",
+          "Aix.Core": "[1.0.0, )",
+          "Aix.Logging": "[1.0.0, )",
+          "aix": "[1.0.0, )"
         }
       },
       "aix.logging": {
@@ -252,6 +273,18 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
+      },
+      "Tomlyn": {
+        "type": "CentralTransitive",
+        "requested": "[2.10.1, )",
+        "resolved": "2.10.1",
+        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
       }
     }
   }

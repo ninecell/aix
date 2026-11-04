@@ -4,8 +4,8 @@ aix 的运行观察场：一个最小的"业务侧"，把整套框架从命令�
 
 ## 结构
 
-- `src/`：demo 服务与消息。编译出 Aix.Demo.dll，部署时整只放运行树的 `apps/`，由 manifest 声明、装载管线装进热更 ALC
-- `conf/demo.toml`：节点配置（[server] 与 [logging]）
+- `src/`：demo 服务与消息，以及编排器 `Orchestrator`（实现 IOrchestrator，报本节点的组件/服务清单）。编译出 Aix.Demo.dll，部署时整只放运行树的 `apps/`，由 manifest 声明、装载管线装进热更 ALC
+- `conf/demo.toml`：节点配置（[node] 与 [logging]）
 - `deploy.sh`：把各工程产物组装成可运行目录 `artifacts/demo/`
 
 ## 跑起来
@@ -21,9 +21,9 @@ cd artifacts/demo
 
 ## 现在能看到什么
 
-`server start --name=demo` 依次经过：banner → 命令扫描（在 libs/Aix.Hosting.dll 里发现 server 命令）→ 读 conf/demo.toml → 建日志工厂 → 按 manifest 装载 apps/Aix.Demo.dll（依赖分组、默认 ALC 一侧的门禁检查、组内路由）。当前流程走到装载完成为止，之后的启动编排（服务注册、按依赖启动、常驻）落地时，demo 服务会跟着亮起来。
+`server start --name=demo` 依次经过：banner → 命令扫描（在 libs/Aix.Hosting.dll 里发现 server 命令）→ 读 conf/demo.toml → 建日志工厂 → 按 manifest 装载 apps/Aix.Demo.dll（依赖分组、默认 ALC 一侧的门禁检查、组内路由）→ 扫 [Service] 登记 → 找到 `src/Orchestrator` 拿清单 → 按 [Service(Depends)] 展开闭包、拓扑排序 → 逐个起服务（日志里能看到 demo.Counter 排在依赖它的 demo.Agent 前面）。起完进程挂住，等停止信号：Ctrl+C 或 SIGTERM（Linux 上 systemd/kill 的常规停法），收到后冲完日志按 0 退出；`server stop` 走管理口喊停，还没做。消息分发（Runtime dispatch）落地前，服务只起不响。
 
-`src/` 里的服务就是给那一天准备的：
+`src/` 里的服务：
 
 - **Agent**（demo.Agent）：[StateField] 字段状态 + echo 消息对，依赖 Counter
 - **Counter**（demo.Counter）：StateStore 动态键计数
