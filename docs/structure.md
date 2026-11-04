@@ -81,7 +81,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 └─ Aix.Gateway.Kcp/          # kcp 传输实现（后置）
 
 ── L3 组装 ──
-├─ Aix.Hosting/              # 通用宿主 Aix.Node + Aix.Boot 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口（骨架已落地：工程、包引用、锁文件，尚无代码）
+├─ Aix.Hosting/              # 通用宿主 Server + 启动流程 Booter（装载→编排→起服务）+ 管理口 AdminConsole（已落地）
 └─ Aix.Cli/                  # 脚手架（dotnet tool / dotnet new 模板；对位 xis init/new）（骨架已落地）
 ```
 
@@ -91,7 +91,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 |---|---|---|
 | `xis/` CLI | 缩减 | `Aix.Cli` 只做脚手架；第三方包管理使用 NuGet |
 | `ENGINE/core` | 自建 | `Aix.Core`（防腐边界所在地） |
-| `ENGINE/booter` + `server` | 自建 | `Aix.Hosting`（Aix.Boot 流程 + 通用宿主，见「服务模型与编排」章） |
+| `ENGINE/booter` + `server` | 自建 | `Aix.Hosting`（启动流程 + 通用宿主 + 编排，见「服务模型与编排」章） |
 | `ENGINE/node` | 合并 | `Aix.Cluster`（member / member kinds 表达服务分组） |
 | `ENGINE/eps` | 消失 | Proto.Cluster grain 接口 + CodeGen 即 endpoint-stub，C# 接口天然是 RPC 代理 |
 | `NETWORK/core/client/server` | 包装 | `Aix.Cluster`（Proto.Remote 覆盖节点间通信） |
@@ -119,9 +119,9 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 | `timer` | 独立 | `Aix.Timer`（L2，依赖 Core；遵循 XIS 先例不并入 Core） |
 | `profiler` | 自建薄包 | `Aix.Telemetry`（L2，fork 的 Proto.OpenTelemetry 埋点齐全） |
 
-## 服务模型与编排（bootstrap）
+## 服务模型与编排（orchestration）
 
-> 依据 xis.md「XIS 服务定义与编排」推导，2026-09-30 收敛。
+> 依据 xis.md「XIS 服务定义与编排」推导；2026-09-30 收敛，2026-11-04 编排载体定案（见「决定记录」）。
 
 ### 两层概念：Service 与 Entity
 
@@ -136,96 +136,79 @@ skynet 中一切皆 service（地址统一）；aix 在 Proto.Actor 上显式分
 服务即 actor（与 XIS 同构）：名字注册、消息串行；IO 密集服务入口串行、内部自开并发。
 实体层的消息路由风格独立决策（见待拍板），与服务层正交。
 
-### 服务定义与生命周期
+### 服务定义
+
+服务是 `ServiceBase` 子类，类上挂 `[Service]` 特性声明身份与依赖：
 
 ```csharp
-[Service("game.Agent", DependsOn = "database.Manager", Auto = true)]
-public static partial class AgentService
+[Service(Kind = "demo.Agent", Depends = ["demo.Counter"])]
+public sealed class Agent : ServiceBase;
+
+[Service(Kind = "demo.Gate", Amount = 4)]        // 多实例
+public sealed class Gate : ServiceBase;
+```
+
+- `Kind`：服务名字符串，全局唯一标识——登记、编排清单、依赖引用同一套名字；
+- `Depends`：依赖的服务 kind，只能依赖单例服务；
+- `Amount`：实例数量，默认单例（`Amounts.Unlimited` 不限、大于 1 多实例）。
+
+生命周期：`Services.New` 起服务（spawn actor + 登记名册）；Init 按依赖顺序逐个调用，
+与消息分发一起是下一前沿。
+
+### 编排：业务工程里的 IOrchestrator
+
+**架构原则：不变沉框架、可变沉业务。** 节点启动、程序集装载、闭包展开、拓扑排序、逐个起服务
+等不变流程沉淀于 `Aix.Hosting`；这个节点跑哪些服务、按模式怎么微调等可变项下放业务。
+
+编排器是业务工程里的一个普通 .cs 类，随工程一起编译、随业务程序集一起被装载：
+
+```csharp
+// Orchestrator.cs —— 每个业务工程一个
+public sealed class Orchestrator : IOrchestrator
 {
-    [Init]     static Task Init(IServiceContext ctx)      => ...;  // 串行、按拓扑序、逐个 await
-    [Start]    static Task Start(IServiceContext ctx)    => ...;  // 并发广播
-    [Stop]     static Task Stop(IServiceContext ctx)     => ...;  // 串行、逆序、逐个 await
-    [Shutdown] static Task Shutdown(IServiceContext ctx) => ...;  // 并发广播
+    public Orchestration Orchestrate() =>
+        new Orchestration()
+            .Components(c => c.Add("Aix.AdminConsole"))   // 组件桶：基础设施，只报名字
+            .Services(s =>
+            {
+                s.Add("demo.Agent", "demo.Counter");      // 服务桶：本节点的业务
+                if (Node.Mode() == Modes.Dev)             // 条件表达就是普通 C#
+                    s.Add("demo.Gm");
+            });
 }
 ```
 
-四阶段沿用 XIS 的 Call/Send 不对称语义：init/stop 串行等待（顺序与完成性都重要——依赖数据
-就绪、落盘逐级收尾）；start/shutdown 并发广播（init 全量完成后顺序不再重要）。aix 增强：
-start/shutdown 用 WhenAll，广播依旧并发但可等待、异常可见。
+两个装桶方法都返回自身：链着写是一句，拆成两句各装各的也行；桶类型不露面，使用者只见
+闭包参数 `c`/`s`。
 
-### 编排语义
+规则：
 
-- `Modes[mode]` 列表 = 该模式的启动集合，列入即启动；
-- `Auto` 与列表正交：标识「框架直启」还是「由 manager 拉起」；条目覆盖可翻转
-  （recover 模式把平时由 ems 管的服务改为框架直启）；
-- `Depends` 条目级覆盖为**替换**语义；
-- 启动计划：mode 服务集 → depends 闭包 → 拓扑排序（成环启动即报错，替代 XIS 权重排序）
-  → 全量 init → 全量 start；停止反序（全量 stop → 全量 shutdown）。
+- **有且只有一个**：框架在装载完的程序集里扫 `IOrchestrator` 实现，0 个或多个都启动报错
+  （共享库里放编排器会跟节点工程的撞上，当场拦住）；要求 public 无参构造；
+- **调用一次即弃**：`Orchestrate()` 返回后实例与类型即弃，框架长期持有的只有清单里的
+  kind 字符串等纯数据——不钉住业务程序集，热更的路不被框架自己堵死；
+- **两桶底下同一条路**：组件和服务都是 kind 字符串，框架统一按 `[Service(Depends)]`
+  展开闭包、拓扑排序后按序 `Services.New`；组件是一个名字代表一捆，捆绑关系写在组件
+  自己代码的 `[Service(Depends)]` 里，清单只报名字；
+- **闭包补全**：清单没列的依赖自动拉起；显式列出与闭包拉进重合时去重（显式条目带它的参数）；
+- **条目级 `Depends` 为替换语义**：条目上写了就替换该服务特性里的 `Depends`；
+- 对账错误启动期报清楚：kind 没登记（报出被谁引用）、依赖非单例、同一服务列两次、
+  成环（报出环路径）；
+- 条件表达就是 C# 本身（`if`/`&&`）：模式用 `Node.Mode()` 取，配置特例用 `Configure.Set` 写。
 
-### bootstrap：csx 形态
+### 部署模型
 
-**架构原则：不变沉框架、可变沉业务。** 节点启动、编排对象加载、停止等不变流程沉淀于
-`Aix.Hosting`（Aix.Boot）；服务集合与顺序等可变项下放业务。部署模型与 XIS/skynet 同构：
-通用宿主 `Aix.Node.exe` + 全量服务 `Game.dll` + 每节点一份 `bootstrap.csx`；
-**无每节点 csproj**，开新节点 = 拷贝产物 + 换文件 + `--mode`。
-
-```csx
-// nodes/game/bootstrap.csx —— 整个文件是一个表达式，宿主求值取值作为编排对象
-// 无类、无方法、无 Boot 调用；命名空间由宿主预导入，Mode 由宿主按 --mode 注入
-new AixBootstrap
-{
-    Components =
-    {
-        Common.Ems with { Persist = new() { Interval = 5 } },    // 组织基线 + 本节点微调
-        new DatabaseOptions(),
-        When(Mode.Is(Run), new RpcOptions(), new TlogOptions()), // 对位 if server.ismode(...)
-    },
-    Modes =
-    {
-        [Run]     = ["game.Agent", "game.Alliance",
-                     new("game.Activity") { Depends = ["xxx"] }],
-        [Setup]   = ["server.Setup"],
-        [Upgrade] = ["server.Upgrade"],
-        [Recover] = [new("game.Recover")   { Auto = true },
-                     new("binlog.Service") { Auto = true }],
-    },
-}
-```
-
-设计规则：
-
-- **Components 与 Modes 正交**（对位 include 与服务启动的解耦）：组件条目只写配置，
-  不注册、不启动任何服务；
-- **组件默认配置 = options record**：默认值长在属性上、随包发布（对位组件自带的 inc 片段）；
-  配置合成：node.toml 装进空间（可多文件合并）→ bootstrap（csx）`Set` 覆盖 → `Get<T>` 读段时
-  类型默认兜底未写出的键，每层只覆盖显式写出的项；
-- **组织基线**：`Game.Common` 静态类（对位 common 项目的 inc/component/*），各节点 bootstrap 引用；
-- **运行时 `Config` 配置树**（对位 XIS 的 config C 库）：文件装载与程序写入共用一棵树，服务 init 阶段读取；
-- 条件表达：`When(Mode.Is(...))` 数据谓词为主；csx 本身支持完整 C# 表达式（if 等）作为逃生舱；
-- 服务名 = 字符串全局标识（与 `[Service]` 定义、depends 引用同一套名字）；
-- 同名组件重复声明 → 启动期报错（不沿用 XIS 的 last-wins）。
-
-必须配套设施：**构建期校验**（build target 以与运行时相同的引用/预导入只编译不执行所有 csx，
-语法/类型错误 fail build——csx 方案成立的前提，非可选）；可选运行时哈希比对
-（部署的 csx 与构建哈希不符拒启）。
-
-接受的代价：每节点进程运行时携带 Roslyn 脚本引擎；csx 编辑期补全/跳转弱于 .cs；
-「文件最后一个表达式即编排对象」为约定；启动多一次毫秒级脚本编译。
-
-落选形态备忘：.cs builder 语句式（命令式不像配置）、.cs 静态类 Define()（类仪式 + 编排塞进
-Boot 参数）、.cs top-level 单文件节点（top-level 即入口必有交接语句，且每节点一个 csproj
-违背「不变沉框架」）、toml/yaml（无条件能力、全字符串化、include 需自造）。
-
-Aix.Boot 的启停步骤为初步推导（日志先行、异常捕获、mode 解析、编排加载、计划计算、
-init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清单校准。
+通用宿主（框架侧，不随业务变）+ 业务程序集（`manifest.toml` 的 `[node] assemblies` 列出）
++ 每节点一份 `node.toml`。开新节点 = 拷贝产物 + 换配置文件；无每节点 csproj，也无独立的
+编排文件——编排器就住在业务工程里。ops/装服工具只生成纯数据文件（toml），不给代码执行能力。
 
 ## 里程碑顺序
 
 1. **基线**：全仓库统一单 TFM net10.0（多目标已搁置，现有基线无需调整）
 2. **Aix.Conf**（首个项目，已落地）：`Config` 门面 + `Space` 配置容器（TOML 装载、`${VAR}` 插值、
    路径级读写、段绑定）；验证还原、构建和测试
-3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、四阶段生命周期、编排抽象）——最难改的决定
-4. **Aix.Hosting**：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验
+3. **Aix.Core 定型**：防腐 API + 服务模型（`[Service]` 定义、服务生命周期、编排抽象）——最难改的决定
+4. **Aix.Hosting**：启动流程（装载→编排→起服务）、通用宿主、管理口
 5. **Cluster**：membership、节点信息、grain RPC，跑通最小多节点
 6. **Protocol + Gateway**：打通客户端接入闭环
 7. **Entities + Data**：打通存盘闭环
@@ -234,6 +217,14 @@ init/start、常驻、反序 stop/shutdown），待 XIS booter 实际步骤清�
 
 ## 决定记录
 
+- **2026-11-04 · 编排放进业务工程，载体定为 IOrchestrator 普通类**：每个业务工程一个
+  `IOrchestrator` 实现（`Orchestrate()` 返回组件/服务两桶清单），随工程一起编译、随业务
+  程序集一起被装载；框架装载完程序集后扫描——有且只有一个，调一次即弃，长期只留 kind
+  字符串等纯数据（不钉住业务程序集，热更不被框架堵死）。启动顺序由框架从 `[Service(Depends)]`
+  算：闭包补全 → 拓扑排序（成环报出环路径）→ 按序 `Services.New`。`manifest.toml` 与
+  `[node]` 配置保留原职责（程序集清单、节点参数），与编排代码按信任边界分离。
+  作废：csx 形态及其构建期校验前提（普通 .cs 天生随工程编译）、Modes 表 / Auto /
+  四阶段 static 生命周期旧稿（服务定义已定型为 `ServiceBase` 子类 + `[Service]` 特性）。
 - **2026-10-29 · Config 接口重排：空间取代 main，读写各留一条正路**：main 机制整个删掉——
   `Load(space, file, opt)` 把文件装进一个有名字的空间，进程里随处 `Space(name)` 取同一棵树，
   `Config.Main` 不复存在（Aix.Hosting 用常量 `main` 当空间名，只是约定，库不认识任何特权名字）。

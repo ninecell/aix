@@ -48,7 +48,7 @@ actor 模型框架，**对外只暴露 `Aix.*` 抽象，绝不泄漏 `Proto.*` �
 任何对外 API 不得出现 `Proto.*` 类型。
 
 ```
-L3 组装      Aix.Hosting（宿主 Aix.Node + Aix.Boot + csx 加载校验） · Aix.Cli（脚手架）
+L3 组装      Aix.Hosting（通用宿主 + 启动流程 + 编排 + 管理口） · Aix.Cli（脚手架）
    ↑
 L2 组件      Cluster(.Seed/.Kubernetes) · Timer · Telemetry · Ranks
              Entities(.Sqlite/.MySql) · Data(.MySql/.Sqlite)
@@ -72,7 +72,7 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 | L0 | Aix.Datasheet | 数值表加载/校验/热更 | 规划 |
 | L0 | Aix.Ranker | 跳表排行结构 | 规划 |
 | L0 | Aix.Protocol / .Protobuf / .MemoryPack | 序列化/消息抽象与实现（客户端可共用） | 规划 |
-| L1 | Aix.Core | service/message 抽象，包装 Proto.Actor；防腐边界所在地 | 骨架已落地（工程、Proto.* 1.8.0 依赖、锁文件，尚无代码）；里程碑 3 进行中 |
+| L1 | Aix.Core | service/message 抽象，包装 Proto.Actor；防腐边界所在地 | 里程碑 3 进行中（服务登记/New/名册、Messaging 已落地） |
 | L2 | Aix.Cluster / .Seed / .Kubernetes | membership、节点信息、grain RPC（包装 Proto.Cluster） | 规划 |
 | L2 | Aix.Timer | 定时/调度组件 | 规划 |
 | L2 | Aix.Telemetry | OTel 默认配置 + 消息耗时统计 | 规划 |
@@ -81,7 +81,7 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 | L2 | Aix.Data / .MySql / .Sqlite | DB 访问抽象 + 轻映射 | 规划 |
 | L2 | Aix.Caching / .Redis | 缓存抽象 + Redis 实现 | 规划 |
 | L2 | Aix.Gateway / .Kcp | 客户端网关：会话/认证/路由 + 传输（内置 ws 默认实现） | 规划 |
-| L3 | Aix.Hosting | 通用宿主 + 启停流程 + bootstrap.csx 加载与构建期校验 + http 端口 | 规划 |
+| L3 | Aix.Hosting | 通用宿主 + 启动流程（装载→编排→起服务）+ 管理口 | **已落地**（消息分发/Init 握手、daemon 收尾进行中） |
 | L3 | Aix.Cli | 脚手架（dotnet tool / dotnet new 模板）；包管理由 NuGet 体系原生替代 | 规划 |
 
 拆包判据（何时必须拆实现包）与 XIS 模块逐项对位见 [structure.md](structure.md)。
@@ -92,8 +92,8 @@ XIS 对位速记：`ENGINE/core→Aix.Core`、`booter+server→Aix.Hosting`、`n
 
 ## 4. 运行时架构：服务模型与编排
 
-**架构原则：不变沉框架，可变沉业务。** 启动/编排加载/停止等不变流程沉淀于 `Aix.Hosting`（Aix.Boot）；
-服务集合与顺序等可变项下放业务 bootstrap。
+**架构原则：不变沉框架，可变沉业务。** 启动/装载/排序/起服务等不变流程沉淀于 `Aix.Hosting`；
+这个节点跑哪些服务、按模式怎么微调等可变项，下放业务工程里的编排器（`IOrchestrator`）。
 
 ### 两层概念：Service 与 Entity
 
@@ -106,86 +106,60 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 | 寻址 | 服务名字符串，进程内注册 / 跨节点发现 | 实体 ID（cluster identity） |
 
 服务即 actor（与 XIS 同构）：名字注册、消息串行；IO 密集服务入口串行、内部自开并发。
-服务层 API 已定型：**attribute + static 无基类**；实体层路由风格待拍板（见 §8）。
+服务层已定型：**`ServiceBase` 子类 + `[Service]` 特性**（kind / 依赖 / 实例数）；实体层路由风格待拍板（见 §8）。
 
-### 四阶段生命周期与启动计划
+### 启动流程
 
 ```
-启动                                    停止（反序）
-───                                    ───
-1 mode 服务集（--mode 选定 Modes 表）    全量 stop       串行 · 逆拓扑序 · 逐个 await
-2 depends 闭包 + 拓扑排序               全量 shutdown   并发广播 · WhenAll 可等待
-  （成环启动即报错，替代 XIS 权重排序）
-3 全量 init   串行 · 拓扑序 · 逐个 await
-  全量 start  并发广播 · WhenAll 可等待
-→ 常驻运行
+配置装载（conf/node.toml）
+→ manifest 装载业务程序集（AppLoader，可热更的 ALC）
+→ 扫 [Service] 登记
+→ 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿组件/服务两桶清单
+→ 闭包补全 + 拓扑排序（成环启动即报错，替代 XIS 权重排序）
+→ 按序逐个 Services.New → 挂住进程（Ctrl+C / SIGTERM / 框架内部 Stop 三源汇一，管理口以后接）
 ```
 
-Call/Send 不对称语义沿用 XIS 并增强：init/stop 串行等待（顺序与完成性都重要——依赖数据就绪、
-落盘逐级收尾）；start/shutdown 用 WhenAll，广播依旧并发但**可等待、异常可见**。
+编排语义要点：清单只报 kind 字符串——组件桶只报名字（一个名字代表一捆，捆绑在组件自己的
+`[Service(Depends)]` 里），服务桶条目可带参数与条目级依赖；`Depends` 条目级覆盖为**替换**语义；
+闭包拉进的未列依赖自动补全、与显式重合去重；kind 没登记 / 依赖非单例 / 重复列举 / 成环，
+启动期报错。Init 按依赖顺序逐个调用，与消息分发一起是下一前沿。
+
+### 编排器与部署模型
+
+编排器是业务工程里的普通 .cs 类（`IOrchestrator`），随工程一起编译、随业务程序集一起被装载；
+无每节点 csproj，也无独立编排文件——开新节点 = 拷贝产物 + 换配置文件。
 
 ```csharp
-[Service("game.Agent", DependsOn = "database.Manager", Auto = true)]
-public static partial class AgentService
+// Orchestrator.cs —— 每个业务工程一个
+public sealed class Orchestrator : IOrchestrator
 {
-    [Init]     static Task Init(IServiceContext ctx)       => ...;
-    [Start]    static Task Start(IServiceContext ctx)     => ...;
-    [Stop]     static Task Stop(IServiceContext ctx)      => ...;
-    [Shutdown] static Task Shutdown(IServiceContext ctx)  => ...;
+    public Orchestration Orchestrate() =>
+        new Orchestration()
+            .Components(c => c.Add("Aix.AdminConsole"))
+            .Services(s =>
+            {
+                s.Add("game.Agent", "game.Alliance");
+                if (Node.Mode() == Modes.Dev)
+                    s.Add("game.Gm");
+            });
 }
 ```
 
-编排语义要点：`Modes[mode]` 列入即启动；`Auto` 与列表正交（框架直启 vs manager 拉起，
-recover 等模式可条目级翻转）；`Depends` 条目级覆盖为**替换**语义；服务名 = 字符串全局标识。
-
-### bootstrap：csx 形态与部署模型
-
-部署模型与 XIS/skynet 同构：**通用宿主 `Aix.Node.exe` + 全量服务 `Game.dll` + 每节点一份
-`bootstrap.csx`**；无每节点 csproj，开新节点 = 拷贝产物 + 换文件 + 换 `--mode`。
-
-```
-节点部署产物
-├─ Aix.Node.exe     通用宿主（不变 · 框架提供）
-├─ Game.dll         全量服务程序集（不变 · 业务侧）
-├─ bootstrap.csx    本节点编排（变 · 整个文件是一个表达式，宿主求值取值作编排对象）
-└─ node.toml        本节点运维配置（变 · ops/装服工具生成）
-```
-
-```csx
-// nodes/game/bootstrap.csx —— 无类、无方法、无 Boot 调用；命名空间由宿主预导入
-new AixBootstrap
-{
-    Components =
-    {
-        Common.Ems with { Persist = new() { Interval = 5 } },    // 组织基线 + 本节点微调
-        new DatabaseOptions(),
-        When(Mode.Is(Run), new RpcOptions(), new TlogOptions()),
-    },
-    Modes =
-    {
-        [Run]     = ["game.Agent", "game.Alliance"],
-        [Recover] = [new("game.Recover")   { Auto = true },
-                     new("binlog.Service") { Auto = true }],
-    },
-}
-```
-
-关键规则：Components 与 Modes 正交（组件条目只写配置，不注册不启动服务）；组件默认配置长在
-options record 属性上、随包发布；同名组件重复声明启动期报错（不沿用 XIS last-wins）；
-**构建期校验是 csx 方案成立的前提**（build target 用与运行时相同的引用只编译不执行所有 csx，
-错误 fail build），可选运行时哈希比对。接受的代价：携带 Roslyn 脚本引擎、csx 补全弱于 .cs、
-启动多一次毫秒级编译。
+关键规则：框架调一次即弃，长期只留 kind 字符串等纯数据（不钉住业务程序集，热更不被框架
+堵死）；有且只有一个（共享库放编排器当场拦住）；`manifest.toml`（程序集清单）与
+`node.toml`（节点参数）保留纯数据格式，与编排代码按信任边界分离。
 
 ## 5. 配置体系
 
-`node.toml`（运维层）与 `bootstrap.csx`（业务层）按**信任边界分离**：ops/装服工具生成的文件
-不给代码执行能力。运行时 `Config` 配置树一棵（文件装载与程序写入共用），服务 init 阶段读取：
+`node.toml` / `manifest.toml`（运维层，纯数据）与编排器（业务层，C# 代码）按**信任边界分离**：
+ops/装服工具生成的文件不给代码执行能力。运行时 `Config` 配置树一棵（文件装载与程序写入共用），
+服务 init 阶段读取：
 
 ```
 node.toml（TOML 纯数据；${VAR} 插值：--var → 环境变量，:- 默认、$$ 转义，密钥不落盘）
    │ Load 装载
    ▼
-bootstrap.csx 的 Set 路径级覆盖（只覆盖显式写出的键；对象分解按键合并）
+编排器的 Configure.Set 路径级覆盖（只覆盖显式写出的键；对象分解按键合并）
    │
    ▼
 Bind<T>() 类型绑定（未写出的键由类型默认值兜底）
@@ -193,10 +167,11 @@ Bind<T>() 类型绑定（未写出的键由类型默认值兜底）
 ```
 
 选型：解析库 Tomlyn 2.x（v1 起 `TOML.Parse` 已移除）；不采用 MS.Extensions.Configuration，
-级联语义自持；测试栈 xunit；配置段名 `[ConfigSection]` 特性优先、否则类型名去 Options 后缀小写。
+级联语义自持；测试栈 xunit。
 
-**Aix.Conf（L0 首包，已落地）**：`Config` 一棵树，`Load` 装载即得（无需预注册类型），
-`Get/TryGet(path)` 路径读、`Set(path, value)` / `Set<T>(obj)` 路径写、`Bind<T>()` 类型绑定；
+**Aix.Conf（L0 首包，已落地）**：`Config` 纯静态门面 + `Space` 配置容器；`Load(space, file)` 装载
+进有名字的空间，`Get<T>(path)` 路径读（指到段就整段绑成对象，未写出的键由类型默认兜底）、
+`TryGet` 兜可能不存在的段、`Set(path, value)` 路径写（运行中改配置）；
 COW 并发安全——读无锁直读，写克隆路径原子换根；为低频更新设计。解析库自带基准
 （零依赖计时 + GC 分配统计，BenchmarkDotNet 交叉校验），数据记录于包内 `benchmarks/results.md`。
 
@@ -220,8 +195,8 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 |---|---|---|
 | 1 | 仓库基线（net10.0 / CPM / MinVer / slnx / 包源映射） | ✅ 完成 |
 | 2 | Aix.Conf 首个项目落地，验证还原、构建和测试 | ✅ 完成 |
-| 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、四阶段、编排抽象）——最难改的决定 | ⬅ 进行中（工程骨架已落地） |
-| 4 | Aix.Hosting：Aix.Boot 启停流程、通用宿主 Aix.Node、csx 加载与构建期校验 | |
+| 3 | **Aix.Core 定型**：防腐 API + 服务模型（`[Service]`、生命周期、编排抽象）——最难改的决定 | 进行中（登记/New/名册、Messaging 已落地） |
+| 4 | Aix.Hosting：启动流程（装载→编排→起服务）、通用宿主、管理口 | ⬅ 进行中 |
 | 5 | Cluster：membership、节点信息、grain RPC，跑通最小多节点 | |
 | 6 | Protocol + Gateway：打通客户端接入闭环 | |
 | 7 | Entities + Data：打通存盘闭环 | |
@@ -233,7 +208,7 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 待拍板（阻塞对应里程碑，详论见 structure.md「待拍板」）：
 
 1. **包粒度折中**：首发约 15~18 个包；抽象包是否允许携带零依赖默认实现（如 Gateway 内置 ws）。
-2. **实体层消息路由 API 风格**（服务层已定型 attribute + static）：A. XIS 风格基类 + attribute 路由；
+2. **实体层消息路由 API 风格**（服务层已定型 `ServiceBase` + `[Service]` 特性）：A. XIS 风格基类 + attribute 路由；
    B. 纯函数式轻封装；C. 函数式骨架 + source generator 路由（**倾向**，首版手写分发）。
 3. **序列化基线**：Google.Protobuf（**倾向**，唯一基线）vs MemoryPack。
 4. **DB 访问**：Dapper/MySqlConnector 手写轻映射（**倾向**，性能第一）vs EF Core。
