@@ -27,6 +27,8 @@ artifacts/
 # .NET Core
 project.lock.json
 project.fragment.lock.json
+# docs/ 下没有工程，这里出现的锁文件是在 docs/ 里误跑 dotnet 生成的
+docs/packages.lock.json
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
