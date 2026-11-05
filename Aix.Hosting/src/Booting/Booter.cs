@@ -91,7 +91,7 @@ internal sealed class Booter
         // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
         // 后续如果还有 aix 组件，里面也有 service 需要扫描的话
         // 还得再想办法
-        List<Assembly> composed = [.. assemblies, typeof(AdminConsole).Assembly];
+        List<Assembly> composed = [.. assemblies, typeof(Booter).Assembly];
         var metas = Services.Discover(composed);
 
         // 编排器在业务程序集里,有且只有一个;清单是纯数据(kind 字符串/条目级依赖与权重),
