@@ -38,6 +38,12 @@ public static class Logger
         throw new InvalidOperationException("Logger.Config called more than once");
     }
 
+    // create logger for type
+    public static ILogger Create<T>()
+    {
+        return Create(typeof(T).Name);
+    }
+
     /// <summary>
     ///     按名字拿一个 logger；同一个名字每次拿到的是同一个对象，拿一次存成字段重复用。
     ///     名字本身区分大小写（Game.Lobby 和 game.lobby 是两个 logger），只有按名字匹配级别时不分大小写。
