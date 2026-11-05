@@ -14,7 +14,7 @@ public sealed class ServiceList
     // 类型直装(services.AddSingleton<T> 同款形状):kind 从 [Service] 特性读,
     // 类改名/删类在编排器这边编译期就红;要条目级补充上具名参数。
     // 类型只在这次调用里经手,清单里落下的还是字符串,不钉业务程序集
-    public void Add<T>(string[]? depends = null, int? weight = null)
+    public void Add<T>(string[]? depends = null, long? weight = null)
     {
         _entries.Add(new ServiceEntry(Meta.Resolve<T>().Kind) { Depends = depends, Weight = weight });
     }
@@ -28,7 +28,7 @@ public sealed class ServiceList
     }
 
     // 装一个带条目级补充的:具名参数,要哪个写哪个
-    public void Add(string kind, string[]? depends = null, int? weight = null)
+    public void Add(string kind, string[]? depends = null, long? weight = null)
     {
         _entries.Add(new ServiceEntry(kind) { Depends = depends, Weight = weight });
     }

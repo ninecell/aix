@@ -157,7 +157,7 @@ public sealed class Gate : ServiceBase;
 
 ### 编排：业务工程里的 IOrchestrator
 
-**架构原则：不变沉框架、可变沉业务。** 节点启动、程序集装载、闭包展开、拓扑排序、逐个起服务
+**架构原则：不变沉框架、可变沉业务。** 节点启动、程序集装载、闭包展开、累计权重排序、逐个起服务
 等不变流程沉淀于 `Aix.Hosting`；这个节点跑哪些服务、按模式怎么微调等可变项下放业务。
 
 编排器是业务工程里的一个普通 .cs 类，随工程一起编译、随业务程序集一起被装载：
@@ -188,7 +188,7 @@ public sealed class Orchestrator : IOrchestrator
 - **调用一次即弃**：`Orchestrate()` 返回后实例与类型即弃，框架长期持有的只有清单里的
   kind 字符串等纯数据——不钉住业务程序集，热更的路不被框架自己堵死；
 - **两桶底下同一条路**：组件和服务都是 kind 字符串，框架统一按 `[Service(Depends)]`
-  展开闭包、拓扑排序后按序 `Services.New`；组件是一个名字代表一捆，捆绑关系写在组件
+  展开闭包、按累计权重排序后按序 `Services.New`；组件是一个名字代表一捆，捆绑关系写在组件
   自己代码的 `[Service(Depends)]` 里，清单只报名字；
 - **闭包补全**：清单没列的依赖自动拉起；显式列出与闭包拉进重合时去重（显式条目带它的参数）；
 - **条目级 `Depends` 为替换语义**：条目上写了就替换该服务特性里的 `Depends`；
@@ -221,7 +221,7 @@ public sealed class Orchestrator : IOrchestrator
   `IOrchestrator` 实现（`Orchestrate()` 返回组件/服务两桶清单），随工程一起编译、随业务
   程序集一起被装载；框架装载完程序集后扫描——有且只有一个，调一次即弃，长期只留 kind
   字符串等纯数据（不钉住业务程序集，热更不被框架堵死）。启动顺序由框架从 `[Service(Depends)]`
-  算：闭包补全 → 拓扑排序（成环报出环路径）→ 按序 `Services.New`。`manifest.toml` 与
+  算：闭包补全 → 累计权重排序（成环启动即报错）→ 按序 `Services.New`。`manifest.toml` 与
   `[node]` 配置保留原职责（程序集清单、节点参数），与编排代码按信任边界分离。
   作废：csx 形态及其构建期校验前提（普通 .cs 天生随工程编译）、Modes 表 / Auto /
   四阶段 static 生命周期旧稿（服务定义已定型为 `ServiceBase` 子类 + `[Service]` 特性）。

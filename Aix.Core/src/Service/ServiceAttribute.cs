@@ -26,6 +26,7 @@ public sealed class ServiceAttribute : Attribute
     /// </summary>
     public int Amount { get; init; } = Amounts.Singleton;
 
-    // 启动顺序权重,越小越靠前,默认 1;只微调同批就绪服务的先后,依赖仍是硬约束
-    public int Weight { get; init; } = 1;
+    // 启动顺序权重(累计的种子):依赖它的服务会把这个数吃进自己的累计,累计大的先起。
+    // 权重是启动顺序的唯一指标,默认 1、最小 1:负数/零会把自己排到依赖前面,门口就拒
+    public long Weight { get; init; } = 1;
 }

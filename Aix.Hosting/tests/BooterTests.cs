@@ -17,7 +17,7 @@ public class BooterTests
     }
 
     [Fact]
-    public async Task 启动到喊停_装载编排起服务走通_依赖拓扑序正确()
+    public async Task 启动到喊停_装载编排起服务走通_依赖在前()
     {
         // toml 里路径用正斜杠, 反斜杠会被当成转义
         var boot = Samples.Boot.Replace('\\', '/');
@@ -45,7 +45,7 @@ public class BooterTests
         Logger.Config(RootOptions.Default);
         var booter = new Booter(dir, "boot");
 
-        // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拓扑排序 → 逐个起服务。
+        // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拉起、按累计权重排序 → 逐个起服务。
         // Run 起完会挂住等停止信号:等两个服务都构造过,再喊停,唤醒它走收尾
         var run = booter.Run();
         // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时

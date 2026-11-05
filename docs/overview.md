@@ -115,7 +115,7 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 → manifest 装载业务程序集（AppLoader，可热更的 ALC）
 → 扫 [Service] 登记
 → 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿组件/服务两桶清单
-→ 闭包补全 + 拓扑排序（成环启动即报错，替代 XIS 权重排序）
+→ 闭包补全 + 累计权重排序（权重是启动顺序的唯一指标：被依赖方吃进依赖方的累计，累计大的先起；成环启动即报错，XIS 同款算法）
 → 按序逐个 Services.New → 挂住进程（Ctrl+C / SIGTERM / 框架内部 Stop 三源汇一，管理口以后接）
 ```
 

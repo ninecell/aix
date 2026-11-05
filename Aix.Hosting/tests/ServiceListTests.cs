@@ -34,12 +34,13 @@ public class ServiceListTests
     {
         var list = new ServiceList();
 
-        list.Add<Beta>(depends: ["test.Alpha"], weight: -100);
+        list.Add<Beta>(depends: ["test.Alpha"], weight: 1000000);
 
         var entry = Assert.Single(list.Entries);
         Assert.Equal("test.Beta", entry.Kind);
+        Assert.NotNull(entry.Depends);
         Assert.Equal(["test.Alpha"], entry.Depends);
-        Assert.Equal(-100, entry.Weight);
+        Assert.Equal(1000000, entry.Weight);
     }
 
     [Fact]

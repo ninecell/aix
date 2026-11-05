@@ -3,7 +3,7 @@ namespace Aix.Hosting.Orchestration;
 // 一份编排 = 两桶清单,由编排器的 Orchestrate() 装出来:
 //   组件 = 基础设施能力,一个名字代表一捆(rpc/tlog/ems/管理口),清单只报名字
 //   服务 = 这个节点跑的业务,条目可以带补充(条目级依赖/权重)
-// 服务桶按 [Service(Depends)] 展开闭包、拓扑排序后逐个起;
+// 服务桶按 [Service(Depends)] 展开闭包、按累计权重排出启动顺序后逐个起;
 // 组件桶先只收集,怎么参与启动,后面再讨论
 //
 // 两个装桶方法都返回 this,链着写是一句,拆成两句各装各的也行:
@@ -12,7 +12,7 @@ namespace Aix.Hosting.Orchestration;
 //         .Services(s => s.Add<Agent>());
 // c/s 就是桶本身,使用者不必管它的类型:打点出来的是装/摘的动作,够用了。
 // 条件增减写 if(Node.Mode() == Modes.Dev) s.Add<Gm>();
-// 条目级补充用具名参数:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: -100)
+// 条目级补充用具名参数:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: 1000000)
 public sealed class Orchestration
 {
     private readonly List<string> _components = [];

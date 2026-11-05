@@ -23,10 +23,10 @@ public readonly struct Meta
 
     // 本服务依赖的服务类型。
     // 没有依赖时是空数组，不会是 null。
-    public string[]? Depends { get; init; }
+    public string[] Depends { get; init; }
 
-    // 启动顺序权重,来自 [Service(Weight)] 的声明,越小越靠前
-    public int Weight { get; init; }
+    // 启动顺序权重的种子,来自 [Service(Weight)] 的声明(最小 1);算累计时被依赖方吃进去
+    public long Weight { get; init; }
 
     #endregion
 
@@ -56,6 +56,17 @@ public readonly struct Meta
         if (string.IsNullOrWhiteSpace(attr.Kind))
             throw new InvalidOperationException(
                 $"Service '{type.FullName}' has an invalid Kind: it is null or whitespace.");
+
+        // kind 是字典键也是展示键(启动顺序表按空白对齐),内嵌空白没有正当用途,门口拦下
+        if (attr.Kind.Any(char.IsWhiteSpace))
+            throw new InvalidOperationException(
+                $"Service '{type.FullName}' has an invalid Kind '{attr.Kind}': whitespace is not allowed.");
+
+        // 权重是启动顺序的唯一指标:种子 ≥ 1 才能保证被依赖方的累计严格大于依赖方,
+        // 负数/零会排到依赖前面去,门口拦下
+        if (attr.Weight < 1)
+            throw new InvalidOperationException(
+                $"Service '{type.FullName}' has an invalid Weight {attr.Weight}: weight must be at least 1.");
     }
 
     // 获取指定 service 类型的元数据；

@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using Aix.Core;
+using Aix.Core.Service;
 using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
 using Aix.Hosting.Orchestration;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Aix.Hosting.Booting;
 
 // start server
-// 启动流程: 配置 → manifest 装载业务程序集 → 扫 [Service] 登记 → 找编排器拿清单 → 闭包拓扑排序 → 逐个起服务 → 挂住等停止信号
+// 启动流程: 配置 → manifest 装载业务程序集 → 扫 [Service] 登记 → 找编排器拿清单 → 闭包拉起、按累计权重排启动顺序 → 逐个起服务 → 挂住等停止信号
 //
 // :: BOOTER
 // 根据参数 或 使用默认参数,定位 manifest 文件
@@ -64,6 +65,10 @@ internal sealed class Booter
         var assemblies = LoadAssemblies();
         var ordered = MakePlan(assemblies);
 
+        // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
+        // (登记表此刻就是 Discover 的结果,Meta.Metas 取的就是它)
+        Log.Info(StartupOrder.Table(ordered, Meta.Metas));
+
         foreach (var entry in ordered)
         {
             // TODO Init 握手:现在只 spawn+登记,服务的 Init 还没人调(Runtime 分发落地后补)
@@ -79,7 +84,7 @@ internal sealed class Booter
         return 0;
     }
 
-    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、拓扑排序
+    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、算累计权重排启动顺序
     private static List<ServiceEntry> MakePlan(List<Assembly> assemblies)
     {
         // assemblies 只包含业务程序集
@@ -98,9 +103,6 @@ internal sealed class Booter
 
         // 组件不进这里的 entries:组件与服务怎么合,后面再讨论
         List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
-        var registry = metas.ToDictionary(
-            kv => kv.Key,
-            kv => (kv.Value.Depends ?? [], kv.Value.IsSingleton(), kv.Value.Weight));
-        return StartupOrder.Expand(entries, registry);
+        return StartupOrder.Expand(entries, metas);
     }
 }

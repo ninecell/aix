@@ -21,8 +21,9 @@ public sealed class ServiceEntry
     // 条目级补依赖:替换该服务 [Service(Depends)] 里声明的依赖,极少用
     public string[]? Depends { get; internal set; }
 
-    // 条目级权重:覆盖 [Service(Weight)] 的声明值;null = 没写,用声明值
-    public int? Weight { get; internal set; }
+    // 条目级权重(种子):覆盖 [Service(Weight)] 的声明值;null = 没写,用声明值。
+    // 种子最小 1,启动排序时门口拦
+    public long? Weight { get; internal set; }
 
     // 纯字符串就是一个条目:清单里 c.Add("ems") 能直接装
     public static implicit operator ServiceEntry(string kind)
