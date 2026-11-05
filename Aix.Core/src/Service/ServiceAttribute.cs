@@ -1,28 +1,31 @@
 namespace Aix.Core.Service;
 
 /// <summary>
-/// 用来将一个 `普通类` 声明为 `Service`。
-/// 在 Aix 框架中，每个`服务`都是一个 `proto.Actor` 实例。
-/// `actor`是 `Service` 运行时容器，每个 `actor message` 会由 `ServiceDispatcher` 投递给对应的 `Service` 进行处理
-/// 注意：为了更好的支持热更, 需要每个`Service`不能被实例化
+///     用来将一个 `普通类` 声明为 `Service`。
+///     在 Aix 框架中，每个`服务`都是一个 `proto.Actor` 实例。
+///     `actor`是 `Service` 运行时容器，每个 `actor message` 会由 `ServiceDispatcher` 投递给对应的 `Service` 进行处理
+///     注意：为了更好的支持热更, 需要每个`Service`不能被实例化
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class ServiceAttribute : Attribute
 {
     /// <summary>
-    /// 服务类型。
-    /// 唯一，不允许两个不同的 service class 使用同一个 kind。
+    ///     服务类型。
+    ///     唯一，不允许两个不同的 service class 使用同一个 kind。
     /// </summary>
     public required string Kind { get; init; }
 
     /// <summary>
-    /// 本服务依赖的服务类型，只能依赖单例服务。
+    ///     本服务依赖的服务类型，只能依赖单例服务。
     /// </summary>
     public string[]? Depends { get; init; }
 
     /// <summary>
-    /// 服务实例数量。
-    /// 0: 不限，1: 单例，大于1: 多实例。
+    ///     服务实例数量。
+    ///     0: 不限，1: 单例，大于1: 多实例。
     /// </summary>
     public int Amount { get; init; } = Amounts.Singleton;
+
+    // 启动顺序权重,越小越靠前,默认 1;只微调同批就绪服务的先后,依赖仍是硬约束
+    public int Weight { get; init; } = 1;
 }

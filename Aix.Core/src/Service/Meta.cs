@@ -25,7 +25,7 @@ public readonly struct Meta
     // 没有依赖时是空数组，不会是 null。
     public string[]? Depends { get; init; }
 
-    // 服务实例启动权重，在服务编排时才赋值
+    // 启动顺序权重,来自 [Service(Weight)] 的声明,越小越靠前
     public int Weight { get; init; }
 
     #endregion
@@ -36,7 +36,7 @@ public readonly struct Meta
         Amount = attr.Amount;
         Kind = attr.Kind;
         Depends = attr.Depends ?? [];
-        Weight = 0;
+        Weight = attr.Weight;
     }
 
 
@@ -79,13 +79,12 @@ public readonly struct Meta
 
     // 热更时用新的 meta 替换旧的 meta
     // 以便能让旧的 ALC 不会因为 meta.Type 被框架层持有导致旧的 ALC 无法释放
+    // 权重等声明值随新 [Service] 特性一起进来,不从旧 meta 继承
     public static void Replace(Meta meta)
     {
-        var old = Cache[meta.Kind];
-        meta = meta with
-        {
-            Weight = old.Weight
-        };
+        // Replace = 严格换:没登记过的 kind 报错,不做静默插入
+        if (!Cache.TryGetValue(meta.Kind, out _))
+            throw new Exception($"cannot replace '{meta.Kind}': not registered");
         Cache[meta.Kind] = meta;
     }
 

@@ -4,7 +4,6 @@ using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
 using Aix.Hosting.Orchestration;
 using Aix.Logging;
-using Aix.Logging.Options;
 using Microsoft.Extensions.Logging;
 
 namespace Aix.Hosting.Booting;
@@ -20,31 +19,23 @@ namespace Aix.Hosting.Booting;
 // OrchestratorFinder: 在业务程序集里找编排器(IOrchestrator,有且只有一个)
 internal sealed class Booter
 {
-    private const string LoggerName = "aix.Booter";
-
-    internal Booter(string basedir, string node)
+    internal Booter(string basedir, string nodeName)
     {
         Basedir = basedir;
-        Node = node;
-        Config = Configure.Get<NodeSection>(NodeSection.ConfigName);
+        NodeName = nodeName;
+        NodeConfig = Configure.Get<NodeSection>(NodeSection.ConfigName);
 
-        Config.Validate();
-        Log = CreateLogger();
+        NodeConfig.Validate();
+        Log = Logger.Create<Booter>();
     }
 
     private ILogger Log { get; }
 
     private string Basedir { get; }
-    private string Node { get; }
+    private string NodeName { get; }
 
-    private NodeSection Config { get; }
+    private NodeSection NodeConfig { get; }
 
-    private static ILogger CreateLogger()
-    {
-        Configure.TryGet<RootOptions>(Logger.ConfigName, out var options);
-        Logger.Config(options ?? RootOptions.Default);
-        return Logger.Create(LoggerName);
-    }
 
     // 加载业务程序集
     // 不会加载 aix 框架及更底层框架的程序集: 它们在 Default ALC 里
@@ -53,13 +44,13 @@ internal sealed class Booter
     // 但这里加载的程序集，是我们自定义的 ALC，所以是可以热更的
     private List<Assembly> LoadAssemblies()
     {
-        var file = Path.Combine(Basedir, Config.Manifest);
-        Log.Info($"loading assemblies for {Config.Name} from {file}");
+        var file = Path.Combine(Basedir, NodeConfig.Manifest);
+        Log.Info($"loading assemblies for {NodeConfig.Name} from {file}");
         var manifests = Manifest.Load(file);
-        var nodeType = Config.Type;
+        var nodeType = NodeConfig.Type;
         manifests.TryGetValue(nodeType, out var manifest);
         if (manifest == null)
-            throw new Exception($"no assembly found for {nodeType} in {Config.Manifest}");
+            throw new Exception($"no assembly found for {nodeType} in {NodeConfig.Manifest}");
         AppLoader.Load(manifest);
         return AppLoader.Assemblies();
     }
@@ -71,16 +62,16 @@ internal sealed class Booter
         using var gate = new StopGate();
 
         var assemblies = LoadAssemblies();
-        var ordered = StartupPlan(assemblies);
+        var ordered = MakePlan(assemblies);
 
         foreach (var entry in ordered)
         {
             // TODO Init 握手:现在只 spawn+登记,服务的 Init 还没人调(Runtime 分发落地后补)
-            await Services.New(entry.Kind, entry.Args);
+            await Services.New(entry.Kind);
             Log.Info($"service up: {entry.Kind}");
         }
 
-        Log.Info($"{Config.Name}({Config.Type}) up, mode {Config.Mode}: {ordered.Count} services");
+        Log.Info($"{NodeConfig.Name}({NodeConfig.Type}) up, mode {NodeConfig.Mode}: {ordered.Count} services");
 
         // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
         await gate.Stopped;
@@ -88,8 +79,8 @@ internal sealed class Booter
         return 0;
     }
 
-    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿两桶清单 → 合并展开闭包、拓扑排序
-    private static List<ServiceEntry> StartupPlan(List<Assembly> assemblies)
+    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、拓扑排序
+    private static List<ServiceEntry> MakePlan(List<Assembly> assemblies)
     {
         // assemblies 只包含业务程序集
         // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
@@ -98,22 +89,18 @@ internal sealed class Booter
         List<Assembly> composed = [.. assemblies, typeof(AdminConsole).Assembly];
         var metas = Services.Discover(composed);
 
-        // 编排器在业务程序集里,有且只有一个;清单是纯数据(kind 字符串/基本类型 args),
+        // 编排器在业务程序集里,有且只有一个;清单是纯数据(kind 字符串/条目级依赖与权重),
         // 框架拿到手后不碰业务类型,不钉业务程序集
         var orchestrator = OrchestratorFinder.Find(assemblies.SelectMany(OrchestratorFinder.Types));
         var orchestration = orchestrator.Orchestrate();
         if (orchestration is null)
             throw new Exception("Orchestrate() returned null");
 
-        // 组件与服务两桶同一条路:都是 kind,合并后按 [Service(Depends)] 展开闭包、拓扑排序
-        List<ServiceEntry> entries =
-        [
-            .. orchestration.ComponentKinds.Select(kind => new ServiceEntry(kind)),
-            .. orchestration.ServiceEntries.Entries
-        ];
+        // 组件不进这里的 entries:组件与服务怎么合,后面再讨论
+        List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
         var registry = metas.ToDictionary(
             kv => kv.Key,
-            kv => (kv.Value.Depends ?? [], kv.Value.IsSingleton()));
+            kv => (kv.Value.Depends ?? [], kv.Value.IsSingleton(), kv.Value.Weight));
         return StartupOrder.Expand(entries, registry);
     }
 }

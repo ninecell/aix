@@ -2,6 +2,8 @@ using Xunit;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Loading;
+using Aix.Logging;
+using Aix.Logging.Options;
 
 namespace Aix.Hosting.Tests;
 
@@ -38,13 +40,16 @@ public class BooterTests
             """);
 
         Configure.Load(dir, "conf/node.toml");
+        // 正路是 Server.Start 的 PrepareConfig:配好 Logger 再进 Booter;
+        // 这里直构 Booter,自己用默认值把 Logger 配上(和 Server 的兜底同款)
+        Logger.Config(RootOptions.Default);
         var booter = new Booter(dir, "boot");
 
         // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拓扑排序 → 逐个起服务。
-        // Run 起完会挂住等停止信号:等三个服务都构造过,再喊停,唤醒它走收尾
+        // Run 起完会挂住等停止信号:等两个服务都构造过,再喊停,唤醒它走收尾
         var run = booter.Run();
         // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时
-        await WaitFor(() => TryOrder()?.Count == 3 || run.IsFaulted);
+        await WaitFor(() => TryOrder()?.Count == 2 || run.IsFaulted);
         if (run.IsFaulted) await run;
         StopGate.Stop("test");
         var code = await run;
@@ -52,10 +57,10 @@ public class BooterTests
         Assert.Equal(0, code);
         Assert.Contains("SampleBoot", AppLoader.RunningGroups);
 
-        // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面;
-        // 组件桶的 sample.Hub 与服务桶走同一条路,一起按拓扑序起
+        // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面。
+        // 组件桶(sample.Hub)不进启动清单:组件与服务怎么合,后面再讨论
         // (服务实例的构造顺序记在样例的 BootOrder.Order 里,测试不引用样例工程,用反射读)
-        Assert.Equal(["sample.Hub", "sample.Counter", "sample.Agent"], TryOrder());
+        Assert.Equal(["sample.Counter", "sample.Agent"], TryOrder());
     }
 
     // 样例的启动顺序表:装载完成前拿不到,返回 null 让轮询等下一拍
