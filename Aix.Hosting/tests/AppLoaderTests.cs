@@ -1,3 +1,4 @@
+using System.Reflection;
 using Xunit;
 
 using Aix.Hosting.Configs;
@@ -84,11 +85,30 @@ public class AppLoaderTests
             var appAlc = AppAssemblies.RunningGroups["SampleA"];
             Assert.True(LibAssemblies.TryGet("SampleB", out var libB));
             Assert.DoesNotContain(libB, appAlc.Assemblies);
+
+            // 业务代码用到 SampleB 时,运行时从登记表拿到 libs 那份,业务 ALC 里不多出一个
+            var asmA = appAlc.Assemblies.Single(a => a.GetName().Name == "SampleA");
+            Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
+            Assert.Single(appAlc.Assemblies);
+
+            // 总表(Discover 扫的)两边都在,libs 那份就是登记表里的实例
+            var all = AppLoader.Assemblies();
+            Assert.Contains(asmA, all);
+            Assert.Contains(libB, all);
         }
         finally
         {
             LibAssemblies.Clear();
         }
+    }
+
+    // 反射调 SampleA.Alpha.UseBeta: 它用到 SampleB 的类型,
+    // 只有走到这一步运行时才会解析 SampleB, 也就是唯一能触发"组外查 libs 登记表"的时机。
+    // 类型/方法是样例里写死的, 反射找不到等于测试自身写错了, null 抹平即可
+    private static string InvokeUseBeta(Assembly asmA)
+    {
+        var alpha = Activator.CreateInstance(asmA.GetType("SampleA.Alpha")!);
+        return (string)asmA.GetType("SampleA.Alpha")!.GetMethod("UseBeta")!.Invoke(alpha, null)!;
     }
 
     [Fact]

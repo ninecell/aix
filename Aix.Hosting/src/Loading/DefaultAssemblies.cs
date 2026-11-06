@@ -6,7 +6,7 @@ namespace Aix.Hosting.Loading;
 // 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸
 internal static class DefaultAssemblies
 {
-    // 名单里出现默认 ALC 一侧的名字就报错: manifest 只该装热更的件, 同一个件两边都有 = 部署摆错了
+    // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
     public static void Reject(IEnumerable<DependencyGroups.Item> items)
     {
         var taken = Names();
