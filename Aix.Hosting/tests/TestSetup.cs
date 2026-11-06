@@ -1,6 +1,6 @@
 using Xunit;
 
-// 这些测试共享进程级的状态(AppLoader 的登记表/Configure 缓存/AppContext 全局数据),
+// 这些测试共享进程级的状态(LibAssemblies/AppAssemblies 的登记表/Configure 缓存/AppContext 全局数据),
 // 没法隔离, 关掉 xunit 的并行, 串行跑
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 

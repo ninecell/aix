@@ -1,39 +1,26 @@
-﻿using System.Reflection;
-using Aix.Hosting.Configs;
+using System.Reflection;
 
 namespace Aix.Hosting.Loading;
 
-// 应用层 程序集 加载模块
-// 应用层的程序集，都要求是可以热更的
-// 因此需要使用单独的 ALC 来加载
+// 装载门面:一个入口装一个节点的清单
+// libs 和 apps 各自的装载和名册在 LibAssemblies / AppAssemblies
+// 这里只管把清单算成待装的分组,再按先 libs 后 apps 交给两个模块
 // 参见 AppLoadContext
 
 internal static class AppLoader
 {
-    // 活着的模块 ALC, 按组员名拼串登记; 同 key 换版时旧值先退役再覆盖
-    private static readonly Dictionary<string, AppLoadContext> Running = new();
-
-    // 已经热更过，等待被回收的 ALC
-    private static readonly List<AppLoadContext> Retired = new();
-
-    // 两张表的只读视图, 给测试和将来的巡检看
-    internal static IReadOnlyDictionary<string, AppLoadContext> RunningGroups => Running;
-    internal static IReadOnlyCollection<AppLoadContext> RetiredGroups => Retired;
-
-    // 装载一个节点的程序集清单: 全路径门禁 -> 依赖分组 -> 挡掉归默认 ALC 管的 -> 一组一个 ALC 装载
-    public static void Load(Manifest manifest)
+    // 装载一个节点的清单:先装 libs,再装 apps
+    // 必须 libs 在前:业务组解析 libs 里的程序集名时,登记表要已经灌好
+    public static void Load(IReadOnlyList<string> libs, IReadOnlyList<string> apps)
     {
-        var files = manifest.Assemblies.Select(FullPath).ToList();
-        var groups = DependencyGroups.Build(files);
-        DefaultAssemblies.Reject(groups.SelectMany(g => g));
-        foreach (var members in groups)
-            LoadGroup(members);
+        LibAssemblies.Load(Prepare(libs));
+        AppAssemblies.Load(Prepare(apps));
     }
 
-    // 获取当前运行的程序集列表
+    // 获取当前运行的程序集列表(libs + apps 都在,发现 [Service] 要扫两边)
     internal static List<Assembly> Assemblies()
     {
-        return [.. Running.Values.SelectMany(c => c.Assemblies)];
+        return [.. LibAssemblies.Assemblies(), .. AppAssemblies.Assemblies()];
     }
 
     // manifest 里的 assemblies 必须是全路径
@@ -44,31 +31,13 @@ internal static class AppLoader
             : Path.GetFullPath(entry);
     }
 
-    // 装一组: 组员名排序拼串当 key, 组内逐个显式装载; 同 key 换版旧 ALC 先退役再覆盖
-    private static void LoadGroup(List<DependencyGroups.Item> members)
+    // 备好待装的分组, libs 和 apps 共用三步:
+    // 路径必须是全路径 -> 按引用依赖分组 -> 名字已被默认 ALC 一侧占用的报错
+    private static List<List<DependencyGroups.Item>> Prepare(IReadOnlyList<string> files)
     {
-        var ordered = members.Select(m => m.Name)
-            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        var key = string.Join(";", ordered);
-        var alc = new AppLoadContext(ordered);
-        foreach (var item in members)
-        {
-            Assembly asm;
-            try
-            {
-                asm = alc.LoadFromAssemblyPath(item.File);
-            }
-            catch (Exception e)
-            {
-                throw new Exception($"failed to load '{item.File}' from manifest", e);
-            }
-
-            // 装出来的名字和元数据对不上 = 读元数据和装载之间文件被换了
-            if (!string.Equals(asm.GetName().Name, item.Name, StringComparison.OrdinalIgnoreCase))
-                throw new Exception($"file '{item.File}' no longer contains assembly '{item.Name}'");
-        }
-
-        if (Running.TryGetValue(key, out var old)) Retired.Add(old);
-        Running[key] = alc;
+        var full = files.Select(FullPath).ToList();
+        var groups = DependencyGroups.Build(full);
+        DefaultAssemblies.Reject(groups.SelectMany(g => g));
+        return groups;
     }
 }

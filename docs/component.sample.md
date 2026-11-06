@@ -292,10 +292,9 @@ Aix.Db.dll 等组件产物，部署脚本把它们挑出去——**冷层文件�
 1. conf/scene.toml 装进 main 空间；mode 写进 node.mode
 2. 读 manifest：[libs] 两组三件（db 两件、pathfind 一件）+ [apps] 本节点类型（scene）一件
 3. 校验全量（PEReader，不装载）：撞名 / 缺文件 / 冷层引用表无业务名
-4. 算可达闭包：Scene.dll 引 Aix.Db、Aix.NavMesh，MySqlConnector 由 Aix.Db 的引用带进 →
-   冷层子集三件，LibLoader 建 libs ALC（不可收集）装上
-   （login 节点同一份 manifest：Login.dll 只引 Aix.Db → 子集两件，pathfind 一件不装）
-5. AppLoader 装业务热层；解析依赖时命中冷件名 → 直接返回冷层实例，不重装
+4. libs 按清单全量装（不按引用裁子集）：一组一个 ALC，LibAssemblies 装上并登记名字
+   （login 节点同一份 manifest：pathfind 也照装）
+5. AppAssemblies 装业务热层；解析依赖时命中 libs 里的名字 → 直接返回 libs 那份实例，不重装
 6. Discover 扫三层（框架 + 冷层 + 业务），登记锚与业务服务
 7. 调 Orchestrate() 拿清单；Booter 按序装载 Conf 桶里的文件进 main 空间 → [db]、[navmesh] 就位
 8. 闭包展开 + 累计权重 → 启动顺序表

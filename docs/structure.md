@@ -199,7 +199,8 @@ public sealed class Orchestrator : IOrchestrator
 
 ### 部署模型
 
-通用宿主（框架侧，不随业务变）+ 业务程序集（`manifest.toml` 的 `[node] assemblies` 列出）
+通用宿主（框架侧，不随业务变）+ 程序集（`manifest.toml` 的 `[libs]` 列组件与第三方依赖、
+`[apps]` 按节点类型列业务程序集）
 + 每节点一份 `node.toml`。开新节点 = 拷贝产物 + 换配置文件；无每节点 csproj，也无独立的
 编排文件——编排器就住在业务工程里。ops/装服工具只生成纯数据文件（toml），不给代码执行能力。
 

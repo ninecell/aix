@@ -35,8 +35,8 @@ public class BooterTests
         // SampleBoot 里有编排器(服务桶只报 sample.Agent)
         // 和一对服务(sample.Agent 依赖 sample.Counter)
         File.WriteAllText(Path.Combine(dir, "manifest.toml"), $"""
-            [boot]
-            assemblies = ["{boot}"]
+            [apps]
+            boot = ["{boot}"]
             """);
 
         Configure.Load(dir, "conf/node.toml");
@@ -55,7 +55,7 @@ public class BooterTests
         var code = await run;
 
         Assert.Equal(0, code);
-        Assert.Contains("SampleBoot", AppLoader.RunningGroups);
+        Assert.Contains("SampleBoot", AppAssemblies.RunningGroups);
 
         // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面。
         // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)

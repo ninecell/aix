@@ -54,6 +54,9 @@ public class AppLoadContextTests
     [Fact]
     public void 路由_组外的交默认ALC去解析()
     {
+        // 先清场:别的测试可能把 SampleB 登记成了 libs,这里要的就是它不在
+        LibAssemblies.Clear();
+
         // 组里只有 SampleA: SampleB 属于组外, 路由返回 null 交给默认 ALC;
         // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 所以以找不到告终
         var alc = new AppLoadContext(["SampleA"]);
@@ -62,5 +65,27 @@ public class AppLoadContextTests
         var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
         Assert.IsType<FileNotFoundException>(e.InnerException);
         Assert.Contains("SampleB", e.InnerException.Message);
+    }
+
+    [Fact]
+    public void 路由_组外在libs登记的_用libs那份不重装()
+    {
+        // SampleB 按 libs 装进另一个 ALC 并登记; SampleA 组外解析 SampleB 应拿到这份, 不装第二份
+        var libAlc = new AppLoadContext(["SampleB"]);
+        var asmB = libAlc.LoadFromAssemblyPath(Samples.B);
+        LibAssemblies.Register(asmB);
+        try
+        {
+            var alc = new AppLoadContext(["SampleA"]);
+            var asmA = alc.LoadFromAssemblyPath(Samples.A);
+
+            Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
+            // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, 用的是 libs 那份
+            Assert.Single(alc.Assemblies);
+        }
+        finally
+        {
+            LibAssemblies.Clear();
+        }
     }
 }

@@ -5,7 +5,8 @@ using Aix.Hosting.Loading;
 
 namespace Aix.Hosting.Tests;
 
-// AppLoader.Load: 门禁 -> 分组 -> 拒收默认侧 -> 一组一个 ALC(AssemblyLoadContext), 同 key 换版旧的退役
+// AppLoader.Load: 路径必须是全路径 -> 按引用分组 -> 名字已被默认 ALC 一侧占用的报错
+// -> libs/apps 各自的 ALC(AssemblyLoadContext), 同 key 换版旧的退役
 public class AppLoaderTests
 {
     public AppLoaderTests()
@@ -13,7 +14,7 @@ public class AppLoaderTests
         Samples.RequireAll();
     }
 
-    private static void Load(params string[] files) => AppLoader.Load(new Manifest("game", [.. files]));
+    private static void Load(params string[] files) => AppLoader.Load([], files);
 
     // 登记表是进程级静态的, 测试各自用不重叠的样例组合, 断言只看自己的 key
     [Fact]
@@ -21,7 +22,7 @@ public class AppLoaderTests
     {
         Load(Samples.A, Samples.B);
 
-        var alc = AppLoader.RunningGroups["SampleA;SampleB"];
+        var alc = AppAssemblies.RunningGroups["SampleA;SampleB"];
         Assert.True(alc.IsCollectible);
         // 组员名排序拼串, 也是 ALC 的名字, 排查问题时能在诊断里认出来
         Assert.Equal("SampleA;SampleB", alc.Name);
@@ -33,13 +34,13 @@ public class AppLoaderTests
     public void 装载_同一个清单装两遍_旧ALC进退役表()
     {
         Load(Samples.C);
-        var first = AppLoader.RunningGroups["SampleC"];
+        var first = AppAssemblies.RunningGroups["SampleC"];
 
         Load(Samples.C);
 
         // 退役的必须是第一次那个, 不是把新装的错拿去退役
-        Assert.Contains(first, AppLoader.RetiredGroups);
-        Assert.NotSame(first, AppLoader.RunningGroups["SampleC"]);
+        Assert.Contains(first, AppAssemblies.RetiredGroups);
+        Assert.NotSame(first, AppAssemblies.RunningGroups["SampleC"]);
     }
 
     [Fact]
@@ -65,5 +66,59 @@ public class AppLoaderTests
         var missing = Path.Combine(Path.GetTempPath(), "aix-no-such", "NoSuch.dll");
         var e = Assert.ThrowsAny<Exception>(() => Load(missing));
         Assert.Contains("failed to read assembly metadata", e.Message);
+    }
+
+    // 触碰 libs 登记表的测试各自清场: LibAssemblies 是进程级静态, 不清会串到别的测试
+    [Fact]
+    public void 装载_libs与apps_各进各的ALC()
+    {
+        LibAssemblies.Clear();
+        try
+        {
+            AppLoader.Load([Samples.B], [Samples.A]);
+
+            // SampleA 是 app 组; SampleB 按 libs 装,不进 Running
+            Assert.Contains("SampleA", AppAssemblies.RunningGroups.Keys);
+            Assert.DoesNotContain("SampleB", AppAssemblies.RunningGroups.Keys);
+            // libs 那份没被装进业务 ALC
+            var appAlc = AppAssemblies.RunningGroups["SampleA"];
+            Assert.True(LibAssemblies.TryGet("SampleB", out var libB));
+            Assert.DoesNotContain(libB, appAlc.Assemblies);
+        }
+        finally
+        {
+            LibAssemblies.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_libs装两遍_报已装载()
+    {
+        LibAssemblies.Clear();
+        try
+        {
+            AppLoader.Load([Samples.C], []);
+            var e = Assert.ThrowsAny<Exception>(() => AppLoader.Load([Samples.C], []));
+            Assert.Contains("already loaded", e.Message);
+        }
+        finally
+        {
+            LibAssemblies.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_libs与apps同名_报两边都配了()
+    {
+        LibAssemblies.Clear();
+        try
+        {
+            var e = Assert.ThrowsAny<Exception>(() => AppLoader.Load([Samples.C], [Samples.C]));
+            Assert.Contains("both libs and apps", e.Message);
+        }
+        finally
+        {
+            LibAssemblies.Clear();
+        }
     }
 }
