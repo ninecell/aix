@@ -7,6 +7,7 @@ namespace Aix.Conf;
 ///     读用 <see cref="Get{T}(string)" />：路径指到段（如 "datasource.main"）就把整段拼成一个对象，
 ///     指到单个键（如 "node.admin"）就转成数字、字符串这些；段或键不存在会报错，
 ///     可能不存在的用 <see cref="TryGet{T}(string, out T)" />。
+///     继承 <see cref="Section" /> 的段类型可以省路径：Get&lt;NodeSection&gt;() 读它自己声明的那个段。
 ///     写用 <see cref="Set(string, object)" />：按路径改一个值，程序运行中改配置（如调日志级别）走这里。
 ///     容器由 <see cref="Config.Load(string, string, LoadOptions?)" /> 装出来：带空间名的进程里随处可取
 ///     （Config.Space），不带空间名的是临时容器（如 manifest），谁装载谁拿着，用完就扔，名字是空串。
@@ -98,6 +99,26 @@ public sealed class Space
         return true;
     }
 
+    /// <summary>
+    ///     读 T 自己声明的那个配置段，段名不传：取 T 的 <see cref="Section.SectionName" />
+    ///     （如 Get&lt;NodeSection&gt;() 读 [node] 段）。段不存在会报错，
+    ///     可能不存在的用 <see cref="TryGet{T}(out T)" />。
+    /// </summary>
+    /// <typeparam name="T">继承 <see cref="Section" /> 的段类型，需要无参构造（用它造一次性实例读段名）。</typeparam>
+    /// <exception cref="ConfigException">段不存在、段内未知键或类型转换失败。</exception>
+    public T Get<T>() where T : Section, new()
+    {
+        return Get<T>(SectionPaths<T>.Path);
+    }
+
+    /// <summary>尝试读 T 自己声明的那个配置段，段名不传：段不存在返回 false（类型转换失败仍然抛错）。</summary>
+    /// <typeparam name="T">继承 <see cref="Section" /> 的段类型，需要无参构造（用它造一次性实例读段名）。</typeparam>
+    /// <param name="value">读到的值；段不存在为 default。</param>
+    public bool TryGet<T>([MaybeNullWhen(false)] out T value) where T : Section, new()
+    {
+        return TryGet(SectionPaths<T>.Path, out value);
+    }
+
     /// <summary>列出 path 段下面的子段名（值是表的键才算段）；path 省略时列顶层段名。</summary>
     /// <param name="path">dot 分隔的路径，空串表示顶层。</param>
     /// <exception cref="ConfigException">路径不存在。</exception>
@@ -118,6 +139,23 @@ public sealed class Space
             if (value is Dictionary<string, object>)
                 names.Add(key);
         return [.. names];
+    }
+
+    // 无路径重载的段名来源：SectionName 是实例成员，只能造一个一次性实例来问。
+    // 每个类型只问这一次（泛型静态字段按类型缓存），实例问完即弃、不收藏
+    private static class SectionPaths<T> where T : Section, new()
+    {
+        // ReSharper disable once StaticFieldInGenericType —— 按类型各存一份正是缓存本意
+        public static readonly string Path = Read();
+
+        private static string Read()
+        {
+            var name = new T().SectionName;
+            // 段名为空往下走只会报"path 不存在"那种看不懂的错，在门口给个点名 T 的
+            return string.IsNullOrWhiteSpace(name)
+                ? throw new ConfigException($"{typeof(T).Name}.SectionName returned an empty section name")
+                : name;
+        }
     }
 
     // 沿路径走到目标键，拿到树里的原始值；读的是发布中的树，不加锁。树里不存 null 值，命中即非空

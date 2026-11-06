@@ -182,6 +182,9 @@ internal static class Binder
         foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
+            // 段名是类型声明的元数据（SectionName 只读），不进树：
+            // 写进去读取端会因"不可写属性"拒绝整段，这段就再也读不回来了
+            if (value is Section && prop.Name == nameof(Section.SectionName)) continue;
             var childPath = $"{path}.{prop.Name}";
             var propValue = prop.GetValue(value);
             table[prop.Name] = propValue is null

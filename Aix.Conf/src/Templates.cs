@@ -1,0 +1,122 @@
+using System.Collections;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+
+namespace Aix.Conf;
+
+/// <summary>把配置段渲染成 toml 模板——Section.Template() 的实现在这。不改动传入的配置段实例。</summary>
+internal static class Templates
+{
+    // 默认值取属性声明时的初始值，新实例才有；没有无参构造、或无参构造自己抛了，退回当前实例
+    internal static string Build(Section section)
+    {
+        Section defaults;
+        try
+        {
+            defaults = (Section)Activator.CreateInstance(section.GetType())!;
+        }
+        catch (MissingMethodException)
+        {
+            defaults = section; // 没有无参构造
+        }
+        catch (TargetInvocationException)
+        {
+            defaults = section; // 无参构造自己抛了：实例已在手，退回用实例值
+        }
+
+        var sb = new StringBuilder();
+        AppendBody(sb, defaults, TomlKey(section.SectionName));
+        return sb.ToString();
+    }
+
+    // 写一个表：标量键值先写完，再写子表（toml 的规矩：[a] 的直属键必须排在 [a.b] 之前）
+    private static void AppendBody(StringBuilder sb, object container, string path)
+    {
+        sb.AppendLine($"[{path}]");
+
+        List<(string key, object value)> tables = [];
+        foreach (var (key, value, desc) in Section.Entries(container))
+        {
+            if (value is null) continue; // toml 没有 null，没默认值的键不进模板
+            if (FormatValue(value) is { } inline)
+            {
+                if (desc is { } d)
+                    sb.AppendLine($"# {d.Value}{(d.Required ? "（必填）" : "")}");
+                sb.AppendLine($"{TomlKey(key)} = {inline}");
+                continue;
+            }
+
+            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过
+            if (value is not IList) tables.Add((key, value));
+        }
+
+        foreach (var (key, value) in tables)
+        {
+            sb.AppendLine();
+            // path 逐段在拼的时候就走完 TomlKey：键带点只会被引号包住，不会被误当层级
+            AppendBody(sb, value, $"{path}.{TomlKey(key)}");
+        }
+    }
+
+    // 值装得下一行就给出 toml 写法，装不下返回 null 交给子表逻辑
+    private static string? FormatValue(object value)
+    {
+        return value switch
+        {
+            string s => Quote(s),
+            bool b => b ? "true" : "false",
+            char c => Quote(c.ToString()),
+            Enum e => Quote(e.ToString()),
+            DateTime t => Quote(t.ToString("O", CultureInfo.InvariantCulture)),
+            DateTimeOffset t => Quote(t.ToString("O", CultureInfo.InvariantCulture)),
+            DateOnly d => Quote(d.ToString("O", CultureInfo.InvariantCulture)),
+            TimeOnly t => Quote(t.ToString("O", CultureInfo.InvariantCulture)),
+            TimeSpan t => Quote(t.ToString("c", CultureInfo.InvariantCulture)),
+            Guid g => Quote(g.ToString()),
+            IFormattable n => n.ToString(null, CultureInfo.InvariantCulture), // 各种数值
+            IList list => InlineArray(list),
+            _ => null
+        };
+    }
+
+    private static string? InlineArray(IList list)
+    {
+        var items = new string?[list.Count];
+        for (var i = 0; i < list.Count; i++)
+        {
+            var item = list[i]; // 收进局部：判空的 null 状态才能带到下一次使用
+            items[i] = item is null ? null : FormatValue(item);
+        }
+
+        return items.Any(i => i is null) ? null : $"[{string.Join(", ", items)}]";
+    }
+
+    private static string TomlKey(string key)
+    {
+        return key.Length > 0 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+            ? key
+            : Quote(key);
+    }
+
+    // toml 基本字符串：反斜杠和引号要转义；换行等控制字符直接写进去是非法 toml，须走 \n 或 \uXXXX
+    private static string Quote(string s)
+    {
+        var sb = new StringBuilder(s.Length + 2).Append('"');
+        foreach (var c in s)
+            switch (c)
+            {
+                case '\\': sb.Append(@"\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case <= (char)0x1f or (char)0x7f: sb.Append($"\\u{(int)c:x4}"); break;
+                default: sb.Append(c); break;
+            }
+
+        return sb.Append('"').ToString();
+    }
+}

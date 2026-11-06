@@ -222,6 +222,95 @@ public class ConfigTests
         Assert.Throws<ConfigException>(() => config.Set("node", new { Name = (string?)null }));
     }
 
+    [Fact]
+    public void 写入_Section实例段名不进树_写后仍可整段读回()
+    {
+        var config = LoadTOML("[extra]\nname = \"x\"\n");
+
+        config.Set("extra", new ExtraOptions { Name = "y" });
+
+        var extra = config.Get<ExtraOptions>("extra"); // 若段名进了树，这里会抛 not writable
+        Assert.Equal("y", extra.Name);
+        Assert.Equal("extra", extra.SectionName);
+    }
+
+    // ---- 校验与模板 ----
+
+    [Fact]
+    public void 校验_必填缺失_一次报全()
+    {
+        // Name 是空串、Host 是纯空白：两种"缺"都要报，且一次报全
+        var section = new TemplateOptions { Host = "   " };
+        var e = Assert.Throws<ConfigException>(section.Validate);
+        Assert.Equal("tpl", e.Path);
+        Assert.Contains("'tpl.name' is required", e.Message);
+        Assert.Contains("'tpl.host' is required", e.Message);
+    }
+
+    [Fact]
+    public void 校验_必填齐全_通过()
+    {
+        // Connections 是值类型，标了 Required 也不查——这条断言锁的就是这个语义
+        new TemplateOptions { Name = "game", Host = "10.0.0.1" }.Validate();
+    }
+
+    [Fact]
+    public void 模板_注释加声明默认值_子表后置()
+    {
+        // 传入实例的 Name 故意覆盖过：模板要的是声明时的默认值，不是实例值
+        // 行尾归一化：模板用平台行尾，比较用 LF
+        var text = new TemplateOptions { Name = "被覆盖的值" }.Template()
+            .Replace("\r\n", "\n").TrimEnd('\n');
+
+        Assert.Equal("""
+            [tpl]
+            # 服务器名（必填）
+            name = ""
+            # 服务地址（必填）
+            host = ""
+            # 平台
+            platform = "pc"
+            # 节点类型
+            type = "Game"
+            # 连接数（必填）
+            connections = 8
+            # 标签
+            tags = ["a", "b"]
+            # 备注
+            note = "a\"b\\c\td"
+            hidden = "h"
+
+            [tpl.cluster]
+            "db.server" = "10.0.0.2"
+            game = "10.0.0.1"
+            """, text);
+    }
+
+    [Fact]
+    public void 模板_无参构造缺失_退回实例值()
+    {
+        // 只有带参构造的类型造不出"声明默认值"，退回当前实例的值，模板照样出
+        var text = new NoDefaultOptions("v").Template().Replace("\r\n", "\n");
+        Assert.Contains("[nodefault]", text);
+        Assert.Contains("label = \"v\"", text);
+    }
+
+    [Fact]
+    public void 模板_中文值_原样进toml_装回读出同值()
+    {
+        var template = new ChineseOptions().Template();
+
+        // 中文默认值原样落进模板：toml 基本串只禁控制字符，中文不该被转成 \uXXXX
+        Assert.Contains("name = \"游戏服一区\"", template);
+        Assert.Contains("\"中心\" = \"10.0.0.1\"", template); // 中文键不是合法裸键，加引号后仍是合法 toml
+        Assert.Contains("# 服务器名，中文照常", template); // 说明注释行也照常出中文
+
+        // 模板本身是合法 toml：装回来整段绑定，值一字不差
+        var back = LoadTOML(template).Get<ChineseOptions>();
+        Assert.Equal("游戏服一区", back.Name);
+        Assert.Equal("10.0.0.1", back.Cluster["中心"]);
+    }
+
     // ---- 段读取 ----
 
     [Fact]
@@ -304,10 +393,53 @@ public class ConfigTests
         var extra = config.Get<ExtraOptions>("extra");
 
         Assert.Equal("x", extra.Name);
+        Assert.Equal("extra", extra.SectionName); // 段名是类型声明的，不从配置里读
         Assert.Equal(2L, extra.Extra["weight"]);
         Assert.Equal(2, extra.Get<int>("weight"));
         Assert.Equal("a,b", extra.Get<string>("tags"));
         Assert.Equal(9, extra.Get("missing", 9)); // key 不存在走默认
+    }
+
+    [Fact]
+    public void 段读取_无路径重载_段名从类型上取()
+    {
+        var config = LoadTOML("[extra]\nname = \"x\"\n");
+        var extra = config.Get<ExtraOptions>(); // 不传路径，读 ExtraOptions 声明的 "extra" 段
+        Assert.Equal("x", extra.Name);
+    }
+
+    [Fact]
+    public void 段读取_无路径重载_段不存在仍报路径错()
+    {
+        var config = LoadTOML("");
+        var e = Assert.Throws<ConfigException>(() => config.Get<ExtraOptions>());
+        Assert.Equal("extra", e.Path); // 报错里的路径就是类型声明的段名
+    }
+
+    [Fact]
+    public void 段读取_无路径TryGet_段不存在返回false()
+    {
+        var config = LoadTOML("");
+        Assert.False(config.TryGet<ExtraOptions>(out var extra));
+        Assert.Null(extra);
+    }
+
+    // 故意声明空段名的类型：只在下面一条测试里用
+    private sealed record EmptyNameOptions : Section
+    {
+        public override string SectionName => "";
+
+        public string Name { get; init; } = "";
+    }
+
+    [Fact]
+    public void 段读取_无路径重载_空段名门口拦下()
+    {
+        var config = LoadTOML("");
+        // 段名按类型缓存，首次访问就把空段名拦下；外层是静态字段初始化的固定包装
+        var e = Assert.Throws<TypeInitializationException>(() => config.Get<EmptyNameOptions>());
+        var inner = Assert.IsType<ConfigException>(e.InnerException);
+        Assert.Contains("EmptyNameOptions", inner.Message); // 错误要点名是哪个类型
     }
 
     [Fact]

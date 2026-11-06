@@ -8,39 +8,38 @@ public sealed record NodeSection : Section
 {
     public const string ConfigName = "node";
 
-    // server type
+    // 段名与 ConfigName 同源：静态调用点用常量，经实例读用这个
+    public override string SectionName => ConfigName;
+
+    [Desc("server type", Required = true)]
     public string Type { get; init; } = "";
 
-    // server id
+    [Desc("server id")]
     public int Id { get; init; }
 
-    // server name
+    [Desc("server name", Required = true)]
     public string Name { get; init; } = "";
 
     // start mode(从命令行传入;配置文件里写了会被命令行的值覆盖)
+    [Desc("start mode")]
     public string Mode { get; init; } = Modes.Run;
 
-    // admin port
+    [Desc("admin port")]
     public int AdminPort { get; init; }
 
-    // 是否后台运行
+    [Desc("daemon")]
     public bool Daemon { get; init; }
 
-    // 要加载的程序清单配置文件
+    [Desc("manifest file", Required = true)]
     public string Manifest { get; init; } = "";
 
-    // 校验 [node] 配置是否合法
-    public void Validate()
+    // 校验 [node] 配置是否合法（必填项走 Desc 注解，范围类检查在这里补）
+    public override void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Type))
-            throw new Exception("'node.type' is required.");
-        if (string.IsNullOrWhiteSpace(Name))
-            throw new Exception("'node.name' is required.");
-        if (string.IsNullOrWhiteSpace(Manifest))
-            throw new Exception("'node.manifest' is required.");
+        base.Validate();
         if (Id <= 0)
-            throw new Exception("'node.id' must be greater than 0.");
+            throw new ConfigException("'node.id' must be greater than 0", "node.id");
         if (AdminPort <= 0)
-            throw new Exception("'node.adminPort' must be greater than 0.");
+            throw new ConfigException("'node.adminPort' must be greater than 0", "node.adminPort");
     }
 }
