@@ -114,15 +114,16 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 配置装载（conf/node.toml）
 → manifest 装载业务程序集（AppLoader，可热更的 ALC）
 → 扫 [Service] 登记
-→ 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿组件/服务两桶清单
+→ 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿服务/配置两份清单
 → 闭包补全 + 累计权重排序（权重是启动顺序的唯一指标：被依赖方吃进依赖方的累计，累计大的先起；成环启动即报错，XIS 同款算法）
 → 按序逐个 Services.New → 挂住进程（Ctrl+C / SIGTERM / 框架内部 Stop 三源汇一，管理口以后接）
 ```
 
-编排语义要点：清单只报 kind 字符串——组件桶只报名字（一个名字代表一捆，捆绑在组件自己的
-`[Service(Depends)]` 里），服务桶条目可带参数与条目级依赖；`Depends` 条目级覆盖为**替换**语义；
+编排语义要点：清单只报 kind 字符串，服务条目可带参数与条目级依赖；`Depends` 条目级覆盖为**替换**语义；
 闭包拉进的未列依赖自动补全、与显式重合去重；kind 没登记 / 依赖非单例 / 重复列举 / 成环，
-启动期报错。Init 按依赖顺序逐个调用，与消息分发一起是下一前沿。
+启动期报错。配置桶只记文件路径（装载顺序 = 书写顺序，后装的盖先装的）。组件不是框架概念：
+一个组件 = 一个锚服务 + 点前缀 kind + 静态门面（作者模式），报名走服务桶。Init 按依赖顺序逐个调用，
+与消息分发一起是下一前沿。
 
 ### 编排器与部署模型
 
@@ -135,7 +136,7 @@ public sealed class Orchestrator : IOrchestrator
 {
     public Orchestration Orchestrate() =>
         new Orchestration()
-            .Components(c => c.Add("Aix.AdminConsole"))
+            .Conf(c => c.Include("conf/db.toml"))
             .Services(s =>
             {
                 s.Add("game.Agent", "game.Alliance");

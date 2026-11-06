@@ -4,7 +4,7 @@ aix 的运行观察场：一个最小的"业务侧"，把整套框架从命令�
 
 ## 结构
 
-- `src/`：demo 服务与消息，以及编排器 `Orchestrator`（实现 IOrchestrator，报本节点的组件/服务清单）。编译出 Aix.Demo.dll，部署时整只放运行树的 `apps/`，由 manifest 声明、装载管线装进热更 ALC
+- `src/`：demo 服务与消息，以及编排器 `Orchestrator`（实现 IOrchestrator，报本节点的服务与配置清单）。编译出 Aix.Demo.dll，部署时整只放运行树的 `apps/`，由 manifest 声明、装载管线装进热更 ALC
 - `conf/demo.toml`：节点配置（[node] 与 [logging]）
 - `deploy.sh`：把各工程产物组装成可运行目录 `artifacts/demo/`
 

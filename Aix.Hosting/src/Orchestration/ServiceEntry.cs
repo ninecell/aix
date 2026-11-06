@@ -4,7 +4,7 @@ namespace Aix.Hosting.Orchestration;
 // kind 只用字符串、不引用服务类:清单会被长期持有,一旦引用业务类型,
 // 旧程序集就被钉在内存里,热更每换一版漏一版。
 // 写 kind 的三种姿势:s.Add<Agent>()(类型直装,最常用)、裸串 s.Add("game.Agent")、
-// Kind.Of<Agent>()(凡是要"字符串"的位置用它:depends 数组、组件桶)。
+// Kind.Of<Agent>()(凡是要"字符串"的位置用它:depends 数组)。
 // 三者在编排器里都经手即焚,清单里落下的永远是字符串,不钉业务程序集
 public sealed class ServiceEntry
 {

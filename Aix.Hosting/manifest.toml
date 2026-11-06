@@ -1,0 +1,17 @@
+# manifest.toml -- 节点程序集加载清单
+
+# libs:组件、库、第三方依赖，可为空。
+# 所有 libs 下的程序集，将会由统一的 LibLoader 装进单独的 ALC
+# 可按需分组,组名自己起
+# libs 下的程序集不支持热更
+[libs]
+# example
+# common = [ "libs/db.dll", "libs/MySqlConnector.dll" ]
+
+# apps:各节点类型的业务 dll，不能为空
+# app的程序集，会由 AppLoader 装进可卸载的 ALC,可热更
+# 键是节点类型名,跟节点配置 [node] type 对上,一个类型一个进程
+[apps]
+# example
+# game = [ "apps/game.dll",]
+

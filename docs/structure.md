@@ -168,7 +168,7 @@ public sealed class Orchestrator : IOrchestrator
 {
     public Orchestration Orchestrate() =>
         new Orchestration()
-            .Components(c => c.Add("Aix.AdminConsole"))   // 组件桶：基础设施，只报名字
+            .Conf(c => c.Include("conf/db.toml"))          // 配置桶：额外装载的配置文件
             .Services(s =>
             {
                 s.Add("demo.Agent", "demo.Counter");      // 服务桶：本节点的业务
@@ -187,9 +187,10 @@ public sealed class Orchestrator : IOrchestrator
   （共享库里放编排器会跟节点工程的撞上，当场拦住）；要求 public 无参构造；
 - **调用一次即弃**：`Orchestrate()` 返回后实例与类型即弃，框架长期持有的只有清单里的
   kind 字符串等纯数据——不钉住业务程序集，热更的路不被框架自己堵死；
-- **两桶底下同一条路**：组件和服务都是 kind 字符串，框架统一按 `[Service(Depends)]`
-  展开闭包、按累计权重排序后按序 `Services.New`；组件是一个名字代表一捆，捆绑关系写在组件
-  自己代码的 `[Service(Depends)]` 里，清单只报名字；
+- **没有组件桶**：组件不进框架词表，它是作者模式——锚服务 + 点前缀 kind + 静态门面，
+  捆绑写在锚服务自己的 `[Service(Depends)]` 里；报名走服务桶，配置走配置桶；
+- **配置桶只记账**：记要额外装载的配置文件路径，装载顺序 = 书写顺序、后装的盖先装的，
+  装载是 Booter 的事；
 - **闭包补全**：清单没列的依赖自动拉起；显式列出与闭包拉进重合时去重（显式条目带它的参数）；
 - **条目级 `Depends` 为替换语义**：条目上写了就替换该服务特性里的 `Depends`；
 - 对账错误启动期报清楚：kind 没登记（报出被谁引用）、依赖非单例、同一服务列两次、
@@ -217,8 +218,12 @@ public sealed class Orchestrator : IOrchestrator
 
 ## 决定记录
 
+- **2026-11-05 · 组件桶删除，编排清单 = 服务 + 配置两份**：组件不进框架词表，它是作者
+  模式——锚服务 + 点前缀 kind + 静态门面，报名走服务桶、配置走配置桶；配置桶记账不装载
+  （`c.Include(path)` 只记路径，装载顺序 = 书写顺序，后装的盖先装的，装载归 Booter）。
+  作废：编排器里的 Components 桶与"组件是一个名字代表一捆"的说法。
 - **2026-11-04 · 编排放进业务工程，载体定为 IOrchestrator 普通类**：每个业务工程一个
-  `IOrchestrator` 实现（`Orchestrate()` 返回组件/服务两桶清单），随工程一起编译、随业务
+  `IOrchestrator` 实现（`Orchestrate()` 返回服务/配置两份清单），随工程一起编译、随业务
   程序集一起被装载；框架装载完程序集后扫描——有且只有一个，调一次即弃，长期只留 kind
   字符串等纯数据（不钉住业务程序集，热更不被框架堵死）。启动顺序由框架从 `[Service(Depends)]`
   算：闭包补全 → 累计权重排序（成环启动即报错）→ 按序 `Services.New`。`manifest.toml` 与

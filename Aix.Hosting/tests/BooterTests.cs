@@ -32,7 +32,7 @@ public class BooterTests
             adminPort = 8500
             manifest = "manifest.toml"
             """);
-        // SampleBoot 里有编排器(组件桶报 sample.Hub,服务桶只报 sample.Agent)
+        // SampleBoot 里有编排器(服务桶只报 sample.Agent)
         // 和一对服务(sample.Agent 依赖 sample.Counter)
         File.WriteAllText(Path.Combine(dir, "manifest.toml"), $"""
             [boot]
@@ -58,7 +58,7 @@ public class BooterTests
         Assert.Contains("SampleBoot", AppLoader.RunningGroups);
 
         // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面。
-        // 组件桶(sample.Hub)不进启动清单:组件与服务怎么合,后面再讨论
+        // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)
         // (服务实例的构造顺序记在样例的 BootOrder.Order 里,测试不引用样例工程,用反射读)
         Assert.Equal(["sample.Counter", "sample.Agent"], TryOrder());
     }

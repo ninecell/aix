@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using Aix.Core;
 using Aix.Core.Service;
+using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
 using Aix.Hosting.Orchestration;
@@ -56,11 +57,23 @@ internal sealed class Booter
         return AppLoader.Assemblies();
     }
 
+    private static async Task StartCoreServices()
+    {
+        // admin console
+        await Services.New<AdminConsole>();
+
+        // service manager
+        await Services.New<ServiceManager>();
+    }
+
     // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
     internal async Task<int> Run()
     {
         // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾
         using var gate = new StopGate();
+
+        // start admin console
+        await Services.New<AdminConsole>();
 
         var assemblies = LoadAssemblies();
         var ordered = MakePlan(assemblies);
@@ -89,9 +102,8 @@ internal sealed class Booter
     {
         // assemblies 只包含业务程序集
         // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
-        // 后续如果还有 aix 组件，里面也有 service 需要扫描的话
-        // 还得再想办法
-        List<Assembly> composed = [.. assemblies, typeof(Booter).Assembly];
+        // 后续如果还有 aix 组件，里面也有 service 需要扫描的话, 还得再想办法
+        List<Assembly> composed = [.. assemblies];
         var metas = Services.Discover(composed);
 
         // 编排器在业务程序集里,有且只有一个;清单是纯数据(kind 字符串/条目级依赖与权重),
@@ -101,7 +113,6 @@ internal sealed class Booter
         if (orchestration is null)
             throw new Exception("Orchestrate() returned null");
 
-        // 组件不进这里的 entries:组件与服务怎么合,后面再讨论
         List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
         return StartupOrder.Expand(entries, metas);
     }
