@@ -19,14 +19,16 @@ internal static class OrchestratorFinder
             if (typeof(IOrchestrator).IsAssignableFrom(type)) found.Add(type);
         }
 
-        if (found.Count == 0)
-            throw new Exception(
-                $"no IOrchestrator in the loaded assemblies, implement one in the node project ({scanned} types scanned)");
-
-        if (found.Count > 1)
-            throw new Exception(
-                $"duplicate IOrchestrator: {found[0].FullName} and {found[1].FullName}, " +
-                "keep exactly one in the loaded assemblies (shared libraries must not have one)");
+        switch (found.Count)
+        {
+            case 0:
+                throw new Exception(
+                    $"no IOrchestrator in the loaded assemblies, implement one in the node project ({scanned} types scanned)");
+            case > 1:
+                throw new Exception(
+                    $"duplicate IOrchestrator: {found[0].FullName} and {found[1].FullName}, " +
+                    "keep exactly one in the loaded assemblies (shared libraries must not have one)");
+        }
 
         var orchestratorType = found[0];
         // 开放泛型造不出实例,拦在这里,别让 Activator 抛一堆反射细节

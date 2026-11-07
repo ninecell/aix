@@ -4,14 +4,26 @@ namespace Aix.Hosting;
 
 // 节点(server)信息模块
 
-public class Node
+public static class Node
 {
     private static NodeSection? Current { get; set; }
+
+    internal static void Check()
+    {
+        Current ??= Configure.Get<NodeSection>();
+        Current.Validate();
+    }
 
     public static string Name()
     {
         Current ??= Configure.Get<NodeSection>();
         return Current.Name;
+    }
+
+    public static string Type()
+    {
+        Current ??= Configure.Get<NodeSection>();
+        return Current.Type;
     }
 
     // 获取启动模式
@@ -25,5 +37,12 @@ public class Node
     {
         Current ??= Configure.Get<NodeSection>();
         Configure.Set($"{Current.SectionName}.mode", mode);
+    }
+
+    // 获取本节点的 manifest 文件路径
+    public static string Manifest()
+    {
+        Current ??= Configure.Get<NodeSection>();
+        return Current.Manifest;
     }
 }

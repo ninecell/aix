@@ -234,7 +234,7 @@ public class ConfigTests
         Assert.Equal("extra", extra.SectionName);
     }
 
-    // ---- 校验与模板 ----
+    // ---- 校验与样本 ----
 
     [Fact]
     public void 校验_必填缺失_一次报全()
@@ -255,11 +255,11 @@ public class ConfigTests
     }
 
     [Fact]
-    public void 模板_注释加声明默认值_子表后置()
+    public void 样本_注释加声明默认值_子表后置()
     {
-        // 传入实例的 Name 故意覆盖过：模板要的是声明时的默认值，不是实例值
-        // 行尾归一化：模板用平台行尾，比较用 LF
-        var text = new TemplateOptions { Name = "被覆盖的值" }.Template()
+        // 传入实例的 Name 故意覆盖过：样本要的是声明时的默认值，不是实例值
+        // 行尾归一化：样本用平台行尾，比较用 LF
+        var text = new TemplateOptions { Name = "被覆盖的值" }.Sample()
             .Replace("\r\n", "\n").TrimEnd('\n');
 
         Assert.Equal("""
@@ -280,6 +280,7 @@ public class ConfigTests
             note = "a\"b\\c\td"
             hidden = "h"
 
+            # 集群表
             [tpl.cluster]
             "db.server" = "10.0.0.2"
             game = "10.0.0.1"
@@ -287,28 +288,92 @@ public class ConfigTests
     }
 
     [Fact]
-    public void 模板_无参构造缺失_退回实例值()
+    public void 样本_无参构造缺失_退回实例值()
     {
-        // 只有带参构造的类型造不出"声明默认值"，退回当前实例的值，模板照样出
-        var text = new NoDefaultOptions("v").Template().Replace("\r\n", "\n");
+        // 只有带参构造的类型造不出"声明默认值"，退回当前实例的值，样本照样出
+        var text = new NoDefaultOptions("v").Sample().Replace("\r\n", "\n");
         Assert.Contains("[nodefault]", text);
         Assert.Contains("label = \"v\"", text);
     }
 
     [Fact]
-    public void 模板_中文值_原样进toml_装回读出同值()
+    public void 样本_中文值_原样进toml_装回读出同值()
     {
-        var template = new ChineseOptions().Template();
+        var sample = new ChineseOptions().Sample();
 
-        // 中文默认值原样落进模板：toml 基本串只禁控制字符，中文不该被转成 \uXXXX
-        Assert.Contains("name = \"游戏服一区\"", template);
-        Assert.Contains("\"中心\" = \"10.0.0.1\"", template); // 中文键不是合法裸键，加引号后仍是合法 toml
-        Assert.Contains("# 服务器名，中文照常", template); // 说明注释行也照常出中文
+        // 中文默认值原样落进样本：toml 基本串只禁控制字符，中文不该被转成 \uXXXX
+        Assert.Contains("name = \"游戏服一区\"", sample);
+        Assert.Contains("\"中心\" = \"10.0.0.1\"", sample); // 中文键不是合法裸键，加引号后仍是合法 toml
+        Assert.Contains("# 服务器名，中文照常", sample); // 说明注释行也照常出中文
 
-        // 模板本身是合法 toml：装回来整段绑定，值一字不差
-        var back = LoadTOML(template).Get<ChineseOptions>();
+        // 样本本身是合法 toml：装回来整段绑定，值一字不差
+        var back = LoadTOML(sample).Get<ChineseOptions>();
         Assert.Equal("游戏服一区", back.Name);
         Assert.Equal("10.0.0.1", back.Cluster["中心"]);
+    }
+
+    [Fact]
+    public void 样本_多行Desc_逐行加井号_空行只出井号()
+    {
+        // Desc 值带换行（源文件是 CRLF 时 raw string 会原样带 \r\n）：逐行加 # 前缀，空行只出一个 #，
+        // 否则第二行起裸进 toml 就不是注释了；整份样本先归一 \r\n 再比，期望串用显式 \n
+        var text = new MultilineOptions().Sample().Replace("\r\n", "\n");
+
+        Assert.Contains("# first line\n#\n# last line\nname = \"v\"", text);
+    }
+
+    [Fact]
+    public void 样本_显式回车换行Desc_归一后逐行注释()
+    {
+        // 归一完的整份样本里不允许再出现 \r（值里的 \r 由 Quote 转义成字面 \\r，注释走这里的归一）
+        var text = new CrlfOptions().Sample().Replace("\r\n", "\n");
+
+        Assert.Contains("# first\n# second\nname = \"v\"", text);
+        Assert.DoesNotContain("\r", text);
+    }
+
+    [Fact]
+    public void 样本_标量类型全族_各自按toml写法输出()
+    {
+        // char/Guid/日期时间族/TimeSpan 出带引号串（"O"/"c" 格式），数值裸出；
+        // DateOnly/TimeOnly 不加引号的裸串要么不是合法 toml 值，要么被解析成本地日期/时间而非字符串，往返就断了
+        var text = new ScalarOptions().Sample().Replace("\r\n", "\n").TrimEnd('\n');
+
+        Assert.Equal("""
+            [scalar]
+            letter = "A"
+            flag = false
+            id = "01234567-89ab-cdef-0123-456789abcdef"
+            moment = "2026-11-07T09:30:05.0000000Z"
+            shifted = "2026-11-07T09:30:05.0000000+08:00"
+            day = "2026-11-07"
+            clock = "09:30:05.0000000"
+            span = "01:02:03"
+            ratio = 1.5
+            amount = 12.75
+            big = 9000000000
+            """, text);
+    }
+
+    [Fact]
+    public void 样本_null默认值与复杂元素数组不进样本_空数组出空数组()
+    {
+        var text = new SkipOptions().Sample().Replace("\r\n", "\n").TrimEnd('\n');
+
+        Assert.Equal("""
+            [skip]
+            tags = []
+            """, text); // Absent 是 null 没出，Nodes 元素是对象整键没出
+    }
+
+    [Fact]
+    public void 样本_无参构造抛异常_退回实例值()
+    {
+        // "没有无参构造"退路已有 NoDefaultOptions 锁；这条锁的是"无参构造存在但自己抛了"
+        var text = new ThrowingOptions("v").Sample().Replace("\r\n", "\n");
+
+        Assert.Contains("[throwing]", text);
+        Assert.Contains("label = \"v\"", text);
     }
 
     // ---- 段读取 ----

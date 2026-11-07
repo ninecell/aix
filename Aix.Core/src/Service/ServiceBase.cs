@@ -1,7 +1,9 @@
-﻿using Aix.Core.Messaging;
+﻿using System.Reflection;
+using Aix.Core.Messaging;
 using Aix.Core.Reloading;
+using Aix.Core.Runtime;
+using Aix.Logging;
 using Microsoft.Extensions.Logging;
-using Proto;
 
 // ReSharper disable UnusedMember.Global
 
@@ -15,13 +17,27 @@ namespace Aix.Core.Service;
 
 public abstract class ServiceBase
 {
-    protected internal IContext ActorContext { get; internal set; } = null!;
-    protected internal ILogger Logger { get; internal set; } = null!;
+    protected internal ILogger Log { get; private set; } = null!;
+    protected Context Ctx { get; private set; } = null!;
 
     // Store 的 id 保持 0, 业务层可以从1开始
     [Reloadaware(Tips = "需要做数据迁移")]
     [StateField(Id = 0)]
     protected StateStore Store { get; set; } = new();
+
+    // 服务对象在创建之后自身初始化的回调
+    // 一般可用来在本方法内进行配置检查之类的操作
+    protected internal virtual void Setup(Context ctx)
+    {
+        Ctx = ctx;
+        // logger 的名字决定怎么给这个服务调级别: [logging.level] 配置和 Logger.SetLevel 都是从名字开头起,
+        // 按点号一段一段往短了匹配(配 Game.Room 就管得到 Game.Room.room-5)。
+        // 所以服务种类(kind)必须放在名字最前面, 实例相关的部分(identity、以后要加的 PID 等)用点号接在后面;
+        // 要是把 PID 放在最前面(如 $123.Game.Room), 按种类配的级别就全都匹配不上了。
+        // 现在用的冒号也有这个问题: Game.Room:room-5 除了写全名能命中, 只会按 Game 匹配, 配 Game.Room 管不到它
+        Log = Logger.Create($"{ctx.Kind}:{ctx.Identity}");
+        SetupConfig(this);
+    }
 
     // 服务自身初始化方法
     // 推荐在本方法中只做自身初始化相关的工作
@@ -54,5 +70,16 @@ public abstract class ServiceBase
     // 会被 aix 框架 并发 调用
     protected virtual void Exit()
     {
+    }
+
+    private void SetupConfig(ServiceBase service)
+    {
+        // TODO 如果有配置，则检查配置
+        var type = GetType();
+        var attr = type.GetCustomAttribute<ServiceAttribute>(false);
+        var conf = attr!.Conf;
+
+        if (conf is null) return;
+
     }
 }

@@ -1,4 +1,5 @@
-﻿using ActorContext = Proto.IContext;
+﻿using Aix.Core.Messaging;
+using ActorContext = Proto.IContext;
 
 namespace Aix.Core.Runtime;
 
@@ -6,7 +7,19 @@ namespace Aix.Core.Runtime;
 
 public partial class Runtime
 {
-    private Task Dispatch(ActorContext context)
+    // 找到这条消息的处理方法, 调用它; 有人在等回信, 就把返回值回给它。
+    // 这里不接异常: 出错交给 ReceiveAsync 统一处理
+    private async Task Dispatch(ActorContext context)
+    {
+        // 生命周期消息(Started、Stopping 等)的处理还没做, 先跳过
+        if (context.Message is not Request request) return;
+
+        var reply = await Handle(request);
+        if (reply is not null && context.Sender is not null) context.Respond(reply);
+    }
+
+    // 调用业务处理方法(handler 表还没做)
+    private Task<Response?> Handle(Request request)
     {
         throw new NotImplementedException();
     }

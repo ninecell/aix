@@ -7,7 +7,7 @@ using Xunit;
 namespace Aix.Hosting.Tests;
 
 // [logging] 段：日志配置的默认值只有 LoggerSection 这一份（Aix.Logging 只消费不持有默认值），
-// 这里锁默认值的字面、证明生成的模板装得回去、默认格式真的照默认模板渲染
+// 这里锁默认值的字面、证明生成的样本装得回去、默认行格式真的照默认模板渲染
 public sealed class LoggerSectionTests
 {
     [Fact]
@@ -24,12 +24,14 @@ public sealed class LoggerSectionTests
     }
 
     [Fact]
-    public void 模板_生成的toml装回配置树_绑定结果与默认一致()
+    public void 样本_生成的toml装回配置树_绑定结果与默认一致()
     {
-        // 生成的模板里 [logging.level] 是个空表头：装回去要能绑定成空字典（模板必须装得回去才算数）。
-        // Template 属性把基类的 Template() 方法从这个类型的名字里遮掉了,生成模板得经 Section 类型调。
+        // 生成的样本里 [logging.level] 是个空表头：装回去要能绑定成空字典（样本必须装得回去才算数）。
         // 不能整个 Assert.Equal:record 相等按字段比,Level/Extra 字段是字典(不重写 Equals,引用不同即不等)
-        var toml = ((Section)LoggerSection.Default).Template();
+        var toml = LoggerSection.Default.Sample();
+
+        // 字典属性的 Desc 也要出注释：Level 默认空字典，没有这行 [logging.level] 就只剩个空表头
+        Assert.Contains("# level table", toml);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
         var space = Config.Load(stream);
         var bound = space.Get<LoggerSection>();

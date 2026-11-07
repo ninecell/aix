@@ -24,10 +24,9 @@ public static class Services
     {
         // 起服务只认登记表: 表里没有 = 还没 Discover, 在门口报清楚,
         // 好过 spawn 进 Runtime 深处才炸(Runtime ctor 查的是同一张表)
-        if (!Meta.Get<T>(out var meta))
-            throw new Exception($"Service not registered: {typeof(T).FullName}, run Discover first");
-
-        return Spawn(meta.Kind, identity, args, typeof(T).FullName);
+        return !Meta.Get<T>(out var meta)
+            ? throw new Exception($"Service not registered: {typeof(T).FullName}, run Discover first")
+            : Spawn(meta.Kind, identity, args, typeof(T).FullName);
     }
 
 
@@ -36,10 +35,9 @@ public static class Services
     // args 的注意事项见上面的重载: 框架长期持有, 对象图里不能有业务模块的类型
     public static Task<Reference> New<T>(object? args = null) where T : ServiceBase
     {
-        if (!Meta.Get<T>(out var meta))
-            throw new Exception($"Service not registered: {typeof(T).FullName}, run Discover first");
-
-        return New<T>(Identity.Next(meta), args);
+        return !Meta.Get<T>(out var meta)
+            ? throw new Exception($"Service not registered: {typeof(T).FullName}, run Discover first")
+            : New<T>(Identity.Next(meta), args);
     }
 
     // 按 kind 起服务:编排清单(orchestration)里只有 kind 字符串,框架侧拿不到类型。
@@ -47,10 +45,9 @@ public static class Services
     // args 的注意事项见上面的重载: 框架长期持有, 对象图里不能有业务模块的类型
     public static Task<Reference> New(string kind, object? args = null)
     {
-        if (!Meta.Get(kind, out var meta))
-            throw new Exception($"Service not registered: {kind}, run Discover first");
-
-        return Spawn(kind, Identity.Next(meta), args, null);
+        return !Meta.Get(kind, out var meta)
+            ? throw new Exception($"Service not registered: {kind}, run Discover first")
+            : Spawn(kind, Identity.Next(meta), args, null);
     }
 
     // spawn 核心:三处 New 的公共路径
@@ -74,14 +71,11 @@ public static class Services
         // 以后 Runtime 接上生命周期时, 不能让这种没 New 成功的实例跑服务的 Init/Stop(比如加载数据、存盘),
         // 否则输掉的这一份会去初始化、甚至用空数据覆盖赢的那一份存的盘
         var reference = new Reference(kind, identity, pid);
-        if (!Reference.TryAdd(reference))
-        {
-            await System.Root.StopAsync(pid);
-            throw AlreadyExists(kind, identity, className);
-        }
+        if (Reference.TryAdd(reference)) return reference;
+        await System.Root.StopAsync(pid);
+        throw AlreadyExists(kind, identity, className);
 
         // TODO 发送 Init 命令,让服务完成自身初始化
-        return reference;
     }
 
     private static Exception AlreadyExists(string kind, Identity identity, string? className)

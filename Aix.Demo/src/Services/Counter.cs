@@ -13,6 +13,6 @@ public sealed class Counter : ServiceBase
         var bucket = Store.Of("counters");
         var current = bucket.Get<int>(key);
         bucket.Add(key, current + 1);
-        Logger.Info($"counter {key} = {current + 1}");
+        Log.Info($"counter {key} = {current + 1}");
     }
 }

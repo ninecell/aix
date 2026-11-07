@@ -26,7 +26,11 @@ public sealed record LoggerSection : Section, ILoggerOptions
     ///     管不到 ProtoBuf；同时命中好几条时，写得最长的那条生效；类别名不分大小写。设为 None 表示该类别一条都不写。
     ///     类别名里带 "." 时要加引号，如 "Proto.Cluster" = "info"，不加引号 TOML 会把它拆成多层表。
     /// </summary>
-    [Desc("level table, \"default\" = global, none = mute")]
+    [Desc("""
+        level table, "default" = global
+        other keys are category names: dot-prefix match, longest wins, case-insensitive
+        value is a level name: trace / debug / info / warn / error / fatal
+        """)]
     public Dictionary<string, Level> Level { get; init; } = [];
 
     /// <summary>是否输出到控制台（标准输出）。默认输出。</summary>
@@ -44,9 +48,7 @@ public sealed record LoggerSection : Section, ILoggerOptions
     ///     结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
     [Desc("line template, must contain {Message}")]
-    // new:配置键 template(接口形状)与基类生成模板的 Template() 方法同名,属性把方法从这个类型的静态名字里遮掉;
-    // 要生成模板得经 Section 类型调,如 ((Section)section).Template()
-    public new string Template { get; init; } =
+    public string Template { get; init; } =
         "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path" /> 为空时不写文件。</summary>

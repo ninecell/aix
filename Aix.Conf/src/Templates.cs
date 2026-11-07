@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Aix.Conf;
 
-/// <summary>把配置段渲染成 toml 模板——Section.Template() 的实现在这。不改动传入的配置段实例。</summary>
+/// <summary>把配置段渲染成 toml 样本——Section.Sample() 的实现在这。不改动传入的配置段实例。</summary>
 internal static class Templates
 {
     // 默认值取属性声明时的初始值，新实例才有；没有无参构造、或无参构造自己抛了，退回当前实例
@@ -35,28 +35,38 @@ internal static class Templates
     {
         sb.AppendLine($"[{path}]");
 
-        List<(string key, object value)> tables = [];
+        List<(string key, object value, DescAttribute? desc)> tables = [];
         foreach (var (key, value, desc) in Section.Entries(container))
         {
-            if (value is null) continue; // toml 没有 null，没默认值的键不进模板
+            if (value is null) continue; // toml 没有 null，没默认值的键不进样本
             if (FormatValue(value) is { } inline)
             {
-                if (desc is { } d)
-                    sb.AppendLine($"# {d.Value}{(d.Required ? "（必填）" : "")}");
+                AppendComment(sb, desc);
                 sb.AppendLine($"{TomlKey(key)} = {inline}");
                 continue;
             }
 
-            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过
-            if (value is not IList) tables.Add((key, value));
+            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过；Desc 跟着走，子表头上方也要出注释
+            if (value is not IList) tables.Add((key, value, desc));
         }
 
-        foreach (var (key, value) in tables)
+        foreach (var (key, value, desc) in tables)
         {
             sb.AppendLine();
+            AppendComment(sb, desc);
             // path 逐段在拼的时候就走完 TomlKey：键带点只会被引号包住，不会被误当层级
             AppendBody(sb, value, $"{path}.{TomlKey(key)}");
         }
+    }
+
+    // 说明注释，标量键与子表头共用：Desc 值可以多行，逐行加 # 前缀（空行只出一个 #），
+    // 否则第二行起裸进 toml 就不是注释了；先归一 \r\n，raw string 在 CRLF 源文件里会原样带进 \r
+    private static void AppendComment(StringBuilder sb, DescAttribute? desc)
+    {
+        if (desc is not { } d) return;
+        var text = d.Required ? $"{d.Value}（必填）" : d.Value;
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+            sb.AppendLine(line.Length == 0 ? "#" : $"# {line}");
     }
 
     // 值装得下一行就给出 toml 写法，装不下返回 null 交给子表逻辑

@@ -11,16 +11,31 @@ public abstract class Message
     // 计时器能接受的最长时间(约 49.7 天); 再长, proto 新建计时器时会抛参数越界
     internal static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    // 把 proto 返回的原始结果变成 Task<T>:要么是 T,要么带着异常
+    // 把 proto 返回的原始结果变成 Task<T>: 要么是 T, 要么带着 CallException。
+    // 没拿到结果的四种情况统一成 CallException, 调用方只需要认这一种异常。
+    // 异常文字里的 {this} 是被调用的那个服务的引用(目前只有 Reference 继承 Message), 打印出来是 kind:identity
     private async Task<T> Unwrap<T>(Task<MessageEnvelope> raw) where T : Response
     {
-        // 超时、目标不存在的异常从这里抛出
-        var msg = MessageEnvelope.UnwrapMessage(await raw);
+        object? msg;
+        try
+        {
+            msg = MessageEnvelope.Unwrap(await raw);
+        }
+        catch (TimeoutException e)
+        {
+            throw new CallException(CallException.Timeout, $"{this}: no reply in time", e);
+        }
+        catch (DeadLetterException e)
+        {
+            throw new CallException(CallException.Unavailable, $"{this}: target unavailable", e);
+        }
+
         return msg switch
         {
+            Error e => throw new CallException(e.Code, e.Message),
             T r => r,
-            Error e => throw new Exception(e.Message),
-            _ => throw new Exception($"Response type not match: {msg?.GetType().Name ?? "null"}")
+            _ => throw new CallException(CallException.BadReply,
+                $"{this}: unexcepted reply {msg?.GetType().Name ?? "null"}")
         };
     }
 
@@ -47,6 +62,8 @@ public abstract class Message
         Services.System.Root.Send(pid, req);
     }
 
+    // 同步消息调用，使用 callback 来处理返回结果。
+    // Call() 下方的代码会立刻执行。
     protected void Call<T>(PID pid, Request<T> req, Callback<T> callback, TimeSpan? timeout = null)
         where T : Response
     {
@@ -60,7 +77,6 @@ public abstract class Message
         var task = RequestRaw(actor, pid, req, timeout ?? DefaultTimeout);
 
         // 回调与 Context.Current,整个说明都在这里:
-        //
         // 1. Call 发出请求后马上返回;回调要等回信到了才执行。
         // 2. 回信到了,proto 把回调包进一条叫 Continuation 的系统消息,丢回本服务邮箱排队,轮到它才执行。
         // 3. 在我们框架中,Context.Current 平时是在 Runtime.ReceiveAsync() 里设置的:
@@ -78,10 +94,12 @@ public abstract class Message
                 // 原样 Task<T> 交给回调:成功=T,失败=带着异常,由回调自己处理
                 await callback(Unwrap<T>(raw));
             }
-            catch (Exception)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                // 回调自己没接住的异常不能冒到监督那里(否则服务会被重启),先吞掉
-                // TODO 接入日志后在这里记下异常
+                // 回调里没接住的异常, 和处理消息时出错一样处理: 记日志、给原请求方回 Error, 服务接着处理下一条。
+                // 回调执行时, proto 已经把 actor 当前的消息换回了发起 Call 的那条, 所以 Error 会回给那条消息的请求方。
+                // OutOfMemoryException 不接: 交给 proto, 它会直接结束进程
+                caller.Runtime.Fail(actor, e);
             }
             finally
             {

@@ -73,7 +73,9 @@ public partial class Reference : Message
     // 对目标服务发起调用，回信到了在回调里处理；只能在服务里调用(服务外用 Request)
     // 不会卡住当前服务：Call 马上返回，等回信期间本服务照常处理别的消息
     // 超时(默认 5 秒)时回调照样会执行，拿到的 Task 带着 TimeoutException
-    // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方处理到一半挂了、或者根本没回信，
+    // 没拿到结果(对方处理时出错、超时(默认 5 秒)、对方不存在)时回调照样会执行，拿到的 Task 带着 CallException；
+    //   回调里不接的话，异常由框架记日志，并给当前这条消息的请求方回错误
+    // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方一直不回信(比如对方的处理方法没有返回结果)，
     //   回调永远不会执行，也没有任何报错。只给 boot 这类本来就要等很久的地方用
     public void Call<T>(Request<T> req, Callback<T> callback, TimeSpan? timeout = null) where T : Response
         => Call(this.Pid, req, callback, timeout);
@@ -82,9 +84,10 @@ public partial class Reference : Message
     // 注意!!! 在服务里调用时，从发出请求到收到回信(或超时)这段时间，本服务不会处理任何别的消息，
     //   新来的消息只能在邮箱里排队；想边等回信边处理别的消息，用 Call
     // 超时(默认 5 秒)会在 await 处抛 TimeoutException，调用方要自己捕捉并处理
-    // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方处理到一半挂了、或者根本没回信，
+    // 没拿到结果(对方处理时出错、超时(默认 5 秒)、对方不存在)时，在 await 处抛 CallException：
+    //   不接的话，当前这条消息到此为止，服务接着处理下一条；只有想降级时才 catch 它
+    // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方一直不回信(比如对方的处理方法没有返回结果)，
     //   本服务就再也不处理别的消息，而且没有任何报错，很难查出原因。
-    //   只给 boot 这类本来就要等很久、等不到也没法往下走的地方用
     public async Task<T> Request<T>(Request<T> req, TimeSpan? timeout = null) where T : Response
         => await this.AsyncCall(this.Pid, req, timeout);
 

@@ -24,7 +24,7 @@ public class Context
     }
 
     // current service reference
-    public Reference Self { get; internal set; } = null!;
+    public Reference Service { get; internal set; } = null!;
 
 
     // 全仓唯一写点:只允许 Runtime 派发调用

@@ -27,9 +27,12 @@ internal static class StartupOrder
         // 同分自动保持发现序,不用另排一把
         // 输出条目带参与排序的最终事实:Depends = 有效依赖,Weight = 累计权重;
         // 新建条目,不改编排器手里的对象
-        return [.. deps.Keys
-            .OrderByDescending(kind => acc[kind])
-            .Select(kind => new ServiceEntry(kind) { Depends = deps[kind], Weight = acc[kind] })];
+        return
+        [
+            .. deps.Keys
+                .OrderByDescending(kind => acc[kind])
+                .Select(kind => new ServiceEntry(kind) { Depends = deps[kind], Weight = acc[kind] })
+        ];
     }
 
     // 启动顺序表:排好的清单打成一段对齐的文本,给日志用(整表一条日志,不会跟别的线程交错)。
@@ -49,7 +52,7 @@ internal static class StartupOrder
                 entry.Kind,
                 (entry.Weight ?? meta.Weight).ToString(),
                 meta.Amount.ToString(),
-                string.Join(", ", entry.Depends ?? meta.Depends),
+                string.Join(", ", entry.Depends ?? meta.Depends)
             ]);
         }
 
@@ -57,11 +60,14 @@ internal static class StartupOrder
         for (var c = 0; c < heads.Length; c++)
             widths[c] = Math.Max(heads[c].Length, rows.Count == 0 ? 0 : rows.Max(r => r[c].Length));
 
-        var lines = new List<string> { "service start order:" };
-        lines.Add(string.Join(" ", heads.Select((h, c) => h.PadRight(widths[c]))));
-        lines.Add(string.Join(" ", widths.Select(w => new string('-', w))));
-        foreach (var row in rows)
-            lines.Add(string.Join(" ", row.Select((v, c) => v.PadRight(widths[c]))));
+        var lines = new List<string>
+        {
+            "service start order:",
+            string.Join(" ", heads.Select((h, c) => h.PadRight(widths[c]))),
+            string.Join(" ", widths.Select(w => new string('-', w)))
+        };
+        lines.AddRange(rows.Select(row =>
+            string.Join(" ", row.Select((v, c) => v.PadRight(widths[c])))));
         return string.Join("\n", lines);
     }
 
@@ -147,6 +153,7 @@ internal static class StartupOrder
     {
         var acc = new Dictionary<string, long>();
         var onPath = new List<string>();
+
         long Acc(string kind)
         {
             // 撞见算到一半的 = 依赖成了圈;把走过的路径倒过来,正是"谁依赖谁"的方向
@@ -156,6 +163,7 @@ internal static class StartupOrder
                 cycle.Insert(0, cycle[^1]);
                 throw new Exception($"dependency cycle: {string.Join(" -> ", cycle)}");
             }
+
             if (acc.TryGetValue(kind, out var total)) return total;
 
             var declared = registry[kind].Weight;

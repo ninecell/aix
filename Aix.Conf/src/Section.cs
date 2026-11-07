@@ -54,24 +54,24 @@ public abstract record Section
     }
 
     /// <summary>
-    ///     生成本段配置的 toml 模板：段头一行、每个属性一行默认值，带 <see cref="DescAttribute" />
+    ///     生成本段配置的 toml 样本：段头一行、每个属性一行默认值，带 <see cref="DescAttribute" />
     ///     的项上面加注释行，必填项在注释里标出。默认值取属性声明时的初始值（造一个新实例来读），
-    ///     模板反映的永远是代码里的缺省，不是某个实例被配置文件覆盖后的值。
+    ///     样本反映的永远是代码里的缺省，不是某个实例被配置文件覆盖后的值。
     /// </summary>
-    public virtual string Template()
+    public virtual string Sample()
     {
         return Templates.Build(this);
     }
 
     // 把一个容器拆成 (键, 值, 说明) 三元组：段类型和普通对象按属性，字典按键值对。
-    // Validate 与 Template.Build 都吃它。声明序取属性：反射本身不保证顺序，按元数据 token 排，
-    // 模板输出和校验报错的条目顺序都靠它稳定
+    // Validate 与 Templates.Build 都吃它。声明序取属性：反射本身不保证顺序，按元数据 token 排，
+    // 样本输出和校验报错的条目顺序都靠它稳定
     internal static IEnumerable<(string Key, object? Value, DescAttribute?)> Entries(object container)
     {
         if (container is IDictionary dict)
         {
             // 泛型字典虽实现 IDictionary，但非泛型枚举吐的是 KeyValuePair，只有
-            // IDictionaryEnumerator 才保证 DictionaryEntry；字典枚举顺序没有契约，按键排序让模板稳定
+            // IDictionaryEnumerator 才保证 DictionaryEntry；字典枚举顺序没有契约，按键排序让样本稳定
             var entries = new List<(string key, object? value)>();
             var it = dict.GetEnumerator();
             while (it.MoveNext()) entries.Add(((string)it.Key, it.Value));
@@ -84,7 +84,7 @@ public abstract record Section
                      .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
                      .OrderBy(p => p.MetadataToken))
         {
-            // 段名是类型声明的元数据，Extra 是读取期的口袋，都不进模板
+            // 段名是类型声明的元数据，Extra 是读取期的口袋，都不进样本
             if (container is Section && prop.Name is nameof(SectionName) or nameof(Extra)) continue;
             // 配置键跟 toml 文件的写法（camelCase），不跟 C# 属性名
             yield return (ConfigKey(prop.Name), prop.GetValue(container), prop.GetCustomAttribute<DescAttribute>());
