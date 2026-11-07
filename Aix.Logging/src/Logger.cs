@@ -25,8 +25,8 @@ public static class Logger
     ///     按配置建好全进程唯一的日志工厂；进程启动时最先调一次，没 <see cref="Dispose" /> 之前再调直接抛错。
     ///     配置不对（如默认级别写成 none）或配了文件却写不进去，也直接抛错。
     /// </summary>
-    /// <param name="options">日志配置；[logging] 段没写就传 <see cref="RootOptions.Default" />。</param>
-    public static void Config(RootOptions options)
+    /// <param name="options">日志配置；[logging] 段没写时宿主传自己那份默认（Aix.Hosting 里是 LoggerSection.Default）。</param>
+    public static void Config(ILoggerOptions options)
     {
         // 先查再建：LogFactory 配了文件会当场写第一行，先建后查会在构造函数里先炸 IOException，把这里的报错挡住
         if (Volatile.Read(ref _factory) is not null)

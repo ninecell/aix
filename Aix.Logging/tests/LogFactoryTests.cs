@@ -124,7 +124,7 @@ public sealed class LogFactoryTests : LogTestBase
         // 同名文件挡住，日志目录建不出来
         var blocker = Path.Combine(_dir.FullName, "blocker");
         File.WriteAllText(blocker, "");
-        var options = new RootOptions
+        var options = new TestOptions
         {
             Console = false,
             File = new FileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
@@ -161,29 +161,25 @@ public sealed class LogFactoryTests : LogTestBase
     }
 
     [Fact]
-    public void Default_全默认_只输出控制台_Info及以上_不写文件()
+    public void 级别表空_没写default键_默认级别按Info兜底()
     {
-        var options = RootOptions.Default;
-
-        Assert.True(options.Console);
-        Assert.Empty(options.Level); // 没写 default 键 = 默认级别 Info,由 LogFactory 兜底
-        using (var factory = new LogFactory(options))
+        // 默认值的字面断言不在这边：库已不持有默认值，全默认的样子由 Hosting 的 LoggerSectionTests 锁
+        using (var factory = new LogFactory(new TestOptions()))
             Assert.Equal(Level.Info, factory.GetLevel("anybody"));
-        Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}",
-            options.Template);
-        Assert.Equal("", options.File.Path);
     }
 
     [Fact]
     public void 控制台输出_按行格式写到标准输出()
     {
-        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都发生在换回标准输出之前
+        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都发生在换回标准输出之前。
+        // 模板写什么就按什么渲染（默认格式的渲染在 Hosting 的 LoggerSectionTests 证明）
         var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
         try
         {
-            using (var factory = new LogFactory(new RootOptions()))
+            using (var factory = new LogFactory(
+                       new TestOptions { Console = true, Template = "[{Level:u3}] {SourceContext}: {Message:l}{NewLine}" }))
             {
                 factory.CreateLogger("Game.Lobby").Info("hello console");
             }
@@ -193,8 +189,6 @@ public sealed class LogFactoryTests : LogTestBase
             Console.SetOut(original);
         }
 
-        Assert.Matches(
-            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello console\r?\n$",
-            output.ToString());
+        Assert.Matches(@"^\[INF\] Game\.Lobby: hello console\r?\n$", output.ToString());
     }
 }

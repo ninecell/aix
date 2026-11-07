@@ -1,9 +1,9 @@
 using Xunit;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
+using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
 using Aix.Logging;
-using Aix.Logging.Options;
 
 namespace Aix.Hosting.Tests;
 
@@ -25,24 +25,24 @@ public class BooterTests
         var dir = TempDir.Create();
         Directory.CreateDirectory(Path.Combine(dir, "conf"));
         File.WriteAllText(Path.Combine(dir, "conf", "node.toml"), $"""
-            [node]
-            type = "boot"
-            id = 1
-            name = "boot-test"
-            adminPort = 8500
-            manifest = "manifest.toml"
-            """);
+                                                                   [node]
+                                                                   type = "boot"
+                                                                   id = 1
+                                                                   name = "boot-test"
+                                                                   adminPort = 8500
+                                                                   manifest = "manifest.toml"
+                                                                   """);
         // SampleBoot 里有编排器(服务桶只报 sample.Agent)
         // 和一对服务(sample.Agent 依赖 sample.Counter)
         File.WriteAllText(Path.Combine(dir, "manifest.toml"), $"""
-            [apps]
-            boot = ["{boot}"]
-            """);
+                                                               [apps]
+                                                               boot = ["{boot}"]
+                                                               """);
 
         Configure.Load(dir, "conf/node.toml");
         // 正路是 Server.Start 的 PrepareConfig:配好 Logger 再进 Booter;
         // 这里直构 Booter,自己用默认值把 Logger 配上(和 Server 的兜底同款)
-        Logger.Config(RootOptions.Default);
+        Logger.Config(LoggerSection.Default);
         var booter = new Booter(dir, "boot");
 
         // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拉起、按累计权重排序 → 逐个起服务。
@@ -78,6 +78,7 @@ public class BooterTests
             if (done()) return;
             await Task.Delay(50);
         }
+
         throw new Exception("wait timed out");
     }
 }

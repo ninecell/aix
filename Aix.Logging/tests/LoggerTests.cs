@@ -1,4 +1,3 @@
-using Aix.Logging.Options;
 using Xunit;
 
 namespace Aix.Logging.Tests;
@@ -6,9 +5,9 @@ namespace Aix.Logging.Tests;
 // 门面是进程级静态状态：测试串行跑、用 try/finally 保证每个测试退场时都 Dispose 干净
 public sealed class LoggerTests
 {
-    private static RootOptions NoOutput()
+    private static TestOptions NoOutput()
     {
-        return new RootOptions { Console = false };
+        return new TestOptions();
     }
 
     [Fact]

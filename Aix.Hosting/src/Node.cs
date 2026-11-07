@@ -10,14 +10,20 @@ public class Node
 
     public static string Name()
     {
-        Current ??= Configure.Get<NodeSection>(NodeSection.ConfigName);
+        Current ??= Configure.Get<NodeSection>();
         return Current.Name;
     }
 
     // 获取启动模式
     public static string Mode()
     {
-        Current ??= Configure.Get<NodeSection>(NodeSection.ConfigName);
+        Current ??= Configure.Get<NodeSection>();
         return Current.Mode;
+    }
+
+    public static void SetMode(string mode)
+    {
+        Current ??= Configure.Get<NodeSection>();
+        Configure.Set($"{Current.SectionName}.mode", mode);
     }
 }

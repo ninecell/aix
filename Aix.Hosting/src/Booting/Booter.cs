@@ -25,7 +25,7 @@ internal sealed class Booter
     {
         Basedir = basedir;
         NodeName = nodeName;
-        NodeConfig = Configure.Get<NodeSection>(NodeSection.ConfigName);
+        NodeConfig = Configure.Get<NodeSection>();
 
         NodeConfig.Validate();
         Log = Logger.Create<Booter>();

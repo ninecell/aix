@@ -29,4 +29,8 @@ public sealed class ServiceAttribute : Attribute
     // 启动顺序权重(累计的种子):依赖它的服务会把这个数吃进自己的累计,累计大的先起。
     // 权重是启动顺序的唯一指标,默认 1、最小 1:负数/零会把自己排到依赖前面,门口就拒
     public long Weight { get; init; } = 1;
+
+    // 本服务的配置参数, 类型为 Aix.Config > Section 子类
+    // 比如: database 服务，需要不少参数来进行配置
+    public Type? Conf { get; init; }
 }

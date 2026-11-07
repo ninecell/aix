@@ -1,5 +1,5 @@
-﻿using Aix.Conf;
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
+using Aix.Conf;
 
 namespace Aix.Hosting;
 
@@ -34,12 +34,24 @@ public static class Configure
         return Space.Get<T>(key);
     }
 
+    // 获取完整的 Section 配置对象
+    public static T Get<T>() where T : Section, new()
+    {
+        return Space.Get<T>();
+    }
+
     // 根据 key 从配置中获取配置项
     // key: 可嵌套,如: datasource.main
     //      也可以是整个 section 名字,如: mesh
     public static bool TryGet<T>(string key, [MaybeNullWhen(false)] out T value)
     {
         return Space.TryGet(key, out value);
+    }
+
+    // 获取完整的 section 配置对象
+    public static bool TryGet<T>([MaybeNullWhen(false)] out T value) where T : Section, new()
+    {
+        return Space.TryGet(out value);
     }
 
     // 按路径写一个配置项(缺的段自动创建)

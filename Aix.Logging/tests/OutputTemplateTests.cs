@@ -7,7 +7,7 @@ namespace Aix.Logging.Tests;
 public sealed class OutputTemplateTests : LogTestBase
 {
     // 写一条日志后读出文件的原始行；第一行是框架自己写的启动行，跳过
-    private string[] WriteAndReadBody(RootOptions options, Action<ILogger> write)
+    private string[] WriteAndReadBody(TestOptions options, Action<ILogger> write)
     {
         using (var factory = new LogFactory(options))
         {
@@ -65,11 +65,11 @@ public sealed class OutputTemplateTests : LogTestBase
     }
 
     [Fact]
-    public void 模板留空或全是空白_用默认格式()
+    public void 模板留空或全是空白_直接抛出_不替默认格式兜底()
     {
-        var lines = WriteAndReadBody(FileOnly(" "), logger => logger.Info("hello"));
-
-        Assert.Matches(@"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello$", lines[0]);
+        // 默认值归 LoggerSection 管；留空说明配置写错了，要默认格式就把 template 这行删掉
+        Assert.Throws<ArgumentException>(() => new LogFactory(FileOnly("")));
+        Assert.Throws<ArgumentException>(() => new LogFactory(FileOnly("   ")));
     }
 
     [Fact]

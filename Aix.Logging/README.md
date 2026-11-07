@@ -26,18 +26,19 @@ retainDays = 30             # 不配就永不删
 ## 2. 启动（宿主代码，全进程一次）
 
 ```csharp
-using Aix.Conf;
+using Aix.Hosting;
+using Aix.Hosting.Configs;
 using Aix.Logging;
-using Aix.Logging.Options;
 
-Space conf = Config.Load("node.toml");
-RootOptions options = conf.TryGet<RootOptions>("logging", out var o) ? o : RootOptions.Default;
-Logger.Config(options);   // [logging] 段没写就用全默认
+Configure.TryGet<LoggerSection>(out var section);
+Logger.Config(section ?? LoggerSection.Default);   // [logging] 段没写就用全默认
 
 // ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
 
 Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，不丢尾巴
 ```
+
+`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责）；`aix server start` 已内置上面这两行。不经过 Aix.Hosting 的进程，自己实现 `ILoggerOptions`（Aix.Logging.Options）传给 `Logger.Config`。
 
 ## 3. 写日志（业务/组件代码）
 
@@ -82,14 +83,15 @@ System.InvalidOperationException: ...
 - **logger 拿一次存字段重复用**，不要每条日志现拿。
 - **级别没开时不产生日志对象**，关着的级别一次调用就返回。
 - **顺序和完整性不用管**：多条日志谁先调用谁先落盘，同一个 actor 写的顺序一定保持；队列满了调用会等而不是丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。
-- 第 1、2 步将来由 Aix.Hosting 包掉（建好工厂后交给 `Proto.Log.SetLoggerFactory`，让 protoactor 内部日志走同一条管道），业务代码永远只写第 3 步。
+- 第 1、2 步已由 Aix.Hosting 包掉（`aix server start` 启动时配好、退出时 Dispose）；交给 `Proto.Log.SetLoggerFactory` 让 protoactor 内部日志走同一条管道的部分还待接，业务代码永远只写第 3 步。
 
 ## 配置参数一览
 
 ```toml
 [logging]
 console = true                  # 是否输出到控制台（标准输出）。true / false，默认 true，整行不写也是 true
-template = ""                   # 自定义每行格式，控制台和文件共用；不配（默认）用下面的默认格式，写法见「时间戳与输出格式」
+#template = "..."               # 自定义每行格式，控制台和文件共用；不配（默认）用默认格式，写法见「时间戳与输出格式」。
+                                # 配了必须包含 {Message}；留空或全是空白启动直接报错——要默认格式就把这行删掉
 
 [logging.level]
 default = "info"                # 全局默认级别，默认 info；不能写 none（会关掉整个进程的日志，启动直接报错）
@@ -182,7 +184,7 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 
 ## 时间戳与输出格式
 
-不配 `template`（或留空）时，每行日志用默认格式（默认值就定义在 `RootOptions.Template`）：
+不配 `template` 时，每行日志用默认格式（默认值就定义在 Aix.Hosting 的 `LoggerSection.Template`）：
 
 ```
 09:30:05.123 [INF] Game.Lobby: player 1001 entered
@@ -210,7 +212,7 @@ template = "{Timestamp:yyyy-MM-dd HH:mm:ss.ffffff zzz} [{Level:u3}] {SourceConte
 
 两条规则，违反第一条启动时直接报错：
 
-- 必须包含 `{Message}`（区分大小写；`{Message:l}` 这样带格式的也算），否则消息内容会被静默丢掉。
+- 必须包含 `{Message}`（区分大小写；`{Message:l}` 这样带格式的也算），否则消息内容会被静默丢掉；配了但留空或全是空白同样报错——要默认格式就把 `template` 这行从配置里删掉。
 - 有异常时，堆栈跟在消息后面，位置由 `{Exception}` 决定，一般放在 `{NewLine}` 之后。
 
 ## 运行时调整级别

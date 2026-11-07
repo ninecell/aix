@@ -8,7 +8,7 @@ using Serilog.Core;
 namespace Aix.Logging;
 
 /// <summary>
-/// 把 <see cref="RootOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
+/// 把 <see cref="ILoggerOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
 /// 每一路输出各自包一层后台队列，由各自的专用线程按进队列的先后写出去。
 /// </summary>
 internal static class SerilogPipeline
@@ -24,9 +24,8 @@ internal static class SerilogPipeline
     /// <param name="file">文件输出；为 null 表示不写文件。</param>
     /// <param name="queueCapacity">每路输出的队列容量。</param>
     /// <returns>建好的 Serilog 日志对象，释放它会写完队列里剩下的日志并关闭输出。</returns>
-    public static Serilog.Core.Logger CreateLogger(RootOptions options, FileWriter? file, int queueCapacity)
+    public static Serilog.Core.Logger CreateLogger(ILoggerOptions options, FileWriter? file, int queueCapacity)
     {
-        var template = TemplateOf(options);
         var config = new LoggerConfiguration()
             .MinimumLevel.Verbose();
 
@@ -34,7 +33,7 @@ internal static class SerilogPipeline
         // blockWhenFull 必须为 true：Serilog.Sinks.Async 默认在队列满时直接丢弃日志
         if (options.Console)
             config.WriteTo.Async(
-                to => to.Console(outputTemplate: template, formatProvider: CultureInfo.InvariantCulture),
+                to => to.Console(outputTemplate: options.Template, formatProvider: CultureInfo.InvariantCulture),
                 queueCapacity,
                 true);
         if (file is not null) config.WriteTo.Async(to => to.Sink(file), queueCapacity, true);
@@ -59,11 +58,5 @@ internal static class SerilogPipeline
             rollOnFileSizeLimit: sizeLimitBytes is not null,
             retainedFileCountLimit: null,
             retainedFileTimeLimit: options.RetainDays is int days ? TimeSpan.FromDays(days) : null));
-    }
-
-    /// <summary>配置留空时用默认行格式；默认值只有一处，物化在 <see cref="RootOptions.Template"/>。</summary>
-    internal static string TemplateOf(RootOptions options)
-    {
-        return string.IsNullOrWhiteSpace(options.Template) ? RootOptions.Default.Template : options.Template;
     }
 }

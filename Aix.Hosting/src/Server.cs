@@ -4,7 +4,6 @@ using Aix.Cli.Commands;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
 using Aix.Logging;
-using Aix.Logging.Options;
 
 namespace Aix.Hosting;
 
@@ -17,11 +16,11 @@ public sealed class Server(Context ctx) : Command(ctx)
     {
         Configure.Load(Context.Basedir, conf);
         // mode 只从命令行来:写进配置,后面所有地方统一从配置读
-        Configure.Set($"{NodeSection.ConfigName}.mode", mode);
+        Node.SetMode(mode);
 
         // configure logger
-        Configure.TryGet<RootOptions>(Logger.ConfigName, out var options);
-        Logger.Config(options ?? RootOptions.Default);
+        Configure.TryGet<LoggerSection>(out var section);
+        Logger.Config(section ?? LoggerSection.Default);
     }
 
     // 启动服务器
