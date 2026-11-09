@@ -33,21 +33,17 @@ public sealed class LoggerExtensionsTests
     {
         var logger = new CapturingLogger();
 
-        logger.Trace("t");
         logger.Debug("d");
         logger.Info("i");
         logger.Warn("w");
         logger.Error("e");
-        logger.Fatal("f");
 
         Assert.Equal(new (LogLevel, string)[]
         {
-            (LogLevel.Trace, "t"),
             (LogLevel.Debug, "d"),
             (LogLevel.Information, "i"),
             (LogLevel.Warning, "w"),
-            (LogLevel.Error, "e"),
-            (LogLevel.Critical, "f")
+            (LogLevel.Error, "e")
         }, logger.Entries.Select(e => (e.Level, e.Message)).ToArray());
     }
 
@@ -65,18 +61,62 @@ public sealed class LoggerExtensionsTests
     }
 
     [Fact]
+    public void 带三个参数_按位置填()
+    {
+        var logger = new CapturingLogger();
+
+        logger.Info("{A} {B} {C}", 1, 2, 3);
+
+        Assert.Equal("1 2 3", logger.Entries.Single().Message);
+    }
+
+    [Fact]
+    public void 参数个数不限_超过三个照样填()
+    {
+        var logger = new CapturingLogger();
+
+        logger.Info("{A} {B} {C} {D} {E}", 1, 2, 3, 4, 5);
+
+        Assert.Equal("1 2 3 4 5", logger.Entries.Single().Message);
+    }
+
+    [Fact]
+    public void 比洞多的参数_直接丢弃()
+    {
+        var logger = new CapturingLogger();
+
+        logger.Info("one {One}", "v", "x1", "x2");
+
+        Assert.Equal("one v", logger.Entries.Single().Message);
+    }
+
+    [Fact]
+    public void 参数传null_等于没传_占位符按原文渲染()
+    {
+        var logger = new CapturingLogger();
+
+        // 单个 null 会被 C# 当成整个参数数组传 null（不是装着 null 的数组），等于没传参数——
+        // CS8625 警告提醒的就是这个，测试故意踩它
+#pragma warning disable CS8625
+        logger.Info("a {A} b", null);
+#pragma warning restore CS8625
+
+        Assert.Equal("a {A} b", logger.Entries.Single().Message);
+    }
+
+    [Fact]
     public void 异常重载_异常与消息都传下去()
     {
         var logger = new CapturingLogger();
         var boom = new InvalidOperationException("boom");
 
         logger.Warn(boom, "retry {Times}", 2);
-        logger.Fatal(boom, "shutdown");
+        logger.Error(boom, "shutdown");
 
         Assert.Equal(LogLevel.Warning, logger.Entries[0].Level);
         Assert.Same(boom, logger.Entries[0].Exception);
         Assert.Equal("retry 2", logger.Entries[0].Message);
-        Assert.Equal(LogLevel.Critical, logger.Entries[1].Level);
+        Assert.Equal(LogLevel.Error, logger.Entries[1].Level);
         Assert.Same(boom, logger.Entries[1].Exception);
         Assert.Equal("shutdown", logger.Entries[1].Message);
     }
@@ -86,7 +126,6 @@ public sealed class LoggerExtensionsTests
     {
         var logger = new CapturingLogger { EnabledFrom = LogLevel.Warning };
 
-        logger.Trace("t");
         logger.Debug("d");
         logger.Info("i");
         logger.Info("i {Any}", 1);

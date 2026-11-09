@@ -2,7 +2,7 @@ namespace Aix.Logging;
 
 /// <summary>
 /// 日志级别，也是 [logging.level] 配置段的取值（写名字，不分大小写：trace/debug/info/warn/error/fatal/none）。
-/// 名字与 <see cref="ILogger"/> 的短名方法一一对应（Info/Warn/Fatal…），配置里写什么、代码里就叫什么。
+/// 短名方法只有中间四档（Debug/Info/Warn/Error），Trace/Fatal 只作为级别值存在：留给配置调级别用。
 /// 数字顺序与 Microsoft.Extensions.Logging.LogLevel 逐个对齐（Info=Information=2、Fatal=Critical=5、None=6），
 /// 两个枚举之间直接强转互译，不查表。
 /// </summary>

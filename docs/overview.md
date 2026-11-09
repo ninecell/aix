@@ -67,7 +67,7 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 | 层 | 包 | 一句话职责 | 状态 |
 |---|---|---|---|
 | L0 | **Aix.Conf** | 配置树：TOML 装载、`${VAR}` 插值、路径级读写、类型绑定；COW 并发安全 | **已落地** |
-| L0 | **Aix.Logging** | 日志：ILogger 短名方法 Trace/Debug/Info/Warn/Error/Fatal；Serilog 实现控制台/文件输出，每路一个写入线程，队列满时等待、不丢日志 | **已落地** |
+| L0 | **Aix.Logging** | 日志：ILogger 短名方法 Debug/Info/Warn/Error；Serilog 实现控制台/文件输出，每路一个写入线程，队列满时等待、不丢日志 | **已落地** |
 | L0 | Aix.Guid | 分布式唯一 ID | 规划 |
 | L0 | Aix.Datasheet | 数值表加载/校验/热更 | 规划 |
 | L0 | Aix.Ranker | 跳表排行结构 | 规划 |

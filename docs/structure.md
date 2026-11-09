@@ -53,7 +53,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 ── L0 纯净库（不依赖 Proto.* 与 Aix.*；TFM 同全仓库 net10.0）──
 ├─ Aix.Guid/                 # 分布式唯一 ID（对位 guid）
 ├─ Aix.Conf/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
-├─ Aix.Logging/              # 日志：ILogger 短名方法（Trace/Debug/Info/Warn/Error/Fatal），Serilog 实现控制台/文件输出（已落地）
+├─ Aix.Logging/              # 日志：ILogger 短名方法（Debug/Info/Warn/Error），Serilog 实现控制台/文件输出（已落地）
 ├─ Aix.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
 ├─ Aix.Ranker/               # 跳表排行结构（对位 ranking/ranker）
 ├─ Aix.Protocol/             # 序列化/消息抽象（对位 protocol/core）
@@ -261,7 +261,7 @@ public sealed class Orchestrator : IOrchestrator
 - **2026-10-13 · 日志：各组件统一用 Microsoft.Extensions.Logging 的 ILogger 写日志，写日志统一用短名，
   输出由 Serilog 实现，日志组件自己不丢日志**：Proto.Actor 自己就用 Microsoft.Extensions.Logging，所以不另造
   日志接口：各组件和业务代码只引用它的抽象包，拿 `ILogger` 写日志；全仓库统一用 `Aix.Logging`（L0，只依赖
-  抽象包）加的短名方法 Trace/Debug/Info/Warn/Error/Fatal（Info=Information、Warn=Warning、Fatal=Critical，
+  抽象包）加的短名方法 Debug/Info/Warn/Error（Info=Information、Warn=Warning，
   级别没开时自己短路不进日志——Logging 的 Log 扩展不先查级别）；同一个包按 `[logging]` 配置建出全进程共用的一个
   `LogFactory`，带控制台和文件两路输出。不做专门写日志的 actor（日志要在 ActorSystem 启动前就能用、关闭后还能
   写），集中写入由写入线程承担：每路输出一条先进先出的队列加一个专用写入线程，所以同一进程里多个 ActorSystem、

@@ -87,6 +87,15 @@ public static class Logger
         return Factory().GetLevel(name);
     }
 
+    /// <summary>
+    ///     各消息模板从启动以来写了多少条日志，多的排前面——按量优化日志（删哪条、调哪个级别）看它。
+    ///     凡是走这条日志管道、按模板写的都计数（短名方法、直写 Log 的模板重载）；级别没开被拦下的不计。
+    /// </summary>
+    public static IReadOnlyList<(string Template, long Count)> TemplateStats()
+    {
+        return Factory().TemplateStats();
+    }
+
     /// <summary>写完队列里剩下的日志再关闭输出，门面退回未配置状态；进程退出前最后调用。</summary>
     public static void Dispose()
     {

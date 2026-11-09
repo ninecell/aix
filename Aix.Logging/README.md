@@ -1,6 +1,6 @@
 # Aix.Logging
 
-aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Info/Debug/Warn/Error/...`），输出由 Serilog 实现，宿主按 `[logging]` 配置建出全进程共用的日志管道。
+aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Debug/Info/Warn/Error`），输出由 Serilog 实现，宿主按 `[logging]` 配置建出全进程共用的日志管道。
 
 用法三步：**启动时 `Logger.Config` 建一次 → 各处 `Logger.Create` 按名字拿 logger → 用短名写**。
 
@@ -66,7 +66,14 @@ public sealed class LobbyService
 }
 ```
 
-消息里 `{PlayerId}` 是占位符，参数按顺序填。六个短名：`Trace / Debug / Info / Warn / Error / Fatal`，每个都有「只消息 / 消息+参数 / 异常+消息 / 异常+消息+参数」四个重载。
+消息里 `{PlayerId}` 是占位符，参数按顺序填，个数不限。四个短名：`Debug / Info / Warn / Error`，每个都有「消息+参数」和「异常在前、消息+参数」两种形状；比占位符多的参数会被丢弃。
+
+消息模板就是这条日志的"身份"（和 xis 那边给格式串算 md5 当签名是一个用途）：
+
+- 输出模板里配了 `{MessageTemplate}`，模板原文随行输出，从日志行直接看出这行是哪句模板写的；
+- `Logger.TemplateStats()` 列出各模板从启动以来写了多少条（多的在前）——按量优化日志（删哪条、调哪个级别）时看它；级别没开被拦下的不计。
+
+所以别把消息用 `$"..."` 拼好整句传进来——每条都成了独一份的"模板"，统计就废了；变化的部分写成占位符，值走参数。
 
 写出来的样子：
 
@@ -208,6 +215,7 @@ template = "{Timestamp:yyyy-MM-dd HH:mm:ss.ffffff zzz} [{Level:u3}] {SourceConte
 | `{Message:l}` | 消息 | `:l` 表示参数值不转义、按原文输出，写消息模板时一般都带上 |
 | `{Exception}` | 异常堆栈 | 没有异常时为空，所以可以常驻模板 |
 | `{NewLine}` | 换行 | 结尾要自己带，控制台和文件都**不会**自动换行，漏了整篇日志会挤成一行 |
+| `{MessageTemplate}` | 模板原文 | 这条日志的消息模板（如 `actor {Id} entered`），即日志的"身份"——配了它，行内容和 `Logger.TemplateStats()` 的账能对上；每行会多推一次 scope，没这个需求别配。参数名别起成 `MessageTemplate`，会撞名 |
 | 其他任何名字 | 这条日志的事件属性 | 来自消息模板里的参数名，如消息写 `"player {Id} entered"`，模板里就能用 `{Id}`；这条日志没有的属性渲染成空 |
 
 两条规则，违反第一条启动时直接报错：

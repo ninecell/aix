@@ -29,8 +29,8 @@ public sealed class LevelControlTests : LogTestBase
         using (var factory = new LogFactory(FileOnly()))
         {
             factory.SetLevel("Game", Level.Trace);
-            factory.CreateLogger("Game.Room").Trace("room trace");
-            factory.CreateLogger("Other").Trace("other trace");
+            factory.CreateLogger("Game.Room").Log(LogLevel.Trace, "room trace");
+            factory.CreateLogger("Other").Log(LogLevel.Trace, "other trace");
         }
 
         Assert.Equal(new[] { "room trace" }, Messages());
@@ -44,8 +44,8 @@ public sealed class LevelControlTests : LogTestBase
             var room5 = factory.CreateLogger("Game.Room.room-5");
             var room6 = factory.CreateLogger("Game.Room.room-6");
             factory.SetLevel("Game.Room.room-5", Level.Trace);
-            room5.Trace("five");
-            room6.Trace("six");
+            room5.Log(LogLevel.Trace, "five");
+            room6.Log(LogLevel.Trace, "six");
         }
 
         Assert.Equal(new[] { "five" }, Messages());
@@ -67,12 +67,12 @@ public sealed class LevelControlTests : LogTestBase
         {
             factory.SetLevel("Game", Level.Trace);
             var logger = factory.CreateLogger("Game.Room.x");
-            logger.Trace("t1");
+            logger.Log(LogLevel.Trace, "t1");
             logger.Warn("w1");
             factory.SetLevel("Game.Room", Level.Trace);
-            logger.Trace("t2");
+            logger.Log(LogLevel.Trace, "t2");
             factory.ClearLevel("Game.Room");
-            logger.Trace("t3");
+            logger.Log(LogLevel.Trace, "t3");
         }
 
         // t1 不写：配置的 Game.Room=warn 比运行时的 Game=trace 更长，赢；t3 不写：运行时条目删掉，露回配置的 warn
@@ -85,7 +85,7 @@ public sealed class LevelControlTests : LogTestBase
         using (var factory = new LogFactory(FileOnly()))
         {
             factory.SetLevel(Level.Trace);
-            factory.CreateLogger("A").Trace("a");
+            factory.CreateLogger("A").Log(LogLevel.Trace, "a");
             factory.SetLevel(Level.Error);
             factory.CreateLogger("B").Warn("b");
         }

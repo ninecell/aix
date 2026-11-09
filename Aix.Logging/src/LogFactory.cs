@@ -24,6 +24,7 @@ internal sealed class LogFactory : ILoggerFactory
 {
     private readonly SerilogLoggerFactory _factory;
     private readonly LevelTable _levels;
+    private readonly TemplateRegistry _templates;
     private readonly ConcurrentDictionary<string, ILogger> _loggers = new(StringComparer.Ordinal);
 
     /// <summary>按配置建好日志输出。配置了文件时会当场写入第一行，写不进去直接抛出异常。</summary>
@@ -48,6 +49,7 @@ internal sealed class LogFactory : ILoggerFactory
             if (name.Equals("default", StringComparison.OrdinalIgnoreCase)) defaultLevel = level;
             else categories[name] = level;
         _levels = new LevelTable(defaultLevel, categories);
+        _templates = new TemplateRegistry(options.Template);
 
         // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
         SelfLog.Enable(Console.Error);
@@ -71,8 +73,14 @@ internal sealed class LogFactory : ILoggerFactory
     {
         return _loggers.GetOrAdd(
             categoryName,
-            static (name, self) => new GatedLogger(name, self._factory.CreateLogger(name), self._levels),
+            static (name, self) => new GatedLogger(name, self._factory.CreateLogger(name), self._levels, self._templates),
             this);
+    }
+
+    // 各消息模板从启动以来的日志条数（多的在前）；按量优化日志（删哪条、调哪个级别）看它
+    internal IReadOnlyList<(string Template, long Count)> TemplateStats()
+    {
+        return _templates.Snapshot();
     }
 
     /// <summary>调全局默认级别，改完下一次日志调用就生效。</summary>
