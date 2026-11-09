@@ -32,25 +32,24 @@ public abstract record Section
     ///     有缺的一次性全报出来，不挤牙膏。
     ///     范围类检查（如 id 必须大于 0）在子类 override 里补：先调 base.Validate() 再查自己的。
     /// </summary>
-    /// <exception cref="ConfigException">有必填项缺失；Path 为段名，消息列出全部缺失项。</exception>
-    public virtual void Validate()
+    public virtual bool Validate(out List<string> messages)
     {
-        List<string>? missing = null;
+        var ok = true;
+        messages = [];
         foreach (var (key, value, desc) in Entries(this))
         {
             if (desc is not { Required: true }) continue;
-            var ok = value switch
+            ok = value switch
             {
                 string text => !string.IsNullOrWhiteSpace(text),
                 null => false,
                 _ => true
             };
             if (ok) continue;
-            (missing ??= []).Add($"'{SectionName}.{key}' is required");
+            messages.Add($"'{SectionName}.{key}' is required");
         }
 
-        if (missing is not null)
-            throw new ConfigException(string.Join("; ", missing), SectionName);
+        return ok;
     }
 
     /// <summary>

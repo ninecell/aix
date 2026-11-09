@@ -119,6 +119,21 @@ public sealed class Space
         return TryGet(SectionPaths<T>.Path, out value);
     }
 
+    // 给启动期检查用:那边只有 meta.Conf 这个 Type,没有泛型参数
+    // 段名来源与泛型版同一条路:SectionName 是实例属性,造一个一次性实例来问
+    public bool TryGet(Type section, [MaybeNullWhen(false)] out object? value)
+    {
+        var path = ((Section)Activator.CreateInstance(section)!).SectionName;
+        if (!TryGetRaw(path, out var raw))
+        {
+            value = null;
+            return false;
+        }
+
+        value = Binder.ConvertValue(raw, section, path);
+        return true;
+    }
+
     /// <summary>列出 path 段下面的子段名（值是表的键才算段）；path 省略时列顶层段名。</summary>
     /// <param name="path">dot 分隔的路径，空串表示顶层。</param>
     /// <exception cref="ConfigException">路径不存在。</exception>
@@ -139,23 +154,6 @@ public sealed class Space
             if (value is Dictionary<string, object>)
                 names.Add(key);
         return [.. names];
-    }
-
-    // 无路径重载的段名来源：SectionName 是实例成员，只能造一个一次性实例来问。
-    // 每个类型只问这一次（泛型静态字段按类型缓存），实例问完即弃、不收藏
-    private static class SectionPaths<T> where T : Section, new()
-    {
-        // ReSharper disable once StaticFieldInGenericType —— 按类型各存一份正是缓存本意
-        public static readonly string Path = Read();
-
-        private static string Read()
-        {
-            var name = new T().SectionName;
-            // 段名为空往下走只会报"path 不存在"那种看不懂的错，在门口给个点名 T 的
-            return string.IsNullOrWhiteSpace(name)
-                ? throw new ConfigException($"{typeof(T).Name}.SectionName returned an empty section name")
-                : name;
-        }
     }
 
     // 沿路径走到目标键，拿到树里的原始值；读的是发布中的树，不加锁。树里不存 null 值，命中即非空
@@ -212,6 +210,23 @@ public sealed class Space
                 : decomposed;
 
             Publish(newRoot);
+        }
+    }
+
+    // 无路径重载的段名来源：SectionName 是实例成员，只能造一个一次性实例来问。
+    // 每个类型只问这一次（泛型静态字段按类型缓存），实例问完即弃、不收藏
+    private static class SectionPaths<T> where T : Section, new()
+    {
+        // ReSharper disable once StaticFieldInGenericType —— 按类型各存一份正是缓存本意
+        public static readonly string Path = Read();
+
+        private static string Read()
+        {
+            var name = new T().SectionName;
+            // 段名为空往下走只会报"path 不存在"那种看不懂的错，在门口给个点名 T 的
+            return string.IsNullOrWhiteSpace(name)
+                ? throw new ConfigException($"{typeof(T).Name}.SectionName returned an empty section name")
+                : name;
         }
     }
 }

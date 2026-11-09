@@ -26,12 +26,13 @@ public sealed record NodeSection : Section
     public string Manifest { get; init; } = "";
 
     // 校验 [node] 配置是否合法（必填项走 Desc 注解，范围类检查在这里补）
-    public override void Validate()
+    public override bool Validate(out List<string> messages)
     {
-        base.Validate();
+        var ok = base.Validate(out messages);
         if (Id <= 0)
-            throw new ConfigException("'node.id' must be greater than 0", "node.id");
-        if (AdminPort <= 0)
-            throw new ConfigException("'node.adminPort' must be greater than 0", "node.adminPort");
+            throw new Exception($"'{SectionName}.id' must be greater than 0");
+        return AdminPort <= 0
+            ? throw new Exception($"'{SectionName}.adminPort' must be greater than 0")
+            : ok;
     }
 }

@@ -240,18 +240,21 @@ public class ConfigTests
     public void 校验_必填缺失_一次报全()
     {
         // Name 是空串、Host 是纯空白：两种"缺"都要报，且一次报全
-        var section = new TemplateOptions { Host = "   " };
-        var e = Assert.Throws<ConfigException>(section.Validate);
-        Assert.Equal("tpl", e.Path);
-        Assert.Contains("'tpl.name' is required", e.Message);
-        Assert.Contains("'tpl.host' is required", e.Message);
+        var ok = new TemplateOptions { Host = "   " }.Validate(out var messages);
+
+        Assert.False(ok);
+        Assert.Equal(new[] { "'tpl.name' is required", "'tpl.host' is required" }, messages);
     }
 
     [Fact]
     public void 校验_必填齐全_通过()
     {
-        // Connections 是值类型，标了 Required 也不查——这条断言锁的就是这个语义
-        new TemplateOptions { Name = "game", Host = "10.0.0.1" }.Validate();
+        // Connections 是值类型，标了 Required 也不查——给 0（若被查就必挂）锁死这个语义
+        var ok = new TemplateOptions { Name = "game", Host = "10.0.0.1", Connections = 0 }
+            .Validate(out var messages);
+
+        Assert.True(ok);
+        Assert.Empty(messages);
     }
 
     [Fact]
