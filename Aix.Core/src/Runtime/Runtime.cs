@@ -27,7 +27,7 @@ public sealed partial class Runtime : IActor
     internal Runtime(string kind, Identity identity, ActorContext ctx)
     {
         if (!Meta.Get(kind, out var meta)) throw new Exception($"Service meta not found for {kind}");
-        _service = (ServiceBase)Activator.CreateInstance(meta.Type)!;
+        _service = (ServiceBase)Activator.CreateInstance(meta.Class)!;
         _context = new Context(kind, identity, ctx);
         _service.Setup(_context);
     }

@@ -1,6 +1,7 @@
 ﻿// ReSharper disable MemberCanBeMadePrivate.Global
 
 using Aix.Cli.Commands;
+using Aix.Core;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
 using Aix.Logging;

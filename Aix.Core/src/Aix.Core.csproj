@@ -26,7 +26,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Conf\src\Aix.Conf.csproj"/>
     <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
+    <ProjectReference Include="..\..\Aix.Conf\src\Aix.Conf.csproj"/>
   </ItemGroup>
 
 </Project>

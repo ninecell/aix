@@ -1,7 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using Aix.Conf;
 
-namespace Aix.Hosting;
+namespace Aix.Core;
 
 // server config facade
 public static class Configure
@@ -52,6 +52,12 @@ public static class Configure
     public static bool TryGet<T>([MaybeNullWhen(false)] out T value) where T : Section, new()
     {
         return Space.TryGet(out value);
+    }
+
+    // 只知道 section 类型，没办法使用泛型时使用
+    public static bool TryGet(Type section, out object? value)
+    {
+        return Space.TryGet(section, out value);
     }
 
     // 按路径写一个配置项(缺的段自动创建)

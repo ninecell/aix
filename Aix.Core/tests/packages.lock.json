@@ -222,9 +222,16 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "aix.conf": {
+        "type": "Project",
+        "dependencies": {
+          "Tomlyn": "[2.10.1, )"
+        }
+      },
       "aix.core": {
         "type": "Project",
         "dependencies": {
+          "Aix.Conf": "[1.0.0, )",
           "Aix.Logging": "[1.0.0, )",
           "MemoryPack": "[1.21.4, )",
           "Proto.Actor": "[1.8.0, )",
@@ -337,6 +344,12 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "Tomlyn": {
+        "type": "CentralTransitive",
+        "requested": "[2.10.1, )",
+        "resolved": "2.10.1",
+        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
       }
     }
   }

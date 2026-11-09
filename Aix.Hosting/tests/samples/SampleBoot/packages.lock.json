@@ -152,6 +152,7 @@
       "aix.core": {
         "type": "Project",
         "dependencies": {
+          "Aix.Conf": "[1.0.0, )",
           "Aix.Logging": "[1.0.0, )",
           "MemoryPack": "[1.21.4, )",
           "Proto.Actor": "[1.8.0, )",

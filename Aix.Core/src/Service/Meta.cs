@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using Aix.Conf;
 using Aix.Core.Reloading;
 
 namespace Aix.Core.Service;
@@ -15,7 +16,10 @@ public readonly struct Meta
     public string Kind { get; init; }
 
     // service class type
-    [Reloadaware(Tips = "会Keep住旧的ALC")] public Type Type { get; init; }
+    [Reloadaware(Tips = "会Keep住旧的ALC")] public Type Class { get; init; }
+
+    // 服务的配置对象类型
+    public Type? Conf { get; init; }
 
     // 服务实例数量。
     // 0: 不限，1: 单例，大于1: 多实例。
@@ -30,11 +34,12 @@ public readonly struct Meta
 
     #endregion
 
-    private Meta(Type type, ServiceAttribute attr)
+    private Meta(Type @class, ServiceAttribute attr)
     {
-        Type = type;
+        Class = @class;
         Amount = attr.Amount;
         Kind = attr.Kind;
+        Conf = attr.Conf;
         Depends = attr.Depends ?? [];
         Weight = attr.Weight;
     }
@@ -50,23 +55,28 @@ public readonly struct Meta
     private static void CheckAttr(Type type, ServiceAttribute? attr)
     {
         if (attr is null)
-            throw new InvalidOperationException(
+            throw new Exception(
                 $"Type '{type.FullName}' is not a service: the [Service] attribute is missing.");
 
         if (string.IsNullOrWhiteSpace(attr.Kind))
-            throw new InvalidOperationException(
+            throw new Exception(
                 $"Service '{type.FullName}' has an invalid Kind: it is null or whitespace.");
 
         // kind 是字典键也是展示键(启动顺序表按空白对齐),内嵌空白没有正当用途,门口拦下
         if (attr.Kind.Any(char.IsWhiteSpace))
-            throw new InvalidOperationException(
+            throw new Exception(
                 $"Service '{type.FullName}' has an invalid Kind '{attr.Kind}': whitespace is not allowed.");
 
         // 权重是启动顺序的唯一指标:种子 ≥ 1 才能保证被依赖方的累计严格大于依赖方,
         // 负数/零会排到依赖前面去,门口拦下
         if (attr.Weight < 1)
-            throw new InvalidOperationException(
+            throw new Exception(
                 $"Service '{type.FullName}' has an invalid Weight {attr.Weight}: weight must be at least 1.");
+
+        // Conf should be Section type
+        var cnf = attr.Conf;
+        if (cnf is not null && !cnf.IsAssignableFrom(typeof(Section)))
+            throw new Exception($"Service '{type.FullName}' has an invalid Conf class type: {cnf}");
     }
 
     // 获取指定 service 类型的元数据；
@@ -85,7 +95,7 @@ public readonly struct Meta
         // 最常见的情况是两个模块用了同一个 kind, 报错带上两边的类名才好查
         Cache.TryGetValue(meta.Kind, out var existing);
         throw new Exception(
-            $"Duplicate service kind: {meta.Kind}, declared by {existing.Type?.FullName} and {meta.Type?.FullName}");
+            $"Duplicate service kind: {meta.Kind}, declared by {existing.Class?.FullName} and {meta.Class?.FullName}");
     }
 
     // 热更时用新的 meta 替换旧的 meta

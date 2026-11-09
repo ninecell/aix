@@ -41,9 +41,9 @@ public class DiscoverTests
     {
         // 登记表是进程级的, 用一次性的 kind, 不和别的测试撞
         var kind = $"Tests.Duplicate.{Guid.NewGuid():N}";
-        Meta.Add(new Meta { Kind = kind, Type = typeof(GoodShape) });
+        Meta.Add(new Meta { Kind = kind, Class = typeof(GoodShape) });
 
-        var e = Assert.Throws<Exception>(() => Meta.Add(new Meta { Kind = kind, Type = typeof(NotAService) }));
+        var e = Assert.Throws<Exception>(() => Meta.Add(new Meta { Kind = kind, Class = typeof(NotAService) }));
         Assert.Contains(nameof(GoodShape), e.Message);
         Assert.Contains(nameof(NotAService), e.Message);
     }

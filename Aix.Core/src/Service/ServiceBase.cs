@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+﻿using Aix.Conf;
 using Aix.Core.Messaging;
 using Aix.Core.Reloading;
 using Aix.Core.Runtime;
@@ -17,6 +17,7 @@ namespace Aix.Core.Service;
 
 public abstract class ServiceBase
 {
+    protected string Kind { get; private set; } = null!;
     protected internal ILogger Log { get; private set; } = null!;
     protected Context Ctx { get; private set; } = null!;
 
@@ -25,18 +26,28 @@ public abstract class ServiceBase
     [StateField(Id = 0)]
     protected StateStore Store { get; set; } = new();
 
-    // 服务对象在创建之后自身初始化的回调
-    // 一般可用来在本方法内进行配置检查之类的操作
-    protected internal virtual void Setup(Context ctx)
+    // 获取本服务的配置对象(如果需要配置的话)
+    protected bool GetConfig<T>(out T? config) where T : Section, new()
+    {
+        Meta.Get(Ctx.Kind, out var meta);
+        if (meta.Conf == null)
+        {
+            config = null;
+            return false;
+        }
+
+        Configure.TryGet<T>(out var cfg);
+        config = cfg;
+        return true;
+    }
+
+    protected internal void Setup(Context ctx)
     {
         Ctx = ctx;
+        Kind = ctx.Kind;
         // logger 的名字决定怎么给这个服务调级别: [logging.level] 配置和 Logger.SetLevel 都是从名字开头起,
         // 按点号一段一段往短了匹配(配 Game.Room 就管得到 Game.Room.room-5)。
-        // 所以服务种类(kind)必须放在名字最前面, 实例相关的部分(identity、以后要加的 PID 等)用点号接在后面;
-        // 要是把 PID 放在最前面(如 $123.Game.Room), 按种类配的级别就全都匹配不上了。
-        // 现在用的冒号也有这个问题: Game.Room:room-5 除了写全名能命中, 只会按 Game 匹配, 配 Game.Room 管不到它
-        Log = Logger.Create($"{ctx.Kind}:{ctx.Identity}");
-        SetupConfig(this);
+        Log = Logger.Create($"{ctx.Kind}.{ctx.Identity}");
     }
 
     // 服务自身初始化方法
@@ -70,16 +81,5 @@ public abstract class ServiceBase
     // 会被 aix 框架 并发 调用
     protected virtual void Exit()
     {
-    }
-
-    private void SetupConfig(ServiceBase service)
-    {
-        // TODO 如果有配置，则检查配置
-        var type = GetType();
-        var attr = type.GetCustomAttribute<ServiceAttribute>(false);
-        var conf = attr!.Conf;
-
-        if (conf is null) return;
-
     }
 }
