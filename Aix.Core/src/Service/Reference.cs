@@ -89,7 +89,7 @@ public partial class Reference : Message
     // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方一直不回信(比如对方的处理方法没有返回结果)，
     //   本服务就再也不处理别的消息，而且没有任何报错，很难查出原因。
     public async Task<T> Request<T>(Request<T> req, TimeSpan? timeout = null) where T : Response
-        => await this.AsyncCall(this.Pid, req, timeout);
+        => await this.Request(this.Pid, req, timeout);
 
     #endregion
 }

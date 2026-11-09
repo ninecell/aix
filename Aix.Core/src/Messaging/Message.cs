@@ -68,13 +68,16 @@ public abstract class Message
         where T : Response
     {
         // Call 只能在服务内发起:ReenterAfter 只在 actor 的 IContext 上有,回调必须排回本服务的邮箱
-        var caller = Context.Current
-                     ?? throw new InvalidOperationException(
-                         "Call can only be used inside a service: its callback runs in the calling service's mailbox. " +
-                         "Outside a service, use Request instead.");
-        var actor = caller.ActorContext;
+        var caller = Context.Current ?? throw new Exception(
+            """
+            Call can only be used inside a service:
+            its callback runs in the calling service's mailbox.
+            Outside a service, use Request instead.
+            """
+        );
+        var actorContext = caller.ActorContext;
 
-        var task = RequestRaw(actor, pid, req, timeout ?? DefaultTimeout);
+        var task = RequestRaw(actorContext, pid, req, timeout ?? DefaultTimeout);
 
         // 回调与 Context.Current,整个说明都在这里:
         // 1. Call 发出请求后马上返回;回调要等回信到了才执行。
@@ -86,7 +89,7 @@ public abstract class Message
         //    没人设置,回调里读到的 Context.Current 是空的。
         // 5. 所以回调第一行自己把 caller 放回去,回调里的代码(比如再调一次 Call)
         //    才知道"我是谁";跑完清掉。
-        actor.ReenterAfter(task, async raw =>
+        actorContext.ReenterAfter(task, async raw =>
         {
             Context.Set(caller);
             try
@@ -99,16 +102,21 @@ public abstract class Message
                 // 回调里没接住的异常, 和处理消息时出错一样处理: 记日志、给原请求方回 Error, 服务接着处理下一条。
                 // 回调执行时, proto 已经把 actor 当前的消息换回了发起 Call 的那条, 所以 Error 会回给那条消息的请求方。
                 // OutOfMemoryException 不接: 交给 proto, 它会直接结束进程
-                caller.Runtime.Fail(actor, e);
+                // caller.Runtime.Fail(actor, e);
+                caller.Fail(e);
             }
             finally
             {
+                // 清空 context，避免残留的 context 会影响下一次 Call 的调用
                 Context.Set(null);
             }
         });
     }
 
-    protected async Task<T> AsyncCall<T>(PID pid, Request<T> req, TimeSpan? timeout = null) where T : Response
+    // 异步调用目标服务
+    // 调用者必须使用 await，否则结果丢弃、超时/不可达/错误响应全变成无人观察的异常，默认静默吞掉，出问题时连一行日志都没有
+    // 但要注意：await 会阻塞本 actor 后续的消息，直到本次调用的结果返回或超时
+    protected async Task<T> Request<T>(PID pid, Request<T> req, TimeSpan? timeout = null) where T : Response
     {
         // 自调用护栏:await 期间本服务邮箱停摆,回信永远进不来,只能白等到超时
         if (Context.Current is { } c && c.ActorContext.Self.Equals(pid))

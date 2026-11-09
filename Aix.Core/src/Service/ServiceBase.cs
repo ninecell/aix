@@ -2,8 +2,6 @@
 using Aix.Core.Messaging;
 using Aix.Core.Reloading;
 using Aix.Core.Runtime;
-using Aix.Logging;
-using Microsoft.Extensions.Logging;
 
 // ReSharper disable UnusedMember.Global
 
@@ -17,9 +15,11 @@ namespace Aix.Core.Service;
 
 public abstract class ServiceBase
 {
+    // ReSharper disable once MemberCanBePrivate.Global
     protected string Kind { get; private set; } = null!;
-    protected internal ILogger Log { get; private set; } = null!;
-    protected Context Ctx { get; private set; } = null!;
+
+    // ReSharper disable once MemberCanBePrivate.Global
+    protected Identity Identity { get; private set; }
 
     // Store 的 id 保持 0, 业务层可以从1开始
     [Reloadaware(Tips = "需要做数据迁移")]
@@ -29,7 +29,7 @@ public abstract class ServiceBase
     // 获取本服务的配置对象(如果需要配置的话)
     protected bool GetConfig<T>(out T? config) where T : Section, new()
     {
-        Meta.Get(Ctx.Kind, out var meta);
+        Meta.Get(Kind, out var meta);
         if (meta.Conf == null)
         {
             config = null;
@@ -43,11 +43,8 @@ public abstract class ServiceBase
 
     protected internal void Setup(Context ctx)
     {
-        Ctx = ctx;
         Kind = ctx.Kind;
-        // logger 的名字决定怎么给这个服务调级别: [logging.level] 配置和 Logger.SetLevel 都是从名字开头起,
-        // 按点号一段一段往短了匹配(配 Game.Room 就管得到 Game.Room.room-5)。
-        Log = Logger.Create($"{ctx.Kind}.{ctx.Identity}");
+        Identity = ctx.Identity;
     }
 
     // 服务自身初始化方法
