@@ -11,14 +11,14 @@ public sealed record NodeSection : Section
 
     [Desc("server type", Required = true)] public string Type { get; init; } = "";
 
-    [Desc("server id")] public int Id { get; init; }
+    [Desc("server id", Required = true)] public int Id { get; init; }
 
     [Desc("server name", Required = true)] public string Name { get; init; } = "";
 
     // start mode(从命令行传入;配置文件里写了会被命令行的值覆盖)
     [Desc("start mode")] public string Mode { get; init; } = Modes.Run;
 
-    [Desc("admin port")] public int AdminPort { get; init; }
+    [Desc("admin port", Required = true)] public int AdminPort { get; init; }
 
     [Desc("daemon")] public bool Daemon { get; init; }
 

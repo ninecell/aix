@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Aix.Conf;
 using Aix.Core;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
@@ -72,7 +73,6 @@ internal sealed class Booter
 
         // start service manager
         var sm = await Services.New<ServiceManager>();
-        await sm.Request();
 
         // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
         await gate.Stopped;
@@ -88,5 +88,37 @@ internal sealed class Booter
         // 后续如果还有 aix 组件，里面也有 service 需要扫描的话, 还得再想办法
         List<Assembly> composed = [.. assemblies];
         var metas = Services.Discover(composed);
+
+        // 声明了 Conf 的服务,它的配置段必须已经在、必须绑得过:
+        // 缺段 = 配置没配齐,报错并把模板打出来,别等服务起一半才炸
+        foreach (var meta in metas.Values)
+        {
+            if (meta.Conf == null) continue;
+            Configure.TryGet(meta.Conf, out var conf);
+            if (conf == null)
+            {
+                // 输出配置模板，并报错
+                var c = (Section)Activator.CreateInstance(meta.Conf)!;
+                var template = c.Sample();
+                throw new ConfigException(
+                    $"""
+                     Service config not found: {meta.Kind}.
+                     Here is the config template:
+
+                     {template}
+                     """
+                );
+            }
+
+            // validate if config
+            var ok = (conf as Section)!.Validate(out var messages);
+            if (ok) return;
+            throw new Exception(
+                $"""
+                 Service config invalid: {meta.Kind}.
+                 Messages: {string.Join("\n", messages)}
+                 """
+            );
+        }
     }
 }
