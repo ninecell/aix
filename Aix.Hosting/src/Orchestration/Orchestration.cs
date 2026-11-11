@@ -9,7 +9,7 @@ namespace Aix.Hosting.Orchestration;
 //
 // 两个装桶方法都返回 this,链着写是一句,拆成两句各装各的也行:
 //     new Orchestration()
-//         .Conf(c => c.Include("conf/db.toml"))
+//         .Config(c => c.Include("conf/db.toml"))
 //         .Services(s => s.Add<Agent>());
 // c/s 就是桶本身,使用者不必管它的类型:打点出来的是装的动作,够用了。
 // 条件装载写 if (Node.Mode() == Modes.Run) c.Include("conf/db_prod.toml");
@@ -18,24 +18,23 @@ namespace Aix.Hosting.Orchestration;
 public sealed class Orchestration
 {
     private readonly ConfList _conf = new();
-    private readonly ServiceList _services = new();
 
-    // 配置桶:记要额外装载的配置文件(只记账,装载归 Booter)
-    public Orchestration Conf(Action<ConfList> fill)
+    // 配置:记要额外装载的配置文件(只记账,装载归 Booter)
+    public Orchestration Config(Action<ConfList> fill)
     {
         fill(_conf);
         return this;
     }
 
-    // 服务桶:"demo.Agent" 这类条目
+    // 服务:"demo.Agent" 这类条目
     public Orchestration Services(Action<ServiceList> fill)
     {
-        fill(_services);
+        fill(ServiceEntries);
         return this;
     }
 
     // 框架读桶的口子,不进使用者的补全列表
     internal IReadOnlyList<string> ConfigFiles => _conf.Files;
 
-    internal ServiceList ServiceEntries => _services;
+    internal ServiceList ServiceEntries { get; } = new();
 }

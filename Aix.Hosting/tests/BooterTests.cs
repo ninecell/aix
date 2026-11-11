@@ -1,4 +1,5 @@
 using Xunit;
+using Aix.Core;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
@@ -8,7 +9,7 @@ using Aix.Logging;
 namespace Aix.Hosting.Tests;
 
 // Booter: 从配置到起服务的启动链端到端。
-// Configure.Load 是进程级一次性缓存(装过就不再换文件), 所以整条链只能起一遍, 只放一条端到端
+// Configure 的配置是整个进程共用一份(同一个配置文件装第二遍会报错), 所以整条链只能起一遍, 只放一条端到端
 public class BooterTests
 {
     public BooterTests()

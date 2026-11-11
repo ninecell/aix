@@ -48,7 +48,7 @@ public class ServiceListTests
     {
         var list = new ServiceList();
 
-        var e = Assert.Throws<InvalidOperationException>(() => list.Add<NotAService>());
+        var e = Assert.Throws<Exception>(() => list.Add<NotAService>());
 
         Assert.Contains("not a service", e.Message);
     }

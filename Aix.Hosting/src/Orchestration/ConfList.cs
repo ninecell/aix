@@ -7,6 +7,9 @@ public sealed class ConfList
 {
     private readonly List<string> _files = [];
 
+    // 框架读清单的口子(只读视图,要改就自己拷一份)
+    internal IReadOnlyList<string> Files => _files;
+
     // 纳入一个配置文件(路径按 Config.Load 的口径写)
     public void Include(string path)
     {
@@ -14,7 +17,4 @@ public sealed class ConfList
             throw new Exception("config file path is required");
         _files.Add(path);
     }
-
-    // 框架读清单的口子(只读视图,要改就自己拷一份)
-    internal IReadOnlyList<string> Files => _files;
 }

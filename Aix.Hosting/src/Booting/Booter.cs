@@ -1,9 +1,11 @@
 ﻿using System.Reflection;
 using Aix.Conf;
 using Aix.Core;
+using Aix.Core.Service;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
 using Aix.Hosting.Loading;
+using Aix.Hosting.Orchestration;
 using Aix.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -50,13 +52,33 @@ internal sealed class Booter
         return AppLoader.Assemblies();
     }
 
-    private static async Task StartCoreServices()
+    // 获取需要单独启动的系统核心服务列表
+    private List<Type> CoreServices()
     {
-        // admin console
-        await Services.New<AdminConsole>();
+        return [typeof(AdminConsole), typeof(ServiceManager)];
+    }
 
-        // service manager
-        await Services.New<ServiceManager>();
+    private void StartOrchestration(List<Assembly> assemblies)
+    {
+        var orchestrator = OrchestratorFinder.Find(assemblies.SelectMany(OrchestratorFinder.Types));
+        var orchestration = orchestrator.Orchestrate();
+        if (orchestration is null)
+            throw new Exception($"no orchestration found for node {NodeName}");
+
+        // 读取 编排模块 中额外指定的配置
+        foreach (var file in orchestration.ConfigFiles)
+            Configure.Load(Basedir, file);
+
+        // 登记所有扫描到的服务
+        var metas = DiscoverServices(assemblies);
+
+        // 对 编排模块 中的服务列表及依赖关系进行排序
+        List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
+        var orderedServices = StartupOrder.Expand(entries, metas);
+
+        // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
+        // (登记表此刻就是 Discover 的结果,Meta.Metas 取的就是它)
+        Log.Info(StartupOrder.Table(orderedServices, Meta.Metas));
     }
 
     // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
@@ -66,7 +88,7 @@ internal sealed class Booter
         using var gate = new StopGate();
 
         var assemblies = LoadAssemblies();
-        DiscoverServices(assemblies);
+        StartOrchestration(assemblies);
 
         // start admin console
         await Services.New<AdminConsole>();
@@ -81,7 +103,7 @@ internal sealed class Booter
     }
 
     // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、算累计权重排启动顺序
-    private void DiscoverServices(List<Assembly> assemblies)
+    private IReadOnlyDictionary<string, Meta> DiscoverServices(List<Assembly> assemblies)
     {
         // assemblies 是装载出来的全部程序集(libs + apps,libs 里的组件锚服务也要登记)
         // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
@@ -112,13 +134,15 @@ internal sealed class Booter
 
             // validate if config
             var ok = (conf as Section)!.Validate(out var messages);
-            if (ok) return;
-            throw new Exception(
-                $"""
-                 Service config invalid: {meta.Kind}.
-                 Messages: {string.Join("\n", messages)}
-                 """
-            );
+            if (!ok)
+                throw new Exception(
+                    $"""
+                     Service config invalid: {meta.Kind}.
+                     Messages: {string.Join("\n", messages)}
+                     """
+                );
         }
+
+        return metas;
     }
 }
