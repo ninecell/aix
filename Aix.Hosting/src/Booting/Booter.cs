@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using Aix.Conf;
 using Aix.Core;
+using Aix.Core.Messaging;
 using Aix.Core.Service;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
@@ -47,19 +48,32 @@ internal sealed class Booter
         Log.Info($"loading assemblies for {NodeName} from {file}");
         var manifest = Manifest.Load(file);
         if (!manifest.Apps.TryGetValue(Node.Type(), out var apps))
-            throw new Exception($"no apps found for node type '{Node.Type()}' in {Node.Manifest()}");
+            throw new Exception($"no apps found for node type '{Node.Type()}' in [apps] section, file: {file}");
+
         AppLoader.Load([.. manifest.Libs.Values.SelectMany(v => v)], apps);
         return AppLoader.Assemblies();
     }
 
     // 获取需要单独启动的系统核心服务列表
-    private List<Type> CoreServices()
+    private Task<InitResponse> StartAdminConsole()
     {
-        return [typeof(AdminConsole), typeof(ServiceManager)];
+        Meta.Resolve<AdminConsole>(true);
+        var ac = Services.New<AdminConsole>();
+        return ac.Init();
     }
 
-    private void StartOrchestration(List<Assembly> assemblies)
+
+    private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
     {
+        Meta.Resolve<ServiceManager>(true);
+        var sm = Services.New<ServiceManager>();
+        return sm.Init(services);
+    }
+
+    // 根据节点的启动编排文件，生成待启动的服务列表（根据依赖进行权重排序）
+    private List<ServiceEntry> StartOrchestration(List<Assembly> assemblies)
+    {
+        // find orchestration module
         var orchestrator = OrchestratorFinder.Find(assemblies.SelectMany(OrchestratorFinder.Types));
         var orchestration = orchestrator.Orchestrate();
         if (orchestration is null)
@@ -69,16 +83,16 @@ internal sealed class Booter
         foreach (var file in orchestration.ConfigFiles)
             Configure.Load(Basedir, file);
 
-        // 登记所有扫描到的服务
-        var metas = DiscoverServices(assemblies);
-
+        // 根据 编排模块 中的 service 列表生成待启动服务列表
         // 对 编排模块 中的服务列表及依赖关系进行排序
         List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
+        var metas = DiscoverServices(assemblies);
         var orderedServices = StartupOrder.Expand(entries, metas);
 
         // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
-        // (登记表此刻就是 Discover 的结果,Meta.Metas 取的就是它)
-        Log.Info(StartupOrder.Table(orderedServices, Meta.Metas));
+        Log.Info("service to start:");
+        Log.Info(StartupOrder.Table(orderedServices));
+        return orderedServices;
     }
 
     // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
@@ -87,14 +101,13 @@ internal sealed class Booter
         // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾
         using var gate = new StopGate();
 
-        var assemblies = LoadAssemblies();
-        StartOrchestration(assemblies);
+        await StartAdminConsole();
 
-        // start admin console
-        await Services.New<AdminConsole>();
+        var assemblies = LoadAssemblies();
+        var orderedServices = StartOrchestration(assemblies);
 
         // start service manager
-        var sm = await Services.New<ServiceManager>();
+        await StartServiceManager(orderedServices);
 
         // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
         await gate.Stopped;
@@ -107,8 +120,8 @@ internal sealed class Booter
     {
         // assemblies 是装载出来的全部程序集(libs + apps,libs 里的组件锚服务也要登记)
         // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
-        // 后续如果还有 aix 组件，里面也有 service 需要扫描的话, 还得再想办法
-        List<Assembly> composed = [.. assemblies];
+        // var thisAssembly = Assembly.GetExecutingAssembly();
+        List<Assembly> composed = [.. assemblies /*, thisAssembly*/];
         var metas = Services.Discover(composed);
 
         // 声明了 Conf 的服务,它的配置段必须已经在、必须绑得过:

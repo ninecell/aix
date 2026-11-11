@@ -13,13 +13,11 @@ namespace Aix.Hosting;
 public sealed class Server(Context ctx) : Command(ctx)
 {
     // prepare the server config
-    private void PrepareConfig(string conf, string mode)
+    private void Prepare(string conf, string mode)
     {
         Configure.Load(Context.Basedir, conf);
         // mode 只从命令行来:写进配置,后面所有地方统一从配置读
         Node.SetMode(mode);
-
-        // configure logger
         Configure.TryGet<LoggerSection>(out var section);
         Logger.Config(section ?? LoggerSection.Default);
     }
@@ -36,7 +34,7 @@ public sealed class Server(Context ctx) : Command(ctx)
         // --mode= 传成空串在这拦,别把空值写进配置
         if (string.IsNullOrWhiteSpace(mode))
             throw new Exception("mode is required");
-        PrepareConfig(conf ?? $"conf/{name}.toml", mode);
+        Prepare(conf ?? $"conf/{name}.toml", mode);
 
         // Run 管节点的一辈子(boot → 挂住等停止信号 → 收尾);这里只管把日志冲干净
         var booter = new Booter(Context.Basedir, name);
@@ -59,7 +57,7 @@ public sealed class Server(Context ctx) : Command(ctx)
         string? conf = null
     )
     {
-        PrepareConfig(conf ?? $"conf/{name}.toml", Modes.Run);
+        Prepare(conf ?? $"conf/{name}.toml", Modes.Run);
         throw new NotImplementedException();
     }
 }

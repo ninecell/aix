@@ -2,15 +2,15 @@
 
 namespace Aix.Hosting.Configs;
 
-// manifest loader
+// manifest 格式参见: manifest.toml
 
 internal class Manifest
 {
     // libs 程序集
-    public required Dictionary<string, List<string>> Libs { get; set; }
+    public required Dictionary<string, List<string>> Libs { get; init; }
 
     // 本节点应该加载的程序集
-    public required Dictionary<string, List<string>> Apps { get; set; }
+    public required Dictionary<string, List<string>> Apps { get; init; }
 
     // 从文件中读取 manifest：段名是节点类型，每段一个 assemblies 列表
     public static Manifest Load(string file)
