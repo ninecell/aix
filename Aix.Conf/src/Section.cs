@@ -29,27 +29,27 @@ public abstract record Section
     /// <summary>
     ///     校验本段配置是否合法：标了 <see cref="DescAttribute.Required" /> 的属性逐项检查
     ///     （字符串须非空白，其余引用类型须非 null；值类型没有"缺"的概念，不查），
-    ///     有缺的一次性全报出来，不挤牙膏。
-    ///     范围类检查（如 id 必须大于 0）在子类 override 里补：先调 base.Validate() 再查自己的。
+    ///     有问题的一次性全报出来，不挤牙膏。
+    ///     范围类检查（如 id 必须大于 0）在子类 override 里补：先调 base.Validate(out messages)，
+    ///     自己查出的问题也加进 messages，最后返回 messages.Count == 0。
     /// </summary>
     public virtual bool Validate(out List<string> messages)
     {
-        var ok = true;
         messages = [];
         foreach (var (key, value, desc) in Entries(this))
         {
             if (desc is not { Required: true }) continue;
-            ok = value switch
+            var missing = value switch
             {
-                string text => !string.IsNullOrWhiteSpace(text),
-                null => false,
-                _ => true
+                string text => string.IsNullOrWhiteSpace(text),
+                null => true,
+                _ => false
             };
-            if (ok) continue;
-            messages.Add($"'{SectionName}.{key}' is required");
+            if (missing) messages.Add($"'{SectionName}.{key}' is required");
         }
 
-        return ok;
+        // 有一条问题就算不合格: 看收集到的问题有没有, 不看最后一项
+        return messages.Count == 0;
     }
 
     /// <summary>

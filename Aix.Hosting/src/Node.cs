@@ -1,4 +1,5 @@
-﻿using Aix.Hosting.Configs;
+﻿using Aix.Core;
+using Aix.Hosting.Configs;
 
 namespace Aix.Hosting;
 
@@ -11,7 +12,14 @@ public static class Node
     internal static void Check()
     {
         Current ??= Configure.Get<NodeSection>();
-        Current.Validate();
+        var ok = Current.Validate(out var messages);
+        if (!ok)
+            throw new Exception(
+                $"""
+                 Configuration error:
+                 {string.Join(Environment.NewLine, messages)}
+                 """
+            );
     }
 
     public static string Name()
@@ -36,6 +44,7 @@ public static class Node
     public static void SetMode(string mode)
     {
         Current ??= Configure.Get<NodeSection>();
+        Current.Mode = mode;
         Configure.Set($"{Current.SectionName}.mode", mode);
     }
 
