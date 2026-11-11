@@ -25,6 +25,10 @@ public sealed class ServiceEntry
     // 种子最小 1,启动排序时门口拦
     public long? Weight { get; internal set; }
 
+    // 实例数([Service] 声明值)的复写:Expand 展开时填上,启动顺序表从这里读,
+    // 不用再回登记表查。清单书写侧没有这个覆盖口(要改实例数去改 [Service] 声明)
+    public int? Amount { get; internal set; }
+
     // 纯字符串就是一个条目:清单里 c.Add("ems") 能直接装
     public static implicit operator ServiceEntry(string kind)
     {

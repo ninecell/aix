@@ -25,34 +25,36 @@ internal static class StartupOrder
 
         // 从大到小 = 启动顺序。OrderByDescending 稳定 + deps 只增不删(枚举即发现序),
         // 同分自动保持发现序,不用另排一把
-        // 输出条目带参与排序的最终事实:Depends = 有效依赖,Weight = 累计权重;
+        // 输出条目自带最终事实:Depends = 有效依赖,Weight = 累计权重,Amount = 实例数声明值的复写;
         // 新建条目,不改编排器手里的对象
         return
         [
             .. deps.Keys
                 .OrderByDescending(kind => acc[kind])
-                .Select(kind => new ServiceEntry(kind) { Depends = deps[kind], Weight = acc[kind] })
+                .Select(kind => new ServiceEntry(kind)
+                {
+                    Depends = deps[kind], Weight = acc[kind], Amount = registry[kind].Amount
+                })
         ];
     }
 
     // 启动顺序表:排好的清单打成一段对齐的文本,给日志用(整表一条日志,不会跟别的线程交错)。
-    // order 须来自同一份 registry 的 Expand 结果(Expand 对过账,这里的 registry[kind] 才不落空);
-    // Weight 列是累计权重(排序裁决用的就是它),Depends 列是有效依赖,Amount 列是声明值
-    internal static string Table(List<ServiceEntry> order, IReadOnlyDictionary<string, Meta> registry)
+    // order 须来自 Expand 的结果:条目自带全部事实
+    // (Weight = 累计权重,排序裁决用的就是它;Depends = 有效依赖;Amount = 实例数),不回头读登记表
+    internal static string Table(List<ServiceEntry> order)
     {
         var heads = new[] { "#", "Kind", "Weight", "Amount", "Depends" };
         var rows = new List<string[]>();
         for (var i = 0; i < order.Count; i++)
         {
             var entry = order[i];
-            var meta = registry[entry.Kind];
             rows.Add(
             [
                 (i + 1).ToString(),
                 entry.Kind,
-                (entry.Weight ?? meta.Weight).ToString(),
-                meta.Amount.ToString(),
-                string.Join(", ", entry.Depends ?? meta.Depends)
+                entry.Weight.ToString() ?? "",
+                entry.Amount.ToString() ?? "",
+                string.Join(", ", entry.Depends ?? [])
             ]);
         }
 

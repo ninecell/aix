@@ -257,7 +257,7 @@ public class StartupOrderTests
         // 累计:a = 种子 5;b = 1 + 5 = 6;c = 1 + 6 = 7(被依赖的吃依赖方的质量)
         var order = StartupOrder.Expand([new ServiceEntry("a") { Weight = 5 }], registry);
 
-        var table = StartupOrder.Table(order, registry);
+        var table = StartupOrder.Table(order);
 
         var lines = table.Split('\n');
         Assert.Equal("service start order:", lines[0]);
@@ -272,5 +272,19 @@ public class StartupOrderTests
         Assert.Equal(["1", "c", "7", "1"], rows[0]);
         Assert.Equal(["2", "b", "6", "1", "c"], rows[1]);
         Assert.Equal(["3", "a", "5", "1", "b"], rows[2]);
+    }
+
+    [Fact]
+    public void 展开条目_实例数声明值复写进输出条目()
+    {
+        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [Service(Depends)] 进闭包):
+        // 声明的 Amount = 2 复写进输出条目,表里照排,不回登记表查
+        var order = StartupOrder.Expand([Entry("multi")], Registry(typeof(Multi)));
+
+        var entry = Assert.Single(order);
+        Assert.Equal(2, entry.Amount);
+        Assert.Equal(["1", "multi", "1", "2"],
+            StartupOrder.Table(order).Split('\n').Skip(3).Single()
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 }
