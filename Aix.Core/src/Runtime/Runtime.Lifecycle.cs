@@ -76,7 +76,7 @@ public partial class Runtime
             // 本条正在这里等 = 永远等不完(死锁)。在 actor 外面停别人的时候才用 StopAsync
             // ReSharper disable once MethodHasAsyncOverload
             actor.Stop(actor.Self);
-            Reference.Remove(_context.Self);
+            Reference.Remove(_context.Kind, _context.Identity, actor.Self);
         }
 
         return null;

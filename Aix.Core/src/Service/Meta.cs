@@ -47,9 +47,11 @@ public readonly struct Meta
 
     #region static methods
 
-    public static Meta Resolve<T>()
+    public static Meta Resolve<T>(bool? save = false)
     {
-        return Resolve(typeof(T));
+        var m = Resolve(typeof(T));
+        if (save == true) Add(m);
+        return m;
     }
 
     private static void CheckAttr(Type type, ServiceAttribute? attr)

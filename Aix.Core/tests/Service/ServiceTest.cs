@@ -85,11 +85,11 @@ public class ServiceNewTests
     }
 
     [Fact]
-    public async Task New之后_按id取回的是同一个实例()
+    public void New之后_按id取回的是同一个实例()
     {
         // New 自己就是启动入口,直接往 Services.System 里 spawn;
         // 重复 id 再 New 会抛错,已有实例走 Reference.Of 取回
-        var first = await Services.New<PlayerService>(Identity.Of(1001), null);
+        var first = Services.New<PlayerService>(Identity.Of(1001));
         var second = Reference.Of<PlayerService>(Identity.Of(1001));
 
         Assert.Equal("Tests.PlayerService", first.Kind);
@@ -98,11 +98,11 @@ public class ServiceNewTests
     }
 
     [Fact]
-    public async Task 不同id是不同实例()
+    public void 不同id是不同实例()
     {
         // 起过的实例整个进程都记着(同一个 id 再起会报已存在), 两条测试谁先跑不一定, id 不能和上面那条的 1001 重复
-        var a = await Services.New<PlayerService>(Identity.Of(2001), null);
-        var b = await Services.New<PlayerService>(Identity.Of(2002), null);
+        var a = Services.New<PlayerService>(Identity.Of(2001));
+        var b = Services.New<PlayerService>(Identity.Of(2002));
 
         Assert.NotEqual(a.Pid, b.Pid);
     }

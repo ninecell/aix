@@ -1,5 +1,4 @@
-﻿using Aix.Core.Messaging;
-using Aix.Core.Reloading;
+﻿using Aix.Core.Reloading;
 using Aix.Core.Service;
 using Proto;
 using ActorContext = Proto.IContext;
@@ -32,12 +31,17 @@ public partial class Runtime : IActor
     {
         if (!Meta.Get(kind, out var meta))
             throw new Exception($"Service meta not found for {kind}");
-
         Kind = kind;
         Identity = identity;
+
         _service = (ServiceBase)Activator.CreateInstance(meta.Class)!;
         _context = new Context(kind, identity, ctx);
         _service.Setup(_context);
+
+        // 重复启动检测：如果检测到相同服务(kind+identity) 则报错
+        var winner = Reference.GetOrAdd(kind, identity, ctx.Self);
+        if (!winner.Pid.Equals(ctx.Self))
+            throw new Exception($"duplicated service kind {kind}.{identity}");
     }
 
     private string Kind { get; }

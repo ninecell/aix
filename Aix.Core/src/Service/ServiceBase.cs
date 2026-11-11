@@ -106,5 +106,10 @@ public abstract class ServiceBase
         return Task.FromResult<Response?>(null);
     }
 
+    protected internal virtual Task<ReloadResponse> Reload(ReloadRequest request)
+    {
+        return Task.FromResult(new ReloadResponse(true));
+    }
+
     #endregion
 }

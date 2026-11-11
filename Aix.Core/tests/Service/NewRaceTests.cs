@@ -6,7 +6,7 @@ namespace Aix.Core.Tests.Service;
 [Service(Kind = "Tests.RaceService")]
 internal sealed class RaceService : ServiceBase;
 
-// 两个线程同时 New 同一个实例: 只能有一个成功, 另一个报"已存在", 登记表里留下的是成功的那个
+// 两个线程同时 New 同一个实例: 只能有一个成功,另一个报错(撞在哪个门口看运气), 登记表里留下的是成功的那个
 [Collection(ServicesCollection.Name)]
 public sealed class NewRaceTests
 {
@@ -25,13 +25,13 @@ public sealed class NewRaceTests
         {
             var id = Identity.Of($"race-{round}");
             using var start = new Barrier(2);
-            var outcomes = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            var outcomes = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run<object?>(() =>
             {
                 if (!start.SignalAndWait(TimeSpan.FromSeconds(5)))
                     throw new TimeoutException("the other thread never reached the start line");
                 try
                 {
-                    return (object)await Services.New<RaceService>(id, null);
+                    return Services.New<RaceService>(id);
                 }
                 catch (Exception e)
                 {
@@ -41,7 +41,11 @@ public sealed class NewRaceTests
 
             var winner = Assert.Single(outcomes.OfType<Reference>());
             var loser = Assert.Single(outcomes.OfType<Exception>());
-            Assert.Contains("already exists", loser.Message);
+            // 输家的报错有两副面孔,撞在哪一格就看运气:
+            // 赢家登记完才到 = Exists 预检拦下("already exists");真正撞车 = 构造期登记抢输("duplicated service kind")
+            Assert.True(
+                loser.Message.Contains("already exists") || loser.Message.Contains("duplicated"),
+                $"unexpected loser message: {loser.Message}");
             Assert.Same(winner, Reference.Get(Kind, id));
         }
     }

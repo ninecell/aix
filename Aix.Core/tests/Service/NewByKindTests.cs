@@ -18,23 +18,23 @@ public sealed class NewByKindTests
     }
 
     [Fact]
-    public async Task 按kind起单例服务_成功登记_再起报已存在()
+    public void 按kind起单例服务_成功登记_再起报已存在()
     {
-        var reference = await Services.New(Kind);
+        var reference = Services.New(Kind);
 
         Assert.Equal(Kind, reference.Kind);
         Assert.Equal(Identity.Default, reference.Identity);
         Assert.True(Reference.Exists(Kind, reference.Identity));
 
-        var e = await Assert.ThrowsAsync<Exception>(() => Services.New(Kind));
+        var e = Assert.Throws<Exception>(() => Services.New(Kind));
 
         Assert.Contains("already exists", e.Message);
     }
 
     [Fact]
-    public async Task 未知kind_报错()
+    public void 未知kind_报错()
     {
-        var e = await Assert.ThrowsAsync<Exception>(() => Services.New("Tests.NoSuchService"));
+        var e = Assert.Throws<Exception>(() => Services.New("Tests.NoSuchService"));
 
         Assert.Contains("not registered", e.Message);
     }

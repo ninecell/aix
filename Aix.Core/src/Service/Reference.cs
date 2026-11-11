@@ -62,9 +62,10 @@ public partial class Reference : Message
     internal static bool TryAdd(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
 
     // 移除一个引用; 只有在服务停止之后才能被调用
-    internal static void Remove(Reference r)
+    internal static void Remove(string kind, Identity id, PID pid)
     {
-        Cache.Remove((r.Kind, r.Identity), out _);
+        if(Cache.TryGetValue((kind, id), out var r) && r.Pid == pid)
+            Cache.Remove((kind, id), out _);
     }
 
     #endregion
