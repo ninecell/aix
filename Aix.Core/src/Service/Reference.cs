@@ -61,6 +61,28 @@ public partial class Reference : Message
     // "查有没有"和"登记"是一步完成的, 两个线程同时登记同一个实例, 只有一个能成功
     internal static bool TryAdd(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
 
+    // 移除一个引用; 只有在服务停止之后才能被调用
+    internal static void Remove(Reference r)
+    {
+        Cache.Remove((r.Kind, r.Identity), out _);
+    }
+
+    #endregion
+
+    #region lifecycle methods
+
+    // 调用服务自身的初始化方法(串行)
+    public async Task<InitResponse> Init(params object?[] args)
+    {
+        return await Request<InitResponse>(new InitRequest {Args = args});
+    }
+
+    // 停止服务，串行
+    public async Task<StopResponse> Stop(string reason)
+    {
+        return await Request<StopResponse>(new StopRequest { Reason = reason });
+    }
+
     #endregion
 
 

@@ -44,6 +44,10 @@ public class Context
         _logger = Logger.Create($"{Kind}.{Identity}");
     }
 
+    public Reference Self =>
+        Reference.Get(Kind, Identity)
+        ?? throw new Exception($"service {Kind}.{Identity} not registered");
+
     // 获取当前服务的上下文对象(可安全的调用)
     public static Context? Current => AsyncLocal.Value;
 

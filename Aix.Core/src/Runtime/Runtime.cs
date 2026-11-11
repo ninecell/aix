@@ -41,7 +41,7 @@ public partial class Runtime : IActor
     }
 
     private string Kind { get; }
-    private Identity Identity { get; init; }
+    private Identity Identity { get; }
 
     // context: actor context, 每个 actor 只有一个
     // 处理一条消息时出错: 这条消息到此为止, 服务保留状态、接着处理下一条。
@@ -66,68 +66,4 @@ public partial class Runtime : IActor
             Context.Set(null);
         }
     }
-
-    // 找到这条消息的处理方法, 调用它; 有人在等回信, 就把返回值回给它。
-    // 这里不接异常: 出错交给 ReceiveAsync 统一处理
-    private async Task Dispatch(ActorContext actorContext)
-    {
-        // 生命周期消息(Started、Stopping 等)的处理还没做, 先跳过
-        if (actorContext.Message is not Request request) return;
-        _context.BeginRequest();
-
-        var reply = await Handle(request);
-        if (reply is NoRet) return;
-
-        var sender = actorContext.Sender;
-        // Send 发来的: 没人等回信, 返回值直接丢掉
-        if (sender is null) return;
-
-        if (reply is null)
-        {
-            if (!_context.Replied)
-                _context.Error($"request not been respond, {request.GetType().Name}");
-            return;
-        }
-
-        _context.Respond(reply);
-    }
-
-    // 调用业务处理方法(handler 表还没做)
-    private async Task<Response?> Handle(Request request)
-    {
-        return request switch
-        {
-            InitRequest r => await Init(r),
-            StartRequest r => await Start(r),
-            ReloadRequest r => await Reload(r),
-            StopRequest r => await Stop(r),
-            ExitRequest r => await Exit(r),
-
-            _ => throw new NotImplementedException()
-        };
-    }
-
-    #region service lifecycle methods
-
-    private Task<InitResponse> Init(InitRequest request)
-    {
-        return _service.Init(request);
-    }
-
-    private Task<Response?> Start(StartRequest request)
-    {
-        return _service.Start(request);
-    }
-
-    private Task<StopResponse> Stop(StopRequest request)
-    {
-        return _service.Stop(request);
-    }
-
-    private Task<Response?> Exit(ExitRequest request)
-    {
-        return _service.Exit(request);
-    }
-
-    #endregion
 }
