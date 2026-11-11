@@ -60,23 +60,28 @@ public readonly struct Meta
 
         if (string.IsNullOrWhiteSpace(attr.Kind))
             throw new Exception(
-                $"Service '{type.FullName}' has an invalid Kind: it is null or whitespace.");
+                $"'Kind' cannot be whitespace, service '{type.FullName}'");
 
         // kind 是字典键也是展示键(启动顺序表按空白对齐),内嵌空白没有正当用途,门口拦下
         if (attr.Kind.Any(char.IsWhiteSpace))
             throw new Exception(
-                $"Service '{type.FullName}' has an invalid Kind '{attr.Kind}': whitespace is not allowed.");
+                $"'Kind' cannot be whitespace, service '{type.FullName}'");
+
+        if (attr.Amount < 0)
+            throw new Exception($"'Amount' must > 0, service '{type.FullName}'");
 
         // 权重是启动顺序的唯一指标:种子 ≥ 1 才能保证被依赖方的累计严格大于依赖方,
         // 负数/零会排到依赖前面去,门口拦下
         if (attr.Weight < 1)
             throw new Exception(
-                $"Service '{type.FullName}' has an invalid Weight {attr.Weight}: weight must be at least 1.");
+                $"'Weight' must > 1, service '{type.FullName}'");
 
         // Conf should be Section type
         var cnf = attr.Conf;
-        if (cnf is not null && !cnf.IsAssignableFrom(typeof(Section)))
-            throw new Exception($"Service '{type.FullName}' has an invalid Conf class type: {cnf}");
+        if (cnf is not null && !typeof(Section).IsAssignableFrom(cnf))
+            throw new Exception(
+                $"'Conf' must implement '{typeof(Section).FullName}', service '{type.FullName}'"
+            );
     }
 
     // 获取指定 service 类型的元数据；

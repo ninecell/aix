@@ -6,7 +6,8 @@ using Proto;
 
 namespace Aix.Core.Runtime;
 
-// service runtime context
+// Service 运行时上下文，脱离 service 环境无法存在
+// 在 Runtime 中初始化
 
 public class Context
 {
@@ -22,6 +23,8 @@ public class Context
     public readonly string Kind;
 
     private readonly ILogger _logger;
+
+    private readonly Exception _loggerNotInit = new("logger not initialized");
 
     // 最后一条消息回复给了谁
     // 用来防止以下情况：
@@ -69,17 +72,13 @@ public class Context
         if (e is CallException call)
             // 调别的服务失败: 错误码和原因原样往上传。
             // 带上异常记 Warn, 堆栈里能看到是哪一行发起的调用; 对方处理时出错的完整堆栈, 对方自己已经记过
-            error = new Error { Code = call.Code, Message = call.Message };
+            error = new Error(call.Code, call.Message);
         else
-            error = new Error
-            {
-                Code = CallException.Internal,
-                Message = $"{Kind}:{Identity}: {e.Message}"
-            };
+            error = new Error(CallException.Internal, e.Message);
 
-        // 有人在等回信才回。Message.Call 的回调出错时, 那条消息可能早就回过了, 这里会再回一次:
-        // 多出来的那次会被 proto 丢掉, 不会送到别的请求方
-        if (ActorContext.Sender is not null) Respond(error);
+        // 有人在等、而且这条请求还没回过信, 才回 Error;
+        // 已经回过的(比如手动回了信之后又抛异常), 请求方已经拿到结果了, 只记日志
+        if (ActorContext.Sender is not null && !Replied) Respond(error);
     }
 
     // 将处理结果返回给调用者
@@ -89,10 +88,10 @@ public class Context
         var sender = ActorContext.Sender;
         if (sender is null) throw new Exception("cannot respond result to 'Send()' call.");
 
-        var messageType = response.GetType().Name ?? "";
+        var messageType = response.GetType().Name;
         if (sender.Equals(_lastReplyTo))
         {
-            _logger.Error($"duplicated reply to '{_lastReplyTo}', message:{messageType}");
+            Error("duplicated reply to '{lastReplyTo}', message:{messageType}", _lastReplyTo, messageType);
             return;
         }
 
@@ -104,49 +103,49 @@ public class Context
 
     public void Debug(string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Debug(template, args);
     }
 
     public void Debug(Exception? e, string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Debug(e, template, args);
     }
 
     public void Info(string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Info(template, args);
     }
 
     public void Info(Exception? e, string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Info(e, template, args);
     }
 
     public void Warn(string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Warn(template, args);
     }
 
     public void Warn(Exception? e, string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Warn(e, template, args);
     }
 
     public void Error(string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Error(template, args);
     }
 
     public void Error(Exception? e, string template, params object?[] args)
     {
-        if (_logger == null) throw new Exception("logger not initialized");
+        if (_logger == null) throw _loggerNotInit;
         _logger.Error(e, template, args);
     }
 

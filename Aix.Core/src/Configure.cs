@@ -8,23 +8,24 @@ public static class Configure
 {
     // 节点配置（conf/<node>.toml）装进这个空间
     private const string SpaceName = "main";
-    private static Space? _cache;
+    private static Space MainSpace { get; set; } = null!;
 
     private static Space Space =>
-        _cache ?? throw new Exception("config not loaded yet, call Load() first");
+        MainSpace ?? throw new Exception("node config not loaded yet");
 
-    // 加载服务器配置文件
+    // 加载置文件到主空间
+    // 同一个文件被加载多次会报错
     public static Space Load(string basedir, string conf)
     {
         var file = Path.Combine(basedir, conf);
-        if (_cache is not null) return _cache;
         var variables = Variables.FromDictionary(new Dictionary<string, string>
         {
             ["basedir"] = basedir
         });
-        _cache = Config.Load(SpaceName, file, new LoadOptions { Variables = variables });
-        return _cache;
+        MainSpace = Config.Load(SpaceName, file, new LoadOptions { Variables = variables });
+        return MainSpace;
     }
+
 
     // 根据 key 从配置中获取配置项
     // key: 可嵌套,如: datasource.main

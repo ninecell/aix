@@ -16,3 +16,5 @@ public class InitRequest : Request<InitResponse>;
 public class StartRequest : Request;
 
 public class StopRequest : Request<StopResponse>;
+
+public class ExitRequest : Request;

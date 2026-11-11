@@ -9,7 +9,7 @@ public abstract class Message
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
     // 计时器能接受的最长时间(约 49.7 天); 再长, proto 新建计时器时会抛参数越界
-    internal static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+    private static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     // 把 proto 返回的原始结果变成 Task<T>: 要么是 T, 要么带着 CallException。
     // 没拿到结果的四种情况统一成 CallException, 调用方只需要认这一种异常。
@@ -19,7 +19,7 @@ public abstract class Message
         object? msg;
         try
         {
-            msg = MessageEnvelope.Unwrap(await raw);
+            msg = MessageEnvelope.UnwrapMessage(await raw);
         }
         catch (TimeoutException e)
         {
@@ -33,9 +33,9 @@ public abstract class Message
         return msg switch
         {
             Error e => throw new CallException(e.Code, e.Message),
-            T r => r,
+            T resp => resp,
             _ => throw new CallException(CallException.BadReply,
-                $"{this}: unexcepted reply {msg?.GetType().Name ?? "null"}")
+                $"{this}: unexpected reply {msg?.GetType().Name ?? "null"}")
         };
     }
 

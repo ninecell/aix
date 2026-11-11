@@ -6,7 +6,7 @@ namespace Aix.Core.Tests.Messaging;
 
 internal sealed class PingRequest : Request<PingResponse>;
 
-internal sealed class PingResponse : Response;
+internal sealed class PingResponse() : Response(true);
 
 // 超时参数怎么交给 proto: 不限时要真的不挂计时器, 有限值到点超时, 越界的值进 proto 之前就拦下
 public sealed class RequestTimeoutTests

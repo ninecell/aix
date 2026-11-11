@@ -72,7 +72,6 @@ public partial class Reference : Message
 
     // 对目标服务发起调用，回信到了在回调里处理；只能在服务里调用(服务外用 Request)
     // 不会卡住当前服务：Call 马上返回，等回信期间本服务照常处理别的消息
-    // 超时(默认 5 秒)时回调照样会执行，拿到的 Task 带着 TimeoutException
     // 没拿到结果(对方处理时出错、超时(默认 5 秒)、对方不存在)时回调照样会执行，拿到的 Task 带着 CallException；
     //   回调里不接的话，异常由框架记日志，并给当前这条消息的请求方回错误
     // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方一直不回信(比如对方的处理方法没有返回结果)，
@@ -83,7 +82,6 @@ public partial class Reference : Message
     // 向目标服务发起一次调用，用 await 等它的回信
     // 注意!!! 在服务里调用时，从发出请求到收到回信(或超时)这段时间，本服务不会处理任何别的消息，
     //   新来的消息只能在邮箱里排队；想边等回信边处理别的消息，用 Call
-    // 超时(默认 5 秒)会在 await 处抛 TimeoutException，调用方要自己捕捉并处理
     // 没拿到结果(对方处理时出错、超时(默认 5 秒)、对方不存在)时，在 await 处抛 CallException：
     //   不接的话，当前这条消息到此为止，服务接着处理下一条；只有想降级时才 catch 它
     // 注意!!! 传 Timeout.InfiniteTimeSpan = 回信不来就一直等：对方一直不回信(比如对方的处理方法没有返回结果)，
@@ -92,4 +90,9 @@ public partial class Reference : Message
         => await this.Request(this.Pid, req, timeout);
 
     #endregion
+
+    public override string ToString()
+    {
+        return $"{Kind}.{Identity}";
+    }
 }

@@ -1,26 +1,28 @@
 ﻿namespace Aix.Core.Messaging;
 
-public abstract class Response;
+public abstract class Response(bool ok)
+{
+    protected bool Ok { get; } = ok;
+}
 
 // 手动回信/故意不回的标记：Dispatch 见到它不再自动 Respond
 public sealed class NoRet : Response
 {
     public static readonly NoRet Value = new();
 
-    private NoRet()
+    private NoRet() : base(true)
     {
     }
 }
 
-public sealed class Error : Response
+public sealed class Error(string code, string message) : Response(false)
 {
-    public required string Code { get; init; }
-    public required string Message { get; init; }
+    public string Code { get; init; } = code;
+    public string Message { get; init; } = message;
 }
 
-// 热更响应
-public sealed class ReloadResponse : Response;
+public sealed class ReloadResponse(bool ok) : Response(ok);
 
-public sealed class InitResponse : Response;
+public sealed class InitResponse(bool ok) : Response(ok);
 
-public sealed class StopResponse : Response;
+public sealed class StopResponse(bool ok) : Response(ok);
