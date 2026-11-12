@@ -55,12 +55,6 @@ public partial class Reference : Message
     internal static Reference GetOrAdd(string kind, Identity identity, PID pid)
         => Cache.GetOrAdd((kind, identity), _ => new(kind, identity, pid));
 
-    public static void Add(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
-
-    // 登记一个引用; 同一个实例(同 kind、同 identity)已经登记过就不登记, 返回 false。
-    // "查有没有"和"登记"是一步完成的, 两个线程同时登记同一个实例, 只有一个能成功
-    internal static bool TryAdd(Reference r) => Cache.TryAdd((r.Kind, r.Identity), r);
-
     // 移除一个引用; 只有在服务停止之后才能被调用
     internal static void Remove(string kind, Identity id, PID pid)
     {
