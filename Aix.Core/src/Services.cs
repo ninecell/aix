@@ -47,7 +47,7 @@ public static class Services
     private static Reference Spawn(string kind, Identity identity, string className)
     {
         // 如果要重启服务,走 restart 接口
-        if (Reference.Exists(kind, identity)) throw AlreadyExists(kind, identity, className);
+        if (Reference.Exists(kind, identity)) throw new DuplicateServiceException(kind, identity, className);
 
         var props = Props.Empty.WithProducer((system, ctx) =>
             // 如果把 meta 传到闭包，会导致 meta 被闭包持有
@@ -62,13 +62,7 @@ public static class Services
         var reference = Reference.Get(kind, identity)!;
         return pid.Equals(reference.Pid)
             ? reference
-            : throw AlreadyExists(kind, identity, className);
-    }
-
-    private static Exception AlreadyExists(string kind, Identity identity, string? className)
-    {
-        var which = className is null ? "" : $", class: {className}";
-        return new Exception($"Service already exists: {kind}<{identity}>{which}");
+            : throw new DuplicateServiceException(kind, identity, className);
     }
 
     // 从程序集中扫描发现 service 信息

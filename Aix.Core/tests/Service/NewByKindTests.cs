@@ -26,9 +26,9 @@ public sealed class NewByKindTests
         Assert.Equal(Identity.Default, reference.Identity);
         Assert.True(Reference.Exists(Kind, reference.Identity));
 
-        var e = Assert.Throws<Exception>(() => Services.New(Kind));
+        var e = Assert.Throws<DuplicateServiceException>(() => Services.New(Kind));
 
-        Assert.Contains("already exists", e.Message);
+        Assert.Equal(Kind, e.Kind);
     }
 
     [Fact]

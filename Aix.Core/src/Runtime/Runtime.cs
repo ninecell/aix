@@ -41,7 +41,7 @@ public partial class Runtime : IActor
         // 重复启动检测：如果检测到相同服务(kind+identity) 则报错
         var winner = Reference.GetOrAdd(kind, identity, ctx.Self);
         if (!winner.Pid.Equals(ctx.Self))
-            throw new Exception($"duplicated service kind {kind}.{identity}");
+            throw new DuplicateServiceException(kind, identity, meta.Class.FullName);
     }
 
     private string Kind { get; }
