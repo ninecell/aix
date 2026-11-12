@@ -90,7 +90,6 @@ internal sealed class Booter
         var orderedServices = StartupOrder.Expand(entries, metas);
 
         // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
-        Log.Info("service to start:");
         Log.Info(StartupOrder.Table(orderedServices));
         return orderedServices;
     }
@@ -98,7 +97,7 @@ internal sealed class Booter
     // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
     internal async Task<int> Run()
     {
-        // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾
+        // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾~
         using var gate = new StopGate();
 
         await StartAdminConsole();
