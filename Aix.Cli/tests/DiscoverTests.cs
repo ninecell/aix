@@ -10,15 +10,19 @@ public class DiscoverTests
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
-    private static List<CommandInfo> ScanMine() =>
-        Discover.Scan(TestDir)
+    private static List<CommandInfo> ScanMine()
+    {
+        return Discover.Scan(TestDir)
             .Where(kv => string.Equals(kv.Value.DllPath, typeof(DiscoverTests).Assembly.Location,
                 StringComparison.OrdinalIgnoreCase))
             .Select(kv => kv.Value)
             .ToList();
+    }
 
-    private static CommandInfo Find(string name) =>
-        ScanMine().Single(c => c.Name == name);
+    private static CommandInfo Find(string name)
+    {
+        return ScanMine().Single(c => c.Name == name);
+    }
 
     [Fact]
     public void 扫描_本dll里的命令全部找到且不多不少()
@@ -34,7 +38,7 @@ public class DiscoverTests
         Assert.Equal("演示命令", cmd.Desc);
         Assert.Equal("Aix.Cli.Tests.DiscoverTests+CmdFull", cmd.TypeName);
         Assert.Equal(typeof(DiscoverTests).Assembly.Location, cmd.DllPath,
-            ignoreCase: true);
+            true);
     }
 
     [Fact]
@@ -52,9 +56,11 @@ public class DiscoverTests
         // Required=没有默认值,Default=默认值的字符串形式(bool 小写);
         // 参数在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
         Assert.Equal(
-            [("debug", "", "bool", false, "false"),
-             ("node", "节点名", "string", false, "game"),
-             ("port", "", "int", false, "3600")],
+            [
+                ("debug", "", "bool", false, "false"),
+                ("node", "节点名", "string", false, "game"),
+                ("port", "", "int", false, "3600")
+            ],
             run.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
 
         // kickoff 的 userid 没有默认值:必填
@@ -126,7 +132,7 @@ public class DiscoverTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(dir, true);
         }
     }
 
@@ -145,7 +151,7 @@ public class DiscoverTests
         }
         finally
         {
-            Directory.Delete(sub, recursive: true);
+            Directory.Delete(sub, true);
         }
     }
 
@@ -163,7 +169,7 @@ public class DiscoverTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(dir, true);
         }
     }
 
@@ -185,7 +191,7 @@ public class DiscoverTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            Directory.Delete(dir, true);
         }
     }
 
@@ -210,14 +216,20 @@ public class DiscoverTests
 
         // 演示运行错:动作执行中抛异常,由 Aix.Run 兜底收口
         [Action(false)]
-        public int Boom() => throw new InvalidOperationException("boom");
+        public int Boom()
+        {
+            throw new InvalidOperationException("boom");
+        }
     }
 
     [Command("bare")]
     public sealed class CmdBare(Context ctx) : Command(ctx)
     {
         [Action(true)]
-        public int Run() => 0;
+        public int Run()
+        {
+            return 0;
+        }
     }
 
     // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(AixTests 那边的运行错场景)
@@ -225,10 +237,16 @@ public class DiscoverTests
     public sealed class CmdNoDefault(Context ctx) : Command(ctx)
     {
         [Action(false, Desc = "动作甲")]
-        public int Alpha() => 0;
+        public int Alpha()
+        {
+            return 0;
+        }
 
         [Action(false, Desc = "动作乙")]
-        public int Beta() => 0;
+        public int Beta()
+        {
+            return 0;
+        }
     }
 
     [Command("abstract-cmd")]
