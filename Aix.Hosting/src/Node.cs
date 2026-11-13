@@ -54,4 +54,10 @@ public static class Node
         Current ??= Configure.Get<NodeSection>();
         return Current.Manifest;
     }
+
+    public static int AdminPort()
+    {
+        Current ??= Configure.Get<NodeSection>();
+        return Current.AdminPort;
+    }
 }

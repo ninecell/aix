@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Admin\"/>
+  </ItemGroup>
+
 </Project>

@@ -32,8 +32,7 @@ public sealed class Server(Context ctx) : Command(ctx)
     )
     {
         // --mode= 传成空串在这拦,别把空值写进配置
-        if (string.IsNullOrWhiteSpace(mode))
-            throw new Exception("mode is required");
+        if (string.IsNullOrWhiteSpace(mode)) throw new Exception("mode is required");
         Prepare(conf ?? $"conf/{name}.toml", mode);
 
         // Run 管节点的一辈子(boot → 挂住等停止信号 → 收尾);这里只管把日志冲干净
@@ -58,6 +57,14 @@ public sealed class Server(Context ctx) : Command(ctx)
     )
     {
         Prepare(conf ?? $"conf/{name}.toml", Modes.Run);
+        throw new NotImplementedException();
+    }
+
+    [Action(false, Desc = "server admin")]
+    public Task<int> Admin(
+        [Desc("server name")] string name,
+        [Desc("action and params")] params string[] args)
+    {
         throw new NotImplementedException();
     }
 }
