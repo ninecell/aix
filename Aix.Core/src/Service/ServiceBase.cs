@@ -1,4 +1,5 @@
-﻿using Aix.Conf;
+﻿using System.Diagnostics;
+using Aix.Conf;
 using Aix.Core.Messaging;
 using Aix.Core.Reloading;
 using Aix.Core.Runtime;
@@ -54,9 +55,16 @@ public abstract class ServiceBase
 
     // 将老服务对象的状态数据，迁移到新的服务对象
     // 业务系统可以重写该方法来做自定义的迁移
-    protected virtual void MigrateTo(ServiceBase newOne)
+    // param: serviceClass: 服务类的新版本，在热更时指的就是新加载的程序集中的类
+    protected internal virtual ServiceBase MigrateTo(Type serviceClass)
     {
-        // TODO: 调用 reloading 下的模块来做迁移
+        Context.Info("service migration: starting");
+        var sw = Stopwatch.StartNew();
+        var plan = Transfer.GetPlan(GetType(), serviceClass);
+        var newOne = (ServiceBase)plan.Copy(this);
+        // 四张单进日志:dropped/incompatible 是"这版换过去丢了什么"的明账
+        Context.Info("service migration: complete, cost:{used}", sw.Elapsed.TotalMilliseconds);
+        return newOne;
     }
 
     #endregion

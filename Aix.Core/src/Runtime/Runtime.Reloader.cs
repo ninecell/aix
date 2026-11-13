@@ -1,33 +1,62 @@
-﻿using Aix.Core.Messaging;
+﻿using Aix.Core.Reloading;
 using Aix.Core.Service;
 
 namespace Aix.Core.Runtime;
 
 public partial class Runtime
 {
-    private Task<ReloadResponse> Reload(ReloadRequest request)
+    // 热更流程：
+    // 热更必须保证 所有服务都成功才算成功
+    // 为了保证热更事务完整性，热更流程分为3阶段：
+    // 1. 新程序集加载阶段：由热更统筹者根据热更名单，加载新的程序集
+    // 2. prepare: 通知各服务进入热更准备阶段
+    //    - 创建新的服务实例，将旧实例中的状态数据迁移到新实例
+    //    - 等待统筹者的提交指令
+    // 3. submit: prepare 阶段所有服务都成功之后，由统筹者通知所有服务提交
+    //    - submit 只是将新服务实例替换老服务实例的过程，所以出错概率极低
+    //    rollback: 一旦有服务在 prepare 阶段失败，则统一回滚，释放临时对象
+    private async Task<ReloadResponse> Reload(ReloadRequest request)
     {
-        // 0. 检查是否可热更? 比如记录了状态数据的类, 字段是否健康?
-        // 1. 将 service 实例中的 state store 序列化(抹去就的类型信息)
-        // 2. 使用 assembly 中新的 service class, 创建新的 service 实例
-        // 3. 将新的 service 实例赋值给 runtime
-        // 4. 记录日志
-        var files = request.Files;
-        if (files.Count == 0)
+        // 当某些服务(A)的消息堆积，导致执行这条热更请求时，热更事务已经超时(30秒)
+        // 此时其他服务都已经回滚(因为迟迟等不到 A 的热更结果)，新程序集已经卸载
+        // 所以此时 A 服务也要跳过热更流程，避免白执行一次
+        var tx = request.Transaction;
+        var ticket = request.Ticket;
+        if (tx.WaitForCommit().IsCompleted)
         {
-            _context.Info("reloader: no files to reload");
-            return Task.FromResult(new ReloadResponse(true));
+            ticket.Done();
+            return new ReloadResponse(false);
         }
 
-        Meta.Get(Kind, out var meta);
-        _service = (ServiceBase)Activator.CreateInstance(meta.Class)!;
-        _service.Setup(_context);
-        // TODO: service 状态数据迁移
+        // ---- prepare ----
+        ServiceBase candidate;
+        Dictionary<Type, Handler> handlers;
+        try
+        {
+            candidate = _service.MigrateTo(ticket.ServiceClass);
+            handlers = BuildHandlers(ticket.ServiceClass);
+            // 本服务热更工单的状态标记为就绪
+            // 等待热更 提交 通知
+            ticket.Ready();
+        }
+        catch (Exception e)
+        {
+            ticket.Failed(e);
+            throw;
+        }
 
-        // foreach (var t in assembly.GetTypes())
-        // if (t.GetCustomAttribute<ServiceAttribute>(false) is null) continue;
-        // Meta.Replace(Meta.Resolve(t));
+        // 等事务通知
+        var commit = await request.Transaction.WaitForCommit();
+        // commit = true: 所有服务的 prepare 阶段都成功
+        // 每个服务开始 用新对象替换老对象
+        // 否则不进行对象替换，等方法执行完，临时对象会被释放
+        if (commit)
+        {
+            _service = candidate;
+            _handlers = handlers;
+        }
 
-        throw new NotImplementedException();
+        ticket.Done();
+        return new ReloadResponse(commit);
     }
 }
