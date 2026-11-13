@@ -1,5 +1,4 @@
 using Aix.Core.Service;
-using Aix.Logging;
 
 namespace Aix.Demo.Services;
 
@@ -13,6 +12,6 @@ public sealed class Counter : ServiceBase
         var bucket = Store.Of("counters");
         var current = bucket.Get<int>(key);
         bucket.Add(key, current + 1);
-        Log.Info($"counter {key} = {current + 1}");
+        Context.Info("counter {Key} = {Value}", key, current + 1);
     }
 }

@@ -14,7 +14,8 @@ public sealed class Orchestrator : IOrchestrator
     {
         return new Orchestration()
             // 配置桶:要额外装载的配置文件,按书写顺序装、后装的盖先装的(装载归 Booter)。
-            // 写法:c.Include("conf/db.toml"),demo 没有额外文件,这里不报
+            // conf/agent.toml 是 Agent 的 [agent] 配置段, 少装它 Booter 过不了 Conf 槽校验
+            .Config(c => c.Include("conf/agent.toml"))
             // 服务桶:这个节点要起的服务;漏写的依赖(这里没漏)也会被闭包自动补上。
             // 按模式增减的写法:if (Node.Mode() == Modes.Dev) s.Add<Gm>();
             // 条目级补充的写法:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: 1000000);

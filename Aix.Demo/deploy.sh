@@ -40,13 +40,16 @@ dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
 cp "$app/Aix.Demo.dll" "$out/apps/"
 cp "$app/Aix.Demo.pdb" "$out/apps/" 2>/dev/null || true
 
-cp "$here/conf/demo.toml" "$out/conf/"
+# conf 下的 toml 全部跟走: demo.toml 之外还有编排器 .Config 桶附带的配置文件(如 agent.toml)
+cp "$here"/conf/*.toml "$out/conf/"
 
-# manifest 要绝对路径, 装载管线不展开变量, 按实际部署位置现写。
+# manifest 终形: [libs](可空, 冷件分捆) + [apps](键=节点类型)两顶层段, 见 Aix.Hosting/manifest.toml。
+# demo 只有业务 dll, 框架件宿主进程自己带着, [libs] 留空。
+# 路径要绝对路径, 装载管线不展开变量, 按实际部署位置现写。
 # TOML 字符串里反斜杠是转义符, 统一写成正斜杠(Windows 一样认); pwd -W 出 D:/ 型路径
 apppath="$(cd "$out/apps" && pwd -W 2>/dev/null || pwd)"
 apppath="${apppath//\\//}"
-printf '[demo]\nassemblies = ["%s/Aix.Demo.dll"]\n' "$apppath" > "$out/manifest.toml"
+printf '[apps]\ndemo = ["%s/Aix.Demo.dll"]\n' "$apppath" > "$out/manifest.toml"
 
 echo "deployed to: $out"
 echo "run: cd \"$out\" && ./aix server start --name=demo"

@@ -1,0 +1,9 @@
+# Agent 的配置段。
+# 这个文件不进 conf/demo.toml, 由编排器(Orchestrator.cs 的 .Config 桶)附给 Booter 装载,
+# 与 demo.toml 合并进同一个配置空间。
+# 试试删掉 Orchestrator 里的 Include 再启动: Booter 会报缺段、把 [agent] 的配置模板打出来。
+
+[agent]
+# 刷数据的间隔(秒)
+interval = 30
+label = "demo-agent"

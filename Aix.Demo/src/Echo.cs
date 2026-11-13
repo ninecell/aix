@@ -8,7 +8,7 @@ public sealed class EchoRequest : Request<EchoResponse>
     public required string Text { get; init; }
 }
 
-public sealed class EchoResponse : Response
+public sealed class EchoResponse() : Response(true)
 {
     // 原样返回的内容
     public required string Text { get; init; }
