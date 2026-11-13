@@ -29,18 +29,16 @@ public partial class Runtime : IActor
 
     internal Runtime(string kind, Identity identity, ActorContext ctx)
     {
-        if (!Meta.Get(kind, out var meta))
-            throw new Exception($"Service meta not found for {kind}");
+        if (!Meta.Get(kind, out var meta)) throw new Exception($"service {kind} not found.");
         Kind = kind;
         Identity = identity;
-
-        _service = (ServiceBase)Activator.CreateInstance(meta.Class)!;
         _context = new Context(kind, identity, ctx);
-        _service.Setup(_context);
+
+        SetupService(meta.Class);
 
         // 重复启动检测：如果检测到相同服务(kind+identity) 则报错
-        var winner = Reference.GetOrAdd(kind, identity, ctx.Self);
-        if (!winner.Pid.Equals(ctx.Self))
+        var old = Reference.GetOrAdd(kind, identity, ctx.Self);
+        if (!old.Pid.Equals(ctx.Self))
             throw new DuplicateServiceException(kind, identity, meta.Class.FullName);
     }
 
@@ -69,5 +67,25 @@ public partial class Runtime : IActor
         {
             Context.Set(null);
         }
+    }
+
+    // 设置当前 runtime 环境
+    private void SetupService(Type serviceClass)
+    {
+        var handlers = BuildHandlers(serviceClass);
+        ServiceBase service;
+        // spawn new runtime 时
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+        if (_service == null)
+            service = (ServiceBase)Activator.CreateInstance(serviceClass)!;
+        // 热更时
+        // TODO 实现热更流程时，记得调用这里
+        else
+            service = _service.MigrateTo(serviceClass);
+
+        service.Setup(_context);
+        // 用新的 service 实例替换老的实例
+        _handlers = handlers;
+        _service = service;
     }
 }

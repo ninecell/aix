@@ -1,4 +1,5 @@
 ﻿using Aix.Core.Messaging;
+using Aix.Core.Reloading;
 using Proto;
 
 namespace Aix.Core.Runtime;
@@ -25,7 +26,7 @@ public partial class Runtime
             return;
         }
 
-        var reply = await Handle(request);
+        var reply = await Handle(actorContext, request);
         if (reply is NoRet) return;
 
         var sender = actorContext.Sender;
@@ -43,7 +44,7 @@ public partial class Runtime
     }
 
     // 调用业务处理方法(handler 表还没做)
-    private async Task<Response?> Handle(Request request)
+    private async Task<Response?> Handle(IContext actorContext, Request request)
     {
         return request switch
         {
@@ -52,8 +53,7 @@ public partial class Runtime
             ReloadRequest r => await Reload(r),
             StopRequest r => await Stop(r),
             ExitRequest r => await Exit(r),
-
-            _ => throw new NotImplementedException()
+            _ => await Invoke(actorContext, request)
         };
     }
 }
