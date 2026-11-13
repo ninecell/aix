@@ -54,10 +54,43 @@ internal sealed class Booter
         return AppLoader.Assemblies();
     }
 
+    // 进行服务前置检查
+    private void PrecheckService(Meta meta)
+    {
+        if (meta.Conf == null) return;
+        Configure.TryGet(meta.Conf, out var conf);
+        if (conf == null)
+        {
+            // 输出配置模板，并报错
+            var c = (Section)Activator.CreateInstance(meta.Conf)!;
+            var template = c.Sample();
+            throw new ConfigException(
+                $"""
+                 Service config not found: {meta.Kind}.
+                 Here is the config template:
+
+                 {template}
+                 """
+            );
+        }
+
+        // validate if config
+        var ok = (conf as Section)!.Validate(out var messages);
+        if (!ok)
+            throw new Exception(
+                $"""
+                 Service config invalid: {meta.Kind}.
+                 Messages: {string.Join("\n", messages)}
+                 """
+            );
+    }
+
     // 获取需要单独启动的系统核心服务列表
     private Task<InitResponse> StartAdminConsole()
     {
-        Meta.Resolve<AdminConsole>(true);
+        Log.Info("starting admin console");
+        var meta = Meta.Resolve<AdminConsole>(true);
+        PrecheckService(meta);
         var ac = Services.New<AdminConsole>();
         return ac.Init();
     }
@@ -65,7 +98,9 @@ internal sealed class Booter
 
     private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
     {
-        Meta.Resolve<ServiceManager>(true);
+        Log.Info("starting service manager");
+        var meta = Meta.Resolve<ServiceManager>(true);
+        PrecheckService(meta);
         var sm = Services.New<ServiceManager>();
         return sm.Init(services);
     }
@@ -88,9 +123,6 @@ internal sealed class Booter
         List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
         var metas = DiscoverServices(assemblies);
         var orderedServices = StartupOrder.Expand(entries, metas);
-
-        // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
-        Log.Info(StartupOrder.Table(orderedServices));
         return orderedServices;
     }
 
@@ -103,10 +135,10 @@ internal sealed class Booter
         await StartAdminConsole();
 
         var assemblies = LoadAssemblies();
-        var orderedServices = StartOrchestration(assemblies);
+        var services = StartOrchestration(assemblies);
 
         // start service manager
-        await StartServiceManager(orderedServices);
+        await StartServiceManager(services);
 
         // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
         await gate.Stopped;
@@ -122,38 +154,12 @@ internal sealed class Booter
         // var thisAssembly = Assembly.GetExecutingAssembly();
         List<Assembly> composed = [.. assemblies /*, thisAssembly*/];
         var metas = Services.Discover(composed);
+        // 缓存起来
+        foreach (var meta in metas) Meta.Add(meta.Value);
 
         // 声明了 Conf 的服务,它的配置段必须已经在、必须绑得过:
         // 缺段 = 配置没配齐,报错并把模板打出来,别等服务起一半才炸
-        foreach (var meta in metas.Values)
-        {
-            if (meta.Conf == null) continue;
-            Configure.TryGet(meta.Conf, out var conf);
-            if (conf == null)
-            {
-                // 输出配置模板，并报错
-                var c = (Section)Activator.CreateInstance(meta.Conf)!;
-                var template = c.Sample();
-                throw new ConfigException(
-                    $"""
-                     Service config not found: {meta.Kind}.
-                     Here is the config template:
-
-                     {template}
-                     """
-                );
-            }
-
-            // validate if config
-            var ok = (conf as Section)!.Validate(out var messages);
-            if (!ok)
-                throw new Exception(
-                    $"""
-                     Service config invalid: {meta.Kind}.
-                     Messages: {string.Join("\n", messages)}
-                     """
-                );
-        }
+        foreach (var meta in metas.Values) PrecheckService(meta);
 
         return metas;
     }

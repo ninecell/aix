@@ -1,13 +1,14 @@
 ﻿using Aix.Core;
 using Aix.Core.Messaging;
 using Aix.Core.Service;
+using Aix.Hosting.Booting;
 using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Builtin;
 
 // service manager
 
-[Service(Kind = "Aix.ServiceManager")]
+[Service("Aix.ServiceManager", Reloadable = false)]
 // ReSharper disable once ClassNeverInstantiated.Global
 internal class ServiceManager : ServiceBase
 {
@@ -25,6 +26,15 @@ internal class ServiceManager : ServiceBase
         if (req.Args is [List<ServiceEntry> args])
         {
             _services = args;
+            // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
+            Context.Info(
+                """
+                service to start in order:
+
+                {services}
+
+                """, StartupOrder.Table(_services)
+            );
         }
         else
         {

@@ -260,13 +260,12 @@ public class StartupOrderTests
         var table = StartupOrder.Table(order);
 
         var lines = table.Split('\n');
-        Assert.Equal("service start order:", lines[0]);
-        // 标题之后是表头、分隔行,再之后每行按空白切开逐列对:
+        // 表自带标题行(表头即首行,不再有前置引子),之后是分隔行,再之后每行按空白切开逐列对:
         // 序号, kind, 累计权重, 实例数, 有效依赖(没有依赖的行没有第五列)。
         // 多依赖列是 "x, y",按空白切会得到 "x," 与 "y" 两截,断言多依赖行时按此预期
         Assert.Equal(["#", "Kind", "Weight", "Amount", "Depends"],
-            lines[1].Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        var rows = lines.Skip(3)
+            lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var rows = lines.Skip(2)
             .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .ToArray();
         Assert.Equal(["1", "c", "7", "1"], rows[0]);
@@ -284,7 +283,7 @@ public class StartupOrderTests
         var entry = Assert.Single(order);
         Assert.Equal(2, entry.Amount);
         Assert.Equal(["1", "multi", "1", "2"],
-            StartupOrder.Table(order).Split('\n').Skip(3).Single()
+            StartupOrder.Table(order).Split('\n').Skip(2).Single()
                 .Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 }

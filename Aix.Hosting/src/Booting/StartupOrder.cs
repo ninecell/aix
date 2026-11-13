@@ -64,7 +64,6 @@ internal static class StartupOrder
 
         var lines = new List<string>
         {
-            "service start order:",
             string.Join(" ", heads.Select((h, c) => h.PadRight(widths[c]))),
             string.Join(" ", widths.Select(w => new string('-', w)))
         };
