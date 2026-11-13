@@ -7,18 +7,21 @@ namespace Aix.Core.Service;
 ///     注意：为了更好的支持热更, 需要每个`Service`不能被实例化
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class ServiceAttribute : Attribute
+public sealed class ServiceAttribute(string kind) : Attribute
 {
     /// <summary>
     ///     服务类型。
     ///     唯一，不允许两个不同的 service class 使用同一个 kind。
     /// </summary>
-    public required string Kind { get; init; }
+    public string Kind = kind;
 
     /// <summary>
     ///     本服务依赖的服务类型，只能依赖单例服务。
     /// </summary>
     public string[]? Depends { get; init; }
+
+    // 是否可热更, 有些服务(比如在 aix.Hosting 中的服务没法热更)
+    public bool Reloadable { get; init; } = true;
 
     /// <summary>
     ///     服务实例数量。

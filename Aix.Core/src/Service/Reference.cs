@@ -28,9 +28,21 @@ public partial class Reference : Message
     // 实例的 actor 地址。internal：PID 是 proto.actor 的类型，不进公共 API。
     internal PID Pid { get; }
 
+    public bool Reloadable
+    {
+        get
+        {
+            Meta.Get(Kind, out var meta);
+            return meta.Reloadable;
+        }
+    }
+
     #endregion
 
     #region static api methods
+
+    // 获取所有服务 Ref
+    public static IReadOnlyList<Reference> All() => Cache.Values.ToList();
 
     public static bool Exists(string kind, Identity identity) => Cache.TryGetValue((kind, identity), out _);
 
@@ -47,7 +59,7 @@ public partial class Reference : Message
         return reference;
     }
 
-    internal static Reference? Get(string kind, Identity identity)
+    public static Reference? Get(string kind, Identity identity)
     {
         return Cache.TryGetValue((kind, identity), out var reference) ? reference : null;
     }

@@ -18,10 +18,12 @@ public static class Configure
     public static Space Load(string basedir, string conf)
     {
         var file = Path.Combine(basedir, conf);
-        var variables = Variables.FromDictionary(new Dictionary<string, string>
-        {
-            ["basedir"] = basedir
-        });
+        var variables = Variables.FromDictionary(
+            new Dictionary<string, string>
+            {
+                ["basedir"] = basedir
+            }
+        );
         MainSpace = Config.Load(SpaceName, file, new LoadOptions { Variables = variables });
         return MainSpace;
     }

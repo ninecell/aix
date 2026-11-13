@@ -21,7 +21,7 @@ public static class Services
         // 好过 spawn 进 Runtime 深处才炸(Runtime ctor 查的是同一张表)
         return !Meta.Get<T>(out var meta)
             ? throw new Exception($"Service not registered: {typeof(T).FullName}")
-            : Spawn(meta.Kind, identity, typeof(T).FullName);
+            : Spawn(meta.Kind, identity, typeof(T).FullName!);
     }
 
     // 创建一个新的服务实例(actor)。
@@ -68,16 +68,17 @@ public static class Services
     // 从程序集中扫描发现 service 信息
     public static IReadOnlyDictionary<string, Meta> Discover(List<Assembly> assemblies)
     {
+        var metas = new Dictionary<string, Meta>();
         foreach (var type in assemblies.SelectMany(SafeGetTypes))
         {
             // skip no [Service] type
             if (type.GetCustomAttribute<ServiceAttribute>(false) is null) continue;
             CheckShape(type);
             var meta = Meta.Resolve(type);
-            Meta.Add(meta);
+            metas[meta.Kind] = meta;
         }
 
-        return Meta.Metas;
+        return metas;
     }
 
 
