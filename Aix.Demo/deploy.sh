@@ -28,10 +28,10 @@ mkdir -p "$out/libs" "$out/apps" "$out/conf"
 # 根上放通用宿主: aix.exe + 它自己的依赖(deps.json 等), 运行时从这里起
 cp -r "$cli"/* "$out/"
 
-# libs 放框架件: server 命令住在 Aix.Hosting.dll, 连带 Conf/Logging/Core/Proto.* 一串。
-# 框架依赖发布即可: Aix.Cli 挂了 Microsoft.AspNetCore.App FrameworkReference,
-# aix.exe 的 runtimeconfig 声明了共享框架, Microsoft.Extensions.* 这些框架件由机器的
-# ASP.NET Core Runtime 提供, 树里不拷(机器须装 ASP.NET Core Runtime, 与部署定调一致)
+# libs 放框架件: server 命令住在 Aix.Hosting.dll, 连带 Conf/Logging/Core/Proto.Actor 一串。
+# 框架依赖发布即可: 机器只需 .NET 基础运行时(runtimeconfig 只声明 NETCore.App),
+# Microsoft.Extensions.* 这些 NuGet 件随树走, 不依赖 ASP.NET 共享框架(Proto.Remote/Cluster
+# 摘除后 Grpc.AspNetCore 不再进引用链——它会让 SDK 把 M.E.* 当框架件不拷进树, 进程却没声明该框架)
 dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
     -o "$out/libs" -v q --nologo
 

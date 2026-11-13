@@ -23,78 +23,6 @@
         "resolved": "3.30.2",
         "contentHash": "Y2aOVLIt75yeeEWigg9V9YnjsEm53sADtLGq0gLhwaXpk3iu8tYSoauolyhenagA2sWno2TQ2WujI0HQd6s1Vw=="
       },
-      "Grpc.AspNetCore": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "s29ST5F2/PZLzOnfqfeDn0emAZajBtYnV9G7hkbK8Eu9+XphoL3KfiEsg2eBsx7P9YYQXcksDbE+CbHApMZeJA==",
-        "dependencies": {
-          "Google.Protobuf": "3.27.0",
-          "Grpc.AspNetCore.Server.ClientFactory": "2.70.0",
-          "Grpc.Tools": "2.70.0"
-        }
-      },
-      "Grpc.AspNetCore.Server": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "9d6JuMLSxwOX4zERV7HBwq1XL8DD48a6FSoxD5dDXrCz/o0HqMXE2+lRcXHckOlz1JCesznW8XMMJdsU1FfY7w==",
-        "dependencies": {
-          "Grpc.Net.Common": "2.70.0"
-        }
-      },
-      "Grpc.AspNetCore.Server.ClientFactory": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "k4GrvUAgVWm7DyhnV55MHdX4bQSpZVEQmlZO3bdSmGZ+z6Hx+CwDlhqiReczCm6qbzSUbS1YW0t7z7UEObTwKA==",
-        "dependencies": {
-          "Grpc.AspNetCore.Server": "2.70.0",
-          "Grpc.Net.ClientFactory": "2.70.0"
-        }
-      },
-      "Grpc.Core.Api": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "66UotvWcSIq41oiQhLWcQACyKPM4umxXNiht5DQTLZJfNwEswWOcS7Z0xIEHyNIBE7ZpjotH22bEjTkvhPxmVw=="
-      },
-      "Grpc.HealthCheck": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "KSxh0CzfZBqBu1ai0iZ1mF81C2Yp9aSLyHoIH0udAcIlefzjXgzGtTqFBwbxYuAAfYYezaOkgS4kNkKJQaIZEg==",
-        "dependencies": {
-          "Google.Protobuf": "3.27.0",
-          "Grpc.Core.Api": "2.70.0"
-        }
-      },
-      "Grpc.Net.Client": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "xNv0FFCVJa5S1beUtye82WFCxKThuE1jbN8DO1x1Rj8VSIWXLBUmfSID5a1fGzsU2R/EMfwPoWclJ2RMfQuGXw==",
-        "dependencies": {
-          "Grpc.Net.Common": "2.70.0",
-          "Microsoft.Extensions.Logging.Abstractions": "6.0.0"
-        }
-      },
-      "Grpc.Net.ClientFactory": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "Qg+93oj/8RdEw3PnLZNNYWnWCWyJYC/ZYZcjeln/pLaxLaPvdXES1peiqSJUI4wLFZ1JwGlbWt8+nM1i2E7ihg==",
-        "dependencies": {
-          "Grpc.Net.Client": "2.70.0",
-          "Microsoft.Extensions.Http": "6.0.0"
-        }
-      },
-      "Grpc.Net.Common": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "rBdEUMyCwa+iB8mqC6JKyPbj3SBHHkReJj/yy/XKJI63GcG6w9DJMMGTVcYHqq4Ci2W4m0HT4jt2pFfFscar8g==",
-        "dependencies": {
-          "Grpc.Core.Api": "2.70.0"
-        }
-      },
-      "Grpc.Tools": {
-        "type": "Transitive",
-        "resolved": "2.70.0",
-        "contentHash": "Mibx8fUC1ihh1jZU5+yy7nR4C05FPSI1uKAtSaLkorU3xX/6XNWhuZhku5BuWdw2FRPuWKDfpts5f7a1UUqH2g=="
-      },
       "MemoryPack.Core": {
         "type": "Transitive",
         "resolved": "1.21.4",
@@ -122,17 +50,6 @@
         "type": "Transitive",
         "resolved": "10.0.0",
         "contentHash": "L3AdmZ1WOK4XXT5YFPEwyt0ep6l8lGIPs7F5OOBZc77Zqeo01Of7XXICy47628sdVl0v/owxYJTe86DTgFwKCA=="
-      },
-      "Microsoft.Extensions.Http": {
-        "type": "Transitive",
-        "resolved": "6.0.0",
-        "contentHash": "15+pa2G0bAMHbHewaQIdr/y6ag2H3yh4rd9hTXavtWDzQBkvpe2RMqFg8BxDpcQWssmjmBApGPcw93QRz6YcMg==",
-        "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "6.0.0",
-          "Microsoft.Extensions.Logging": "6.0.0",
-          "Microsoft.Extensions.Logging.Abstractions": "6.0.0",
-          "Microsoft.Extensions.Options": "6.0.0"
-        }
       },
       "Microsoft.Extensions.Logging": {
         "type": "Transitive",
@@ -181,9 +98,7 @@
           "Aix.Conf": "[1.0.0, )",
           "Aix.Logging": "[1.0.0, )",
           "MemoryPack": "[1.21.4, )",
-          "Proto.Actor": "[1.8.0, )",
-          "Proto.Cluster": "[1.8.0, )",
-          "Proto.Remote": "[1.8.0, )"
+          "Proto.Actor": "[1.8.0, )"
         }
       },
       "aix.logging": {
@@ -225,28 +140,6 @@
           "Google.Protobuf": "3.30.2",
           "Microsoft.Extensions.DependencyInjection": "9.0.3",
           "Microsoft.Extensions.Logging.Abstractions": "8.0.1"
-        }
-      },
-      "Proto.Cluster": {
-        "type": "CentralTransitive",
-        "requested": "[1.8.0, )",
-        "resolved": "1.8.0",
-        "contentHash": "0MfsLILc3Pp/EveU6QDmIVYcssz2/Bf71I3DZIhcbi89TbLZXc4KRuBXuArUX26qqgL0lgFerpA1UPgxZfxdWg==",
-        "dependencies": {
-          "Proto.Remote": "1.8.0"
-        }
-      },
-      "Proto.Remote": {
-        "type": "CentralTransitive",
-        "requested": "[1.8.0, )",
-        "resolved": "1.8.0",
-        "contentHash": "/TS5vPlIDYb4xJK7W7CqYT0eZK+J01HzNdWzKH/gUnAYnf8Qiata8+ENjzGqWFEfgUMWe0oNLc8Z/XXHx4rWTw==",
-        "dependencies": {
-          "Grpc.AspNetCore": "2.70.0",
-          "Grpc.Core.Api": "2.70.0",
-          "Grpc.HealthCheck": "2.70.0",
-          "Grpc.Net.Common": "2.70.0",
-          "Proto.Actor": "1.8.0"
         }
       },
       "Serilog": {
