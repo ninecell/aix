@@ -5,7 +5,7 @@ using Aix.Demo.Configs;
 namespace Aix.Demo.Services;
 
 // agent 服务: 演示 [StateField] 字段状态——热更落地后 _handled 的值要跟着搬到新实例
-[Service(Kind = "demo.Agent", Depends = ["demo.Counter"], Conf = typeof(AgentSection))]
+[Service("demo.Agent", Depends = ["demo.Counter"], Conf = typeof(AgentSection))]
 public sealed class Agent : ServiceBase
 {
     // 处理过的消息数。Id 是序列化对位号, 定了不能改, 字段删了号也不能复用。

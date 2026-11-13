@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Aix.Core.Tests.Service;
 
-[Service(Kind = "Tests.ByKindService")]
+[Service("Tests.ByKindService")]
 internal sealed class ByKindService : ServiceBase;
 
 // 按 kind 字符串起服务:编排清单(orchestration)里只有字符串,框架侧拿不到类型

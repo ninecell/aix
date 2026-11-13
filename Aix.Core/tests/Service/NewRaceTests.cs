@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Aix.Core.Tests.Service;
 
-[Service(Kind = "Tests.RaceService")]
+[Service("Tests.RaceService")]
 internal sealed class RaceService : ServiceBase;
 
 // 两个线程同时 New 同一个实例: 只能有一个成功,另一个报 DuplicateServiceException, 登记表里留下的是成功的那个

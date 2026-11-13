@@ -5,7 +5,7 @@ using Xunit;
 namespace Aix.Core.Tests.Service;
 
 // define a service.
-[Service(Kind = "Tests.PlayerService")]
+[Service("Tests.PlayerService")]
 public partial class PlayerService : ServiceBase
 {
     public static void Test()
@@ -13,15 +13,15 @@ public partial class PlayerService : ServiceBase
     }
 }
 
-[Service(Kind = "Tests.GatewayService", Depends = ["Tests.PlayerService"])]
+[Service("Tests.GatewayService", Depends = ["Tests.PlayerService"])]
 internal sealed class GatewayService : ServiceBase;
 
 // Kind 是空白串，用来验证启动期校验。
-[Service(Kind = "   ")]
+[Service("   ")]
 internal sealed class BlankKindService : ServiceBase;
 
 // Amount 是负数，用来验证启动期校验。
-[Service(Kind = "Tests.BadAmountService", Amount = -1)]
+[Service("Tests.BadAmountService", Amount = -1)]
 internal sealed class BadAmountService : ServiceBase;
 
 // 没挂 [Service] 特性的普通类。
