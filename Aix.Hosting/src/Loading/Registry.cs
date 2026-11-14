@@ -27,19 +27,17 @@ internal static class Registry
     internal static IReadOnlyList<DllLoadContext> Retired => [.. RetiredAlcs];
 
     // 装载 libs: 拓扑序(被依赖的在前)逐个装, 装一个登记一个, 装完对账
-    internal static void LoadLibs(Table table)
+    internal static void LoadLibs(List<AssemblyInfo> infos)
     {
-        foreach (var item in table.Ordered)
-            Mount(item, table.Refs[item.Name], lib: true);
-        Audit(table.Ordered.Select(i => i.Name), n => table.Refs[n]);
+        foreach (var info in infos) Mount(info, true);
+        Audit(infos.Select(i => (i.Name, i.Refs)));
     }
 
     // 装载 apps: 同机制, 条目参与热更
-    internal static void LoadApps(Table table)
+    internal static void LoadApps(List<AssemblyInfo> infos)
     {
-        foreach (var item in table.Ordered)
-            Mount(item, table.Refs[item.Name], lib: false);
-        Audit(table.Ordered.Select(i => i.Name), n => table.Refs[n]);
+        foreach (var info in infos) Mount(info, false);
+        Audit(infos.Select(i => (i.Name, i.Refs)));
     }
 
     // 热更装载: 换这些文件里的程序集(名字取自元数据), 连同上行闭包一起换
@@ -66,10 +64,16 @@ internal static class Registry
         return false;
     }
 
-    internal static bool IsLib(string name) => Loaded.TryGetValue(name, out var e) && e.Lib;
+    internal static bool IsLib(string name)
+    {
+        return Loaded.TryGetValue(name, out var e) && e.Lib;
+    }
 
     // 名册上全部现役程序集(libs + apps), 发现 [Service] 扫全量用
-    internal static List<Assembly> Assemblies() => [.. Loaded.Values.Select(e => e.Assembly)];
+    internal static List<Assembly> Assemblies()
+    {
+        return [.. Loaded.Values.Select(e => e.Assembly)];
+    }
 
     // 清空进程状态, 测试用
     internal static void Clear()
@@ -83,19 +87,19 @@ internal static class Registry
 
     // 读新文件: 名字 + 引用。三道预检: 重名 / libs 永不参与热更 / 名字撞默认 ALC 一侧
     // (同名两份 = 同一类型两套身份, 跨界传参直接炸, 正是 DefaultAssemblies 要防的)
-    private static Dictionary<string, (string File, string[] Refs)> ReadNews(IReadOnlyList<string> files)
+    private static Dictionary<string, AssemblyInfo> ReadNews(IReadOnlyList<string> files)
     {
-        var news = new Dictionary<string, (string File, string[] Refs)>(StringComparer.OrdinalIgnoreCase);
+        var news = new Dictionary<string, AssemblyInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Prepare.FullPaths(files))
         {
-            var (name, refs) = DependencyTable.Read(file);
-            if (!news.TryAdd(name, (file, refs)))
-                throw new Exception($"duplicate assembly name '{name}' in the reload files");
-            if (IsLib(name))
-                throw new Exception($"lib assembly '{name}' is not reloadable");
-            if (DefaultAssemblies.Taken(name))
+            var info = Dependencies.Read(file);
+            if (!news.TryAdd(info.Name, info))
+                throw new Exception($"duplicate assembly name '{info.Name}' in the reload files");
+            if (IsLib(info.Name))
+                throw new Exception($"lib assembly '{info.Name}' is not reloadable");
+            if (DefaultAssemblies.Taken(info.Name))
                 throw new Exception(
-                    $"assembly '{name}' is already taken by the default AssemblyLoadContext");
+                    $"assembly '{info.Name}' is already taken by the default AssemblyLoadContext");
         }
 
         return news;
@@ -105,7 +109,7 @@ internal static class Registry
     private static HashSet<string> Upward(IReadOnlyList<string> changed)
     {
         var set = new HashSet<string>(changed, StringComparer.OrdinalIgnoreCase);
-        bool grew = true;
+        var grew = true;
         while (grew)
         {
             grew = false;
@@ -122,7 +126,7 @@ internal static class Registry
 
     // 闭包内拓扑序装载 + 翻名册。被换的用新文件; 闭包内没换的上层按名册里的原路径重装(重新绑到新底层)
     private static ReloadHandle MountClosure(HashSet<string> closure,
-        Dictionary<string, (string File, string[] Refs)> news)
+        Dictionary<string, AssemblyInfo> news)
     {
         var olds = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         var oldRefs = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
@@ -146,14 +150,14 @@ internal static class Registry
                     added.Add(name);
                 }
 
-                Loaded[name] = new Entry(asm, alc, file, Lib: false);
+                Loaded[name] = new Entry(asm, alc, file, false);
                 AppRefs[name] = RefsOf(name, news);
                 alcs.Add(alc);
                 assemblies.Add(asm);
             }
 
             // 装完对账(与 boot 装载同一条纪律), 新版新增的引用缺了当场报
-            Audit(closure, n => RefsOf(n, news));
+            Audit(closure.Select(n => (n, RefsOf(n, news))));
         }
         catch
         {
@@ -163,11 +167,11 @@ internal static class Registry
         }
 
         return new ReloadHandle(assemblies,
-            commit: () =>
+            () =>
             {
                 foreach (var old in olds.Values) Retire(old);
             },
-            rollback: () => Restore(olds, oldRefs, added, alcs, assemblies));
+            () => Restore(olds, oldRefs, added, alcs, assemblies));
     }
 
     // 名册翻回旧条目、删新增条目、丢弃新 ALC(Rollback 与装载半途失败共用一套动作)
@@ -197,21 +201,21 @@ internal static class Registry
     }
 
     // 装一个 dll 进自己的新 ALC 并登记; libs 装一次到进程退出, apps 同名重装按换版处理
-    private static void Mount(DependencyTable.Item item, string[] refs, bool lib)
+    private static void Mount(AssemblyInfo info, bool lib)
     {
-        if (Loaded.TryGetValue(item.Name, out var old))
+        if (Loaded.TryGetValue(info.Name, out var old))
         {
             if (lib && old.Lib)
-                throw new Exception($"lib assembly '{item.Name}' is already loaded");
+                throw new Exception($"lib assembly '{info.Name}' is already loaded");
             if (lib != old.Lib)
-                throw new Exception($"assembly '{item.Name}' is in both libs and apps");
+                throw new Exception($"assembly '{info.Name}' is in both libs and apps");
             // apps 同名重装(同一个清单装了两遍): 旧的退役, 按换版处理
             Retire(old);
         }
 
-        var alc = new DllLoadContext(item.Name, Snapshot());
-        Loaded[item.Name] = new Entry(MountInto(alc, item.File, item.Name), alc, item.File, lib);
-        if (!lib) AppRefs[item.Name] = refs;
+        var alc = new DllLoadContext(info.Name, Snapshot());
+        Loaded[info.Name] = new Entry(MountInto(alc, info.File, info.Name), alc, info.File, lib);
+        if (!lib) AppRefs[info.Name] = info.Refs;
     }
 
     // 装载动作: 装进指定 ALC + 名字比对(防读元数据和装载之间文件被换)
@@ -234,17 +238,17 @@ internal static class Registry
 
     // 对账: 每个成员的引用要么名册里有, 要么默认侧收(框架与第三方包), 缺了当场报;
     // 不对账的话缺依赖要等到运行期 JIT 才以 FileNotFound 炸出, 离装载现场太远
-    private static void Audit(IEnumerable<string> names, Func<string, string[]> refsOf)
+    private static void Audit(IEnumerable<(string Name, string[] Refs)> members)
     {
-        foreach (var name in names)
-            foreach (var r in refsOf(name))
-                if (!Loaded.ContainsKey(r) && !DefaultAssemblies.Taken(r))
-                    throw new Exception($"assembly '{r}' referenced by '{name}' is not in the manifest");
+        foreach (var (name, refs) in members)
+        foreach (var r in refs)
+            if (!Loaded.ContainsKey(r) && !DefaultAssemblies.Taken(r))
+                throw new Exception($"assembly '{r}' referenced by '{name}' is not in the manifest");
     }
 
     // 闭包内拓扑排序(被依赖的在前), 边只算闭包内的引用
     private static List<string> Topological(HashSet<string> closure,
-        Dictionary<string, (string File, string[] Refs)> news)
+        Dictionary<string, AssemblyInfo> news)
     {
         var result = new List<string>(closure.Count);
         var remaining = new HashSet<string>(closure, StringComparer.OrdinalIgnoreCase);
@@ -267,12 +271,16 @@ internal static class Registry
     }
 
     // 成员的依赖视图: 新文件的新引用覆盖, 其余用现役表
-    private static string[] RefsOf(string name, Dictionary<string, (string File, string[] Refs)> news) =>
-        news.TryGetValue(name, out var n) ? n.Refs : AppRefs[name];
+    private static string[] RefsOf(string name, Dictionary<string, AssemblyInfo> news)
+    {
+        return news.TryGetValue(name, out var info) ? info.Refs : AppRefs[name];
+    }
 
     // 名册快照: 创建 ALC 时冻结名字 -> 现役实例
-    private static Dictionary<string, Assembly?> Snapshot() =>
-        Loaded.ToDictionary(kv => kv.Key, kv => (Assembly?)kv.Value.Assembly, StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, Assembly?> Snapshot()
+    {
+        return Loaded.ToDictionary(kv => kv.Key, kv => (Assembly?)kv.Value.Assembly, StringComparer.OrdinalIgnoreCase);
+    }
 
     // 旧 ALC 退役: 清快照(快照本身钉着旧下层) + 发卸载请求 + 转移计划缓存 + 挂退役表等 GC 收
     private static void Retire(Entry e)

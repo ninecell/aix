@@ -4,10 +4,10 @@ using Aix.Hosting.Loading;
 
 namespace Aix.Hosting.Tests;
 
-// DependencyTable.Build: 读引用表, 重名报错, 拓扑排序(被依赖的在前)
-public class DependencyTableTests
+// Dependencies.Build: 读引用表, 重名报错, 拓扑排序(被依赖的在前)
+public class DependenciesTests
 {
-    public DependencyTableTests()
+    public DependenciesTests()
     {
         Samples.RequireAll();
     }
@@ -15,29 +15,30 @@ public class DependencyTableTests
     [Fact]
     public void 排序_A引用B_被依赖的在前()
     {
-        var table = DependencyTable.Build([Samples.A, Samples.B]);
+        var infos = Dependencies.Build([Samples.A, Samples.B]);
 
         // SampleA 引用 SampleB: B 先就位, A 的名册快照里才有 B
-        Assert.Equal(["SampleB", "SampleA"], table.Ordered.Select(m => m.Name));
+        Assert.Equal(["SampleB", "SampleA"], infos.Select(m => m.Name));
     }
 
     [Fact]
     public void 排序_互不相干的_各自就位()
     {
-        var table = DependencyTable.Build([Samples.B, Samples.C]);
+        var infos = Dependencies.Build([Samples.B, Samples.C]);
 
         // 谁也不依赖谁: 按清单顺序原样就位
-        Assert.Equal(["SampleB", "SampleC"], table.Ordered.Select(m => m.Name));
+        Assert.Equal(["SampleB", "SampleC"], infos.Select(m => m.Name));
     }
 
     [Fact]
     public void 引用表_元数据原样_含名单外的()
     {
-        var table = DependencyTable.Build([Samples.A, Samples.B]);
+        var infos = Dependencies.Build([Samples.A, Samples.B]);
 
         // 名单内的依赖 + 框架件都在, 不过滤——装载对账要拿全量判断缺没缺
-        Assert.Contains("SampleB", table.Refs["SampleA"]);
-        Assert.Contains("System.Runtime", table.Refs["SampleA"]);
+        var refsOfA = infos.Single(m => m.Name == "SampleA").Refs;
+        Assert.Contains("SampleB", refsOfA);
+        Assert.Contains("System.Runtime", refsOfA);
     }
 
     [Fact]
@@ -47,9 +48,9 @@ public class DependencyTableTests
         var renamed = Path.Combine(TempDir.Create(), "Renamed.dll");
         File.Copy(Samples.B, renamed, true);
 
-        var table = DependencyTable.Build([renamed]);
+        var infos = Dependencies.Build([renamed]);
 
-        Assert.Equal("SampleB", Assert.Single(table.Ordered).Name);
+        Assert.Equal("SampleB", Assert.Single(infos).Name);
     }
 
     [Fact]
@@ -59,7 +60,7 @@ public class DependencyTableTests
         var copy = Path.Combine(TempDir.Create(), "SampleB2.dll");
         File.Copy(Samples.B, copy, true);
 
-        var e = Assert.Throws<Exception>(() => DependencyTable.Build([Samples.B, copy]));
+        var e = Assert.Throws<Exception>(() => Dependencies.Build([Samples.B, copy]));
         Assert.Contains("duplicate assembly name 'SampleB'", e.Message);
     }
 
@@ -68,7 +69,7 @@ public class DependencyTableTests
     {
         // 用系统临时目录拼不存在的全路径, 不写死盘符
         var missing = Path.Combine(Path.GetTempPath(), "aix-no-such", "NoSuch.dll");
-        var e = Assert.ThrowsAny<Exception>(() => DependencyTable.Build([missing]));
+        var e = Assert.ThrowsAny<Exception>(() => Dependencies.Build([missing]));
         Assert.Contains("failed to read assembly metadata", e.Message);
     }
 
@@ -78,7 +79,7 @@ public class DependencyTableTests
         var fake = Path.Combine(TempDir.Create(), "Fake.dll");
         File.WriteAllText(fake, "this is not a dll");
 
-        var e = Assert.Throws<Exception>(() => DependencyTable.Build([fake]));
+        var e = Assert.Throws<Exception>(() => Dependencies.Build([fake]));
         Assert.Contains("failed to read assembly metadata", e.Message);
     }
 }

@@ -7,7 +7,7 @@ namespace Aix.Hosting.Loading;
 internal static class DefaultAssemblies
 {
     // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
-    public static void Reject(IEnumerable<DependencyTable.Item> items)
+    public static void Reject(IEnumerable<AssemblyInfo> items)
     {
         var taken = Names();
         foreach (var item in items)

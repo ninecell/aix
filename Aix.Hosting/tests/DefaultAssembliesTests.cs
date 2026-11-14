@@ -1,5 +1,4 @@
 using Xunit;
-
 using Aix.Hosting.Loading;
 
 namespace Aix.Hosting.Tests;
@@ -13,7 +12,10 @@ public class DefaultAssembliesTests
     }
 
     // 造一个条目, 只有名字参与判断
-    private static DependencyTable.Item Item(string name) => new(name, $"D:/apps/{name}.dll");
+    private static AssemblyInfo Item(string name)
+    {
+        return new AssemblyInfo(name, $"D:/apps/{name}.dll", []);
+    }
 
     [Fact]
     public void 拒收_名字撞已装进默认ALC的()
