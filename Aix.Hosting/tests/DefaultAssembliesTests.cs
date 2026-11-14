@@ -13,7 +13,7 @@ public class DefaultAssembliesTests
     }
 
     // 造一个条目, 只有名字参与判断
-    private static DependencyGroups.Item Item(string name) => new(name, $"D:/apps/{name}.dll");
+    private static DependencyTable.Item Item(string name) => new(name, $"D:/apps/{name}.dll");
 
     [Fact]
     public void 拒收_名字撞已装进默认ALC的()

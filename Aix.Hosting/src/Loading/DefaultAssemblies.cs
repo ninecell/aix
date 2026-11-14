@@ -7,13 +7,19 @@ namespace Aix.Hosting.Loading;
 internal static class DefaultAssemblies
 {
     // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
-    public static void Reject(IEnumerable<DependencyGroups.Item> items)
+    public static void Reject(IEnumerable<DependencyTable.Item> items)
     {
         var taken = Names();
         foreach (var item in items)
             if (taken.Contains(item.Name))
                 throw new Exception(
                     $"assembly '{item.Name}' ({item.File}) is already taken by the default AssemblyLoadContext, remove it from the manifest");
+    }
+
+    // 名字是否被默认 ALC 一侧占用, 装载对账(Audit)用
+    internal static bool Taken(string name)
+    {
+        return Names().Contains(name);
     }
 
     // 默认 ALC 一侧的全体名字, 三个来源并起来(宁可多报: 只要名字撞上就挡)

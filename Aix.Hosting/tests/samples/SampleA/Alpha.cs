@@ -6,4 +6,7 @@ namespace SampleA;
 public class Alpha
 {
     public string UseBeta() => $"alpha-{new Beta().Name()}";
+
+    // 暴露"本程序集视角解析到的 SampleB 实例": 热更测试靠它钉住新 A 绑的是名册里哪一份 B
+    public System.Reflection.Assembly BetaAssembly() => typeof(Beta).Assembly;
 }

@@ -16,32 +16,31 @@ public class Reloader
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly ILogger Logger = Logging.Logger.Create<Reloader>();
 
-    public static async Task<bool> Reload(List<Assembly> newAssemblies)
+    // 入参是 Registry.Upgrade 的句柄: 闭包已装好、名册已翻新(ReloadRequest 必须在名册翻新后发,
+    // prepare 阶段 JIT 解析到的才是新代码); 事务成败由 handle 落地——Commit 退役旧 ALC / Rollback 翻回
+    internal static async Task<bool> Reload(ReloadHandle handle)
     {
         Logger.Info("reloader: begin");
 
-        // 只有 app 的程序集可以热更
-        var oldAssemblies = AppAssemblies.Assemblies();
-
         // scan services from new assemblies
-        var metas = Services.Discover(newAssemblies);
+        var metas = Services.Discover(handle.NewAssemblies);
         Logger.Info("reloader: services discovered in new assemblies:{n}", metas.Count);
 
         var tx = new Transaction();
         var tickets = CreateTickets(metas);
         var ok = await StartTransaction(tx, tickets);
 
-        // 失败: 新包整包卸掉
+        // 失败: 名册翻回旧条目, 新 ALC 丢弃
         if (!ok)
         {
-            ReleaseAssemblies(newAssemblies);
+            handle.Rollback();
             await DrainDone(tickets, Timeout);
             return false;
         }
 
         // 成功: 替换程序集
         foreach (var meta in metas) Meta.Replace(meta.Value);
-        ReleaseAssemblies(oldAssemblies);
+        handle.Commit();
         return true;
     }
 
@@ -113,12 +112,5 @@ public class Reloader
             Logger.Error("reloader: {name} reload prepare failed: {error}", t.Name, t.Error);
         tx.Rollback();
         return false;
-    }
-
-    private static void ReleaseAssemblies(List<Assembly> assemblies)
-    {
-        foreach (var a in assemblies)
-            Transfer.Forget(a);
-        Unload(assemblies);
     }
 }

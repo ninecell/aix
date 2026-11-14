@@ -18,8 +18,8 @@ namespace Aix.Hosting.Booting;
 // :: BOOTER
 // 根据参数 或 使用默认参数,定位 manifest 文件
 // Manifest: 读取 manifest 文件
-// AppLoader: 根据 manifest 加载程序集(互相依赖的一组共一个 ALC)
-// AppLoadContext: 组内程序集的路由
+// AppLoader: 根据 manifest 加载程序集(每个 dll 一个可卸载 ALC, 依赖走名册快照)
+// Registry: 进程级名册(name -> 现役程序集), 热更换版单位是上行闭包
 // OrchestratorFinder: 在业务程序集里找编排器(IOrchestrator,有且只有一个)
 internal sealed class Booter
 {
