@@ -10,48 +10,48 @@ namespace Aix.Hosting.Tests;
 public class StartupOrderTests
 {
     // 链:a → b → c
-    [Service(Kind = "a", Depends = ["b"])] private sealed class A;
-    [Service(Kind = "b", Depends = ["c"])] private sealed class B;
-    [Service(Kind = "c")] private sealed class C;
+    [Service("a", Depends = ["b"])] private sealed class A;
+    [Service("b", Depends = ["c"])] private sealed class B;
+    [Service("c")] private sealed class C;
 
     // 菱形:d → [e, f],e/f 都依赖 g
-    [Service(Kind = "d", Depends = ["e", "f"])] private sealed class D;
-    [Service(Kind = "e", Depends = ["g"])] private sealed class E;
-    [Service(Kind = "f", Depends = ["g"])] private sealed class F;
-    [Service(Kind = "g")] private sealed class G;
+    [Service("d", Depends = ["e", "f"])] private sealed class D;
+    [Service("e", Depends = ["g"])] private sealed class E;
+    [Service("f", Depends = ["g"])] private sealed class F;
+    [Service("g")] private sealed class G;
 
     // 最小依赖对:r 依赖 q
-    [Service(Kind = "r", Depends = ["q"])] private sealed class R;
-    [Service(Kind = "q")] private sealed class Q;
+    [Service("r", Depends = ["q"])] private sealed class R;
+    [Service("q")] private sealed class Q;
 
     // 互不相干的三个,z 声明大权重
-    [Service(Kind = "x")] private sealed class X;
-    [Service(Kind = "y")] private sealed class Y;
-    [Service(Kind = "z", Weight = 9)] private sealed class Z;
+    [Service("x")] private sealed class X;
+    [Service("y")] private sealed class Y;
+    [Service("z", Weight = 9)] private sealed class Z;
 
     // 声明的权重小于 1
-    [Service(Kind = "w0", Weight = 0)] private sealed class W0;
+    [Service("w0", Weight = 0)] private sealed class W0;
 
     // n 声明大权重
-    [Service(Kind = "n", Weight = 9)] private sealed class N;
+    [Service("n", Weight = 9)] private sealed class N;
 
     // m 依赖一个不存在的 kind
-    [Service(Kind = "m", Depends = ["missing"])] private sealed class M;
+    [Service("m", Depends = ["missing"])] private sealed class M;
 
     // p 依赖多实例 multi
-    [Service(Kind = "p", Depends = ["multi"])] private sealed class P;
-    [Service(Kind = "multi", Amount = 2)] private sealed class Multi;
+    [Service("p", Depends = ["multi"])] private sealed class P;
+    [Service("multi", Amount = 2)] private sealed class Multi;
 
     // 环:u → v → w → u
-    [Service(Kind = "u", Depends = ["v"])] private sealed class U;
-    [Service(Kind = "v", Depends = ["w"])] private sealed class V;
-    [Service(Kind = "w", Depends = ["u"])] private sealed class W;
+    [Service("u", Depends = ["v"])] private sealed class U;
+    [Service("v", Depends = ["w"])] private sealed class V;
+    [Service("w", Depends = ["u"])] private sealed class W;
 
     // 自依赖
-    [Service(Kind = "s", Depends = ["s"])] private sealed class S;
+    [Service("s", Depends = ["s"])] private sealed class S;
 
     // 重复依赖边
-    [Service(Kind = "dd", Depends = ["q", "q"])] private sealed class Dd;
+    [Service("dd", Depends = ["q", "q"])] private sealed class Dd;
 
     private static Dictionary<string, Meta> Registry(params Type[] types)
     {

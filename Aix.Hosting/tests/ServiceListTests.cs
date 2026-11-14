@@ -8,10 +8,10 @@ namespace Aix.Hosting.Tests;
 public class ServiceListTests
 {
     // 测试内嵌类不进任何 manifest,不会被装载扫描,只当特性载体用
-    [Service(Kind = "test.Alpha")]
+    [Service("test.Alpha")]
     private sealed class Alpha;
 
-    [Service(Kind = "test.Beta")]
+    [Service("test.Beta")]
     private sealed class Beta;
 
     private sealed class NotAService;

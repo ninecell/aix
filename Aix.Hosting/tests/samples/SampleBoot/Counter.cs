@@ -2,7 +2,7 @@ using Aix.Core.Service;
 
 namespace SampleBoot;
 
-[Service(Kind = "sample.Counter")]
+[Service("sample.Counter")]
 public sealed class Counter : ServiceBase
 {
     public Counter()
