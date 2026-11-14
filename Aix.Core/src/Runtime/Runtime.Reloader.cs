@@ -17,11 +17,20 @@ public partial class Runtime
     //    rollback: 一旦有服务在 prepare 阶段失败，则统一回滚，释放临时对象
     private async Task<ReloadResponse> Reload(ReloadRequest request)
     {
+        var tx = request.Transaction;
+        var ticket = request.Ticket;
+
+        // 如果本服务不可热更(极少数，而且仅框架侧的服务不能热更)，直接返回成功
+        Meta.Get(Kind, out var meta);
+        if (!meta.Reloadable)
+        {
+            ticket.Ready();
+            return new ReloadResponse(true);
+        }
+
         // 当某些服务(A)的消息堆积，导致执行这条热更请求时，热更事务已经超时(30秒)
         // 此时其他服务都已经回滚(因为迟迟等不到 A 的热更结果)，新程序集已经卸载
         // 所以此时 A 服务也要跳过热更流程，避免白执行一次
-        var tx = request.Transaction;
-        var ticket = request.Ticket;
         if (tx.WaitForCommit().IsCompleted)
         {
             ticket.Done();

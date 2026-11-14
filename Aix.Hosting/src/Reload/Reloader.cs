@@ -3,6 +3,7 @@ using System.Reflection;
 using Aix.Core;
 using Aix.Core.Reloading;
 using Aix.Core.Service;
+using Aix.Hosting.Loading;
 using Aix.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -15,9 +16,12 @@ public class Reloader
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly ILogger Logger = Logging.Logger.Create<Reloader>();
 
-    public static async Task<bool> Reload(List<Assembly> oldAssemblies, List<Assembly> newAssemblies)
+    public static async Task<bool> Reload(List<Assembly> newAssemblies)
     {
         Logger.Info("reloader: begin");
+
+        // 只有 app 的程序集可以热更
+        var oldAssemblies = AppAssemblies.Assemblies();
 
         // scan services from new assemblies
         var metas = Services.Discover(newAssemblies);

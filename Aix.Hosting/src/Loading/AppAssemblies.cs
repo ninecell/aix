@@ -21,7 +21,27 @@ internal static class AppAssemblies
     internal static void Load(List<List<DependencyGroups.Item>> groups)
     {
         foreach (var members in groups)
-            LoadAppGroup(members);
+        {
+            var alc = LoadAppGroup(members);
+            // 基类的 Name 可空,但我们的名字是构造时给的拼串,不会是 null
+            var key = alc.Name!;
+            if (Running.TryGetValue(key, out var old)) Retired.Add(old);
+            Running[key] = alc;
+        }
+    }
+
+    // 重新装载新的版本(不自动进缓存)
+    internal static Dictionary<string, AppLoadContext> Reload(List<List<DependencyGroups.Item>> groups)
+    {
+        var result = new Dictionary<string, AppLoadContext>();
+        foreach (var members in groups)
+        {
+            var alc = LoadAppGroup(members);
+            var key = alc.Name!;
+            result[key] = alc;
+        }
+
+        return result;
     }
 
     // apps 装出来的全部程序集(活着的这些, 退役的不算)
@@ -31,7 +51,7 @@ internal static class AppAssemblies
     }
 
     // 装一组 apps: 组员名排序拼串当 key, 也就是 ALC 的名字; 同 key 换版旧 ALC 先退役再覆盖
-    private static void LoadAppGroup(List<DependencyGroups.Item> members)
+    private static AppLoadContext LoadAppGroup(List<DependencyGroups.Item> members)
     {
         var ordered = Names(members);
 
@@ -41,10 +61,7 @@ internal static class AppAssemblies
 
         var alc = new AppLoadContext(ordered);
         alc.LoadItems(members);
-        // 基类的 Name 可空,但我们的名字是构造时给的拼串,不会是 null
-        var key = alc.Name!;
-        if (Running.TryGetValue(key, out var old)) Retired.Add(old);
-        Running[key] = alc;
+        return alc;
     }
 
     // 组员名(不带 .dll)排序:ALC 名字和 Running key 用
