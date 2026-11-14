@@ -67,6 +67,11 @@ internal sealed class AdminConsole : ServiceBase
         }
     }
 
+    // HTTP -> AdminRequest 的翻译。admin 线的 JSON 形状还没定案, 先占位:
+    // 打进来的请求一律走 Handle 的 catch 变 500
+    private static AdminRequest Translate(HttpListenerContext http) =>
+        throw new NotImplementedException("admin HTTP protocol is not decided yet");
+
     private static void WriteJson(HttpListenerContext http, int status, object body)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(body);
