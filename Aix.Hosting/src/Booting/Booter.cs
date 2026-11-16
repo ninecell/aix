@@ -2,13 +2,13 @@
 using Aix.Conf;
 using Aix.Core;
 using Aix.Core.Messaging;
-using Aix.Core.Service;
+using Aix.Hosting.Assemblies;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
-using Aix.Hosting.Loading;
 using Aix.Hosting.Orchestration;
 using Aix.Logging;
 using Microsoft.Extensions.Logging;
+using Meta = Aix.Core.Service.Meta;
 
 namespace Aix.Hosting.Booting;
 
@@ -18,8 +18,8 @@ namespace Aix.Hosting.Booting;
 // :: BOOTER
 // 根据参数 或 使用默认参数,定位 manifest 文件
 // Manifest: 读取 manifest 文件
-// AppLoader: 根据 manifest 加载程序集(每个 dll 一个可卸载 ALC, 依赖走名册快照)
-// Registry: 进程级名册(name -> 现役程序集), 热更换版单位是上行闭包
+// Registry: 根据 manifest 加载程序集(每个 dll 一个可卸载 ALC, 依赖走名册快照)
+//           进程级名册(name -> 现役程序集), 热更换版单位是上行闭包
 // OrchestratorFinder: 在业务程序集里找编排器(IOrchestrator,有且只有一个)
 internal sealed class Booter
 {
@@ -37,21 +37,21 @@ internal sealed class Booter
     private string NodeName { get; }
 
 
-    // 装载本节点的程序集:libs(组件、第三方依赖,不热更) + apps(业务,可热更)
+    // 装载本节点的程序集:libs(组件、第三方依赖) + apps(业务), 都参与热更
     // 不会加载 aix 框架及更底层框架的程序集: 它们在 Default ALC 里
     // (.NET 运行时第一次用到时自动装进去, 并不是 aix start 时一次全部装好)
     // Default ALC 卸载不了, 所以 aix 及底层框架程序集，是无法热更的
-    // apps 装在自定义的可卸载 ALC 里,可以热更;libs 也装自定义 ALC,但没有换版一说
+    // 清单里的件每个 dll 一个可卸载 ALC, 换版单位 = 被换 dll 的上行闭包
     private List<Assembly> LoadAssemblies()
     {
         var file = Path.Combine(Basedir, Node.Manifest());
         Log.Info($"loading assemblies for {NodeName} from {file}");
         var manifest = Manifest.Load(file);
         if (!manifest.Apps.TryGetValue(Node.Type(), out var apps))
-            throw new Exception($"no apps found for node type '{Node.Type()}' in [apps] section, file: {file}");
+            throw new Exception($"no assemblies found for node {NodeName} in manifest {file}");
 
-        AppLoader.Load([.. manifest.Libs.Values.SelectMany(v => v)], apps);
-        return AppLoader.Assemblies();
+        Registry.Load([.. manifest.Libs.Values.SelectMany(v => v), .. apps]);
+        return Registry.Assemblies();
     }
 
     // 进行服务前置检查

@@ -1,13 +1,13 @@
 ﻿using System.Runtime.Loader;
 
-namespace Aix.Hosting.Loading;
+namespace Aix.Hosting.Assemblies;
 
 // 默认 ALC 一侧的程序集名单: 已经装进去的 + 部署清单解析出来的 + aix 所在目录扫出来的
 // 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸
-internal static class DefaultAssemblies
+internal static class Defaults
 {
     // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
-    public static void Reject(IEnumerable<AssemblyInfo> items)
+    public static void Reject(IEnumerable<Meta> items)
     {
         var taken = Names();
         foreach (var item in items)
@@ -42,7 +42,7 @@ internal static class DefaultAssemblies
                 names.Add(Path.GetFileNameWithoutExtension(file));
             }
 
-        // 来源三: aix 所在目录第一层的 dll, 不递归——apps/ 里的热更件不归它管
+        // 来源三: aix 所在目录第一层的 dll, 不递归——libs/、apps/ 子目录里的件不归它管
         // deps.json 在场时 TPA 只含依赖图上的件, 目录里多出来的野 dll 它看不见;
         // 名单名字跟野 dll 撞上 = 同一个件部署到了两处, 该报
         // Windows 下 *.dll 会捎带匹配 .dllx 这类长扩展名, 得再核一遍扩展名, 不然会误拒

@@ -1,9 +1,9 @@
 using System.Reflection;
 
-namespace Aix.Hosting.Loading;
+namespace Aix.Hosting.Assemblies;
 
 // 一场热更的装载侧句柄: 新程序集 + 提交/回滚
-// 由 Registry.Upgrade 造出, 协调者(Reloader)拿它广播 ReloadRequest:
+// 由 AssemblyRegistry.Upgrade 造出, 协调者(Reloader)拿它广播 ReloadRequest:
 //   事务成 -> Commit 退役闭包内全部旧 ALC; 败 -> Rollback 名册翻回旧条目、丢弃新 ALC
 internal sealed class ReloadHandle(List<Assembly> assemblies, Action commit, Action rollback)
 {
