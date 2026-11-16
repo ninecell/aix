@@ -112,7 +112,7 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 
 ```
 配置装载（conf/node.toml）
-→ manifest 装载程序集（AppLoader：libs 一次装到底，apps 装进可热更的 ALC）
+→ manifest 装载程序集（Registry.Load：libs/apps 合并装载，每个 dll 一个可热更的 ALC）
 → 扫 [Service] 登记
 → 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿服务/配置两份清单
 → 闭包补全 + 累计权重排序（权重是启动顺序的唯一指标：被依赖方吃进依赖方的累计，累计大的先起；成环启动即报错，XIS 同款算法）
