@@ -1,20 +1,20 @@
 using Xunit;
-using Aix.Hosting.Loading;
+using Aix.Hosting.Assemblies;
 
 namespace Aix.Hosting.Tests;
 
 // DefaultAssemblies.Reject: 名单里出现默认 ALC(AssemblyLoadContext) 一侧的名字就报错
-public class DefaultAssembliesTests
+public class DefaultsTests
 {
-    public DefaultAssembliesTests()
+    public DefaultsTests()
     {
         Samples.RequireAll();
     }
 
     // 造一个条目, 只有名字参与判断
-    private static AssemblyInfo Item(string name)
+    private static Meta Item(string name)
     {
-        return new AssemblyInfo(name, $"D:/apps/{name}.dll", []);
+        return new Meta(name, $"D:/apps/{name}.dll", []);
     }
 
     [Fact]
@@ -22,7 +22,7 @@ public class DefaultAssembliesTests
     {
         // 测试程序集自己就装在默认 ALC 里(它同时也进了部署清单, 那条来源单独有测试钉)
         var e = Assert.ThrowsAny<Exception>(() =>
-            DefaultAssemblies.Reject([Item("Aix.Hosting.Tests")]));
+            Defaults.Reject([Item("Aix.Hosting.Tests")]));
         Assert.Contains("already taken", e.Message);
     }
 
@@ -37,7 +37,7 @@ public class DefaultAssembliesTests
         try
         {
             var e = Assert.ThrowsAny<Exception>(() =>
-                DefaultAssemblies.Reject([Item("SampleC")]));
+                Defaults.Reject([Item("SampleC")]));
             Assert.Contains("already taken", e.Message);
         }
         finally
@@ -57,7 +57,7 @@ public class DefaultAssembliesTests
         {
             AppContext.SetData(key, "/usr/framework/System.NotExistsAnywhere.dll");
             var e = Assert.Throws<Exception>(() =>
-                DefaultAssemblies.Reject([Item("System.NotExistsAnywhere")]));
+                Defaults.Reject([Item("System.NotExistsAnywhere")]));
             Assert.Contains("already taken", e.Message);
         }
         finally
@@ -70,6 +70,6 @@ public class DefaultAssembliesTests
     public void 通过_三个来源都不认识的名字()
     {
         // 不抛就是通过
-        DefaultAssemblies.Reject([Item("NoSuchAssemblyAnywhere")]);
+        Defaults.Reject([Item("NoSuchAssemblyAnywhere")]);
     }
 }

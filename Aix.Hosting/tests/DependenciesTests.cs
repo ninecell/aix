@@ -1,6 +1,5 @@
 using Xunit;
-
-using Aix.Hosting.Loading;
+using Aix.Hosting.Assemblies;
 
 namespace Aix.Hosting.Tests;
 
@@ -15,7 +14,7 @@ public class DependenciesTests
     [Fact]
     public void 排序_A引用B_被依赖的在前()
     {
-        var infos = Dependencies.Build([Samples.A, Samples.B]);
+        var infos = Dependencies.Resolve([Samples.A, Samples.B]);
 
         // SampleA 引用 SampleB: B 先就位, A 的名册快照里才有 B
         Assert.Equal(["SampleB", "SampleA"], infos.Select(m => m.Name));
@@ -24,7 +23,7 @@ public class DependenciesTests
     [Fact]
     public void 排序_互不相干的_各自就位()
     {
-        var infos = Dependencies.Build([Samples.B, Samples.C]);
+        var infos = Dependencies.Resolve([Samples.B, Samples.C]);
 
         // 谁也不依赖谁: 按清单顺序原样就位
         Assert.Equal(["SampleB", "SampleC"], infos.Select(m => m.Name));
@@ -33,7 +32,7 @@ public class DependenciesTests
     [Fact]
     public void 引用表_元数据原样_含名单外的()
     {
-        var infos = Dependencies.Build([Samples.A, Samples.B]);
+        var infos = Dependencies.Resolve([Samples.A, Samples.B]);
 
         // 名单内的依赖 + 框架件都在, 不过滤——装载对账要拿全量判断缺没缺
         var refsOfA = infos.Single(m => m.Name == "SampleA").Refs;
@@ -48,7 +47,7 @@ public class DependenciesTests
         var renamed = Path.Combine(TempDir.Create(), "Renamed.dll");
         File.Copy(Samples.B, renamed, true);
 
-        var infos = Dependencies.Build([renamed]);
+        var infos = Dependencies.Resolve([renamed]);
 
         Assert.Equal("SampleB", Assert.Single(infos).Name);
     }
@@ -60,7 +59,7 @@ public class DependenciesTests
         var copy = Path.Combine(TempDir.Create(), "SampleB2.dll");
         File.Copy(Samples.B, copy, true);
 
-        var e = Assert.Throws<Exception>(() => Dependencies.Build([Samples.B, copy]));
+        var e = Assert.Throws<Exception>(() => Dependencies.Resolve([Samples.B, copy]));
         Assert.Contains("duplicate assembly name 'SampleB'", e.Message);
     }
 
@@ -69,7 +68,7 @@ public class DependenciesTests
     {
         // 用系统临时目录拼不存在的全路径, 不写死盘符
         var missing = Path.Combine(Path.GetTempPath(), "aix-no-such", "NoSuch.dll");
-        var e = Assert.ThrowsAny<Exception>(() => Dependencies.Build([missing]));
+        var e = Assert.ThrowsAny<Exception>(() => Dependencies.Resolve([missing]));
         Assert.Contains("failed to read assembly metadata", e.Message);
     }
 
@@ -79,7 +78,7 @@ public class DependenciesTests
         var fake = Path.Combine(TempDir.Create(), "Fake.dll");
         File.WriteAllText(fake, "this is not a dll");
 
-        var e = Assert.Throws<Exception>(() => Dependencies.Build([fake]));
+        var e = Assert.Throws<Exception>(() => Dependencies.Resolve([fake]));
         Assert.Contains("failed to read assembly metadata", e.Message);
     }
 }

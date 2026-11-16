@@ -3,8 +3,7 @@ using Aix.Core;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
-using Aix.Hosting.Loading;
-using Aix.Logging;
+using Aix.Hosting.Assemblies;
 
 namespace Aix.Hosting.Tests;
 
@@ -42,8 +41,8 @@ public class BooterTests
 
         Configure.Load(dir, "conf/node.toml");
         // 正路是 Server.Start 的 PrepareConfig:配好 Logger 再进 Booter;
-        // 这里直构 Booter,自己用默认值把 Logger 配上(和 Server 的兜底同款)
-        Logger.Config(LoggerSection.Default);
+        // 这里直构 Booter, Logger 用测试进程统一配好的那份默认(见 TestSetup 的 TestLog)
+        TestLog.Ensure();
         var booter = new Booter(dir, "boot");
 
         // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拉起、按累计权重排序 → 逐个起服务。
@@ -56,7 +55,7 @@ public class BooterTests
         var code = await run;
 
         Assert.Equal(0, code);
-        Assert.Contains("SampleBoot", Registry.Running.Keys);
+        Assert.True(Registry.TryGet("SampleBoot", out _));
 
         // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面。
         // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)
@@ -67,7 +66,7 @@ public class BooterTests
     // 样例的启动顺序表:装载完成前拿不到,返回 null 让轮询等下一拍
     private static List<string>? TryOrder()
     {
-        var asm = AppLoader.Assemblies().FirstOrDefault(a => a.GetName().Name == "SampleBoot");
+        var asm = Registry.Assemblies().FirstOrDefault(a => a.GetName().Name == "SampleBoot");
         return (List<string>?)asm?.GetType("SampleBoot.BootOrder")?.GetProperty("Order")?.GetValue(null);
     }
 

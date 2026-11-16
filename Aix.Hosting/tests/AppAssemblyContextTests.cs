@@ -1,15 +1,14 @@
 using System.Reflection;
-using Xunit;
-
 using System.Runtime.Loader;
-using Aix.Hosting.Loading;
+using Aix.Hosting.Assemblies;
+using Xunit;
 
 namespace Aix.Hosting.Tests;
 
-// DllLoadContext: 一个 dll 一个 ALC, 解析依赖查创建时冻结的名册快照
-public class DllLoadContextTests
+// AppAssemblyContext: 一个 dll 一个 ALC, 依赖解析查 AddRef 注册进来的实例
+public class AppAssemblyContextTests
 {
-    public DllLoadContextTests()
+    public AppAssemblyContextTests()
     {
         Samples.RequireAll();
     }
@@ -24,28 +23,29 @@ public class DllLoadContextTests
     }
 
     [Fact]
-    public void 路由_快照里有的_用快照那份不重装()
+    public void 路由_AddRef里有的_用注册那份不重装()
     {
-        // SampleB 先装进另一个 ALC 并进快照; SampleA 的 ALC 解析 SampleB 拿这份, 不装第二份
-        var libAlc = new DllLoadContext("SampleB", new Dictionary<string, Assembly?>());
+        // SampleB 先装进它自己的 ALC; SampleA 的 ALC 用 AddRef 注册这份实例,
+        // 解析 SampleB 时拿到的是它, 不装第二份
+        var libAlc = new AppAssemblyContext(Meta.Read(Samples.B));
         var asmB = libAlc.LoadFromAssemblyPath(Samples.B);
-        var snapshot = new Dictionary<string, Assembly?> { ["SampleB"] = asmB };
 
-        var alc = new DllLoadContext("SampleA", snapshot);
+        var alc = new AppAssemblyContext(Meta.Read(Samples.A));
+        alc.AddRef("SampleB", asmB);
         var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
         Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
-        // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, B 还是 libs ALC 里那份
+        // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, 还是 libs ALC 里那份
         Assert.Single(alc.Assemblies);
         Assert.Same(libAlc, AssemblyLoadContext.GetLoadContext(asmB));
     }
 
     [Fact]
-    public void 路由_快照里没有的_交默认ALC去解析()
+    public void 路由_AddRef里没有的_交默认ALC去解析()
     {
-        // 快照里没有 SampleB: 路由返回 null 交给默认 ALC;
+        // 没注册 SampleB: 路由返回 null 交给默认 ALC;
         // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 以找不到告终
-        var alc = new DllLoadContext("SampleA", new Dictionary<string, Assembly?>());
+        var alc = new AppAssemblyContext(Meta.Read(Samples.A));
         var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
         var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));

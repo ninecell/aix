@@ -1,3 +1,5 @@
+using Aix.Hosting.Configs;
+using Aix.Logging;
 using Xunit;
 
 // 这些测试共享进程级的状态(Registry 名册/Configure 缓存/AppContext 全局数据),
@@ -26,6 +28,24 @@ internal static class Samples
     {
         foreach (var file in new[] { A, B, C, Boot })
             Assert.True(File.Exists(file), $"sample dll not found: {file}, build the solution first");
+    }
+}
+
+// 好几个测试类都碰 Registry(它持有 logger 字段, 类一被碰就要 Logger 已配置),
+// 而 Logger.Config 进程只许一次: 统一从这进。已配置时再 Config 抛"called more than once",
+// 只吞这一个(别的异常照抛)。不缓存"配过了": LoggerSectionTests 结束时会把门面 Dispose 回
+// 未配置态, 缓存会让下一个碰 Logger 的类拿不到配置
+internal static class TestLog
+{
+    public static void Ensure()
+    {
+        try
+        {
+            Logger.Config(LoggerSection.Default);
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("more than once"))
+        {
+        }
     }
 }
 
