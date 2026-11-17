@@ -28,7 +28,7 @@ public class DiscoverTests
     public void 扫描_本dll里的命令全部找到且不多不少()
     {
         var names = ScanMine().Select(c => c.Name).ToHashSet();
-        Assert.Equal(["bare", "no-default", "start-demo"], names);
+        Assert.Equal(["bare", "no-default", "start-demo", "words-demo"], names);
     }
 
     [Fact]
@@ -84,6 +84,18 @@ public class DiscoverTests
     {
         var names = ScanMine().Select(c => c.Name);
         Assert.DoesNotContain("abstract-cmd", names);
+    }
+
+    [Fact]
+    public void 扫描_末参string数组记入Words不进选项表()
+    {
+        // 末参 string[] = 动作词之后剩余裸词的兜着口:记在 Words(参数名+描述)上,
+        // 不进 Args——它不是 -- 选项,绑参时也不走选项那条路
+        var cmd = Find("words-demo");
+        var action = Assert.Single(cmd.Actions);
+        Assert.Equal(("words", "剩余词"), action.Words);
+        var name = Assert.Single(action.Args);
+        Assert.Equal("name", name.Name);
     }
 
     [Fact]
@@ -245,6 +257,18 @@ public class DiscoverTests
         [Action(false, Desc = "动作乙")]
         public int Beta()
         {
+            return 0;
+        }
+    }
+
+    // 末参 string[] 夹具:剩余裸词的兜着口(扫描+AixTests 执行两用)
+    [Command("words-demo")]
+    public sealed class CmdWords(Context ctx) : Command(ctx)
+    {
+        [Action(true, Desc = "回声")]
+        public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
+        {
+            Context.WriteLine($"echo name={name} words={string.Join(",", words)}");
             return 0;
         }
     }

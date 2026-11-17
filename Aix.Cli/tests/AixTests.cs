@@ -177,4 +177,41 @@ public class AixTests
         Assert.Empty(stdout);
         Assert.Contains("unknown command 'bogus'", stderr);
     }
+
+    [Fact]
+    public async Task 运行_动作词之后的裸词全进末参string数组()
+    {
+        var (exitCode, stdout, stderr) = await Run("words-demo", "echo", "--name=n", "a", "b");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("echo name=n words=a,b", stdout);
+
+        // 一个裸词都不给 = 空数组,不是缺参
+        var (code2, out2, err2) = await Run("words-demo", "--name=n");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("echo name=n words=", out2);
+
+        // words 不是选项: --words 敲了没人认领,报 unknown option
+        var (code3, _, err3) = await Run("words-demo", "echo", "--name=n", "--words=x");
+        Assert.Equal(2, code3);
+        Assert.Contains("unknown option --words", err3);
+    }
+
+    [Fact]
+    public async Task 运行_动作没有string数组口子时剩余裸词报用法错()
+    {
+        // 旧规则不变:动作不吃剩余裸词,多出来的第一个报出来
+        var (exitCode, stdout, stderr) = await Run("start-demo", "run", "junk");
+        Assert.Equal(2, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("unexpected argument 'junk'", stderr);
+
+        // 用法页上把口子标出来:words-demo 的 echo 有 <words ...> 一行(名字列与 -- 选项对齐)
+        var (code2, out2, _) = await Run("help", "words-demo");
+        Assert.Equal(0, code2);
+        Assert.Contains("<words", out2);
+        Assert.Contains("...>", out2);
+        Assert.Contains("(trailing words)", out2);
+    }
 }

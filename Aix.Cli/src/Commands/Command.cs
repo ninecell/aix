@@ -53,10 +53,12 @@ public sealed class DescAttribute(string value) : Attribute
 // 只装字符串:MetadataLoadContext 的类型对象出不了扫描这扇门
 public sealed record ArgInfo(string Name, string Desc, string Type, bool Required, string Default);
 
-// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
+// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序;
+// Words=末参 string[] 的(参数名, 描述):动作词之后剩下的裸词全进它,动作没有这个口子则为 null
 public sealed record ActionInfo(string Name, string Desc, List<ArgInfo> Args)
 {
     public bool Default { get; internal set; }
+    public (string Name, string Desc)? Words { get; internal set; }
 }
 
 // 命令信息:扫描世界的全部产出,只装字符串,Actions 已按名字排序

@@ -204,7 +204,8 @@ public static class Discover
                 throw new InvalidOperationException(
                     $"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
-            actions.Add(new ActionInfo(m.Name, desc, DiscoverArgs(type, m)) { Default = def });
+            actions.Add(new ActionInfo(m.Name, desc, DiscoverArgs(type, m, out var words))
+                { Default = def, Words = words });
         }
 
         if (actions.Count == 0)
@@ -220,13 +221,33 @@ public static class Discover
         return actions;
     }
 
-    // 选项=动作方法的参数:名字/类型来自参数声明,Desc 来自 [Desc],默认值/必填由参数本身表达
-    private static List<ArgInfo> DiscoverArgs(Type type, MethodInfo m)
+    // 选项=动作方法的参数:名字/类型来自参数声明,Desc 来自 [Desc],默认值/必填由参数本身表达。
+    // 末参 string[] 是例外:它不是选项,是"动作词之后剩余裸词"的兜着口,记到 out words 上
+    private static List<ArgInfo> DiscoverArgs(Type type, MethodInfo m, out (string Name, string Desc)? words)
     {
         var descFullname = typeof(DescAttribute).FullName!;
         var args = new List<ArgInfo>();
-        foreach (var p in m.GetParameters())
+        words = null;
+        var ps = m.GetParameters();
+        for (var i = 0; i < ps.Length; i++)
         {
+            var p = ps[i];
+            var desc = "";
+            var attr = p.GetCustomAttributesData()
+                .FirstOrDefault(a => a.AttributeType.FullName == descFullname);
+            if (attr is not null)
+                desc = (string)attr.ConstructorArguments[0].Value!;
+
+            if (p.ParameterType.FullName == "System.String[]")
+            {
+                // 只许放末位(params 天然末位):后面还有参数就没法说清裸词到哪截止
+                if (i != ps.Length - 1)
+                    throw new InvalidOperationException(
+                        $"{type.FullName}.{m.Name}: string[] parameter '{p.Name}' must be the last parameter");
+                words = (p.Name!, desc);
+                continue;
+            }
+
             var t = p.ParameterType.FullName switch
             {
                 "System.String" => "string",
@@ -236,11 +257,6 @@ public static class Discover
                 _ => throw new InvalidOperationException(
                     $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {p.ParameterType.FullName} is not supported")
             };
-            var desc = "";
-            var attr = p.GetCustomAttributesData()
-                .FirstOrDefault(a => a.AttributeType.FullName == descFullname);
-            if (attr is not null)
-                desc = (string)attr.ConstructorArguments[0].Value!;
 
             // 必填=没有默认值;默认值取字符串形式给用法页用。
             // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛

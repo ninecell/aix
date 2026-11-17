@@ -15,24 +15,26 @@ public sealed class UsageException(string message, CommandInfo? command = null) 
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static class Runner
 {
-    // words=命令词之后的裸词(第一个是动作词,再多就是用法错);
+    // words=命令词之后的裸词(第一个是动作词,剩下的进动作的末参 string[],没有这个口子就是用法错);
     // options=-- 选项,按动作方法的参数名绑定,绑完即弃
     public static async Task<int> Execute(CommandInfo cmd, List<string> words,
         Dictionary<string, string> options, Context ctx)
     {
         // 挑动作放在加载 dll 之前:动作词敲错时,连程序集都不用付
         var action = PickAction(cmd, words);
+        // 剩余裸词:动作有末参 string[] 就全进它(一个没有也是空数组);没有这个口子就是用法错
+        var rest = words.Skip(1).ToList();
+        if (action.Words is null && rest.Count > 0)
+            throw new UsageException($"unexpected argument '{rest[0]}'", cmd);
         var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
-        var args = BindOptions(cmd, action, method, options);
+        var args = BindOptions(cmd, action, method, options, rest);
         return await Invoke(instance, method, args);
     }
 
     // 挑动作:给了动作词按名字找(忽略大小写:命令行敲小写,方法名是 Pascal);没给就找默认动作
     private static ActionInfo PickAction(CommandInfo cmd, List<string> words)
     {
-        if (words.Count > 1)
-            throw new UsageException($"unexpected argument '{words[1]}'", cmd);
         return words.Count > 0
             ? cmd.Actions.FirstOrDefault(a =>
                   string.Equals(a.Name, words[0], StringComparison.OrdinalIgnoreCase))
@@ -66,7 +68,7 @@ public static class Runner
     // 绑参数:命令行给了就转换,没给看参数默认值,都没就是缺必填选项;
     // 选项表里没被任何参数认领的键是敲错了,当场报出来
     private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method,
-        Dictionary<string, string> options)
+        Dictionary<string, string> options, List<string> words)
     {
         var parameters = method.GetParameters();
         var args = new object?[parameters.Length];
@@ -74,6 +76,13 @@ public static class Runner
         for (var i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
+            // 末参 string[] 收剩余裸词(经扫描侧的 Words 认定,不走选项绑定):
+            // 一个裸词没有也是空数组,声明在它身上的默认值永远用不到
+            if (p.ParameterType == typeof(string[]))
+            {
+                args[i] = words.ToArray();
+                continue;
+            }
             if (options.TryGetValue(p.Name!, out var raw))
             {
                 bound.Add(p.Name!);

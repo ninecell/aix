@@ -25,7 +25,8 @@ internal static class Aix
     // aix ... [action] <command> ...
     // command: 命令名 , 必须能对应上某一个 [Command] 注解所标注的类, 否则会报错
     // action : 第二个必须是 [Action] 注解标注的方法名. 如果没有输入 action 则会找 [Action(true)] 的方法
-    // 参数即对应 action 标注的方法的参数,按参数名赋值,而不是顺序
+    // 参数即对应 action 标注的方法的参数,按参数名赋值,而不是顺序;
+    // 例外: action 方法末参若是 string[],动作词之后剩下的裸词按顺序全进它(不是选项)
     private static (List<string>, Dictionary<string, string>) ParseArgs(string[] args)
     {
         var commands = new List<string>();

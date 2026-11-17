@@ -15,12 +15,16 @@ internal static class Usage
             lines.Add($"  {a.Name,-10}{a.Desc}");
 
         // 选项挂在动作身上(方法参数),有参数的动作各给一段
-        foreach (var a in cmd.Actions.Where(a => a.Args.Count > 0))
+        foreach (var a in cmd.Actions.Where(a => a.Args.Count > 0 || a.Words is not null))
         {
             lines.Add(null);
             lines.Add($"Options for 'aix {cmd.Name} {a.Name}':");
             foreach (var p in a.Args)
                 lines.Add(OptionLine(p));
+            // 末参 string[] 的口子也标出来:动作词之后剩下的裸词全进它。
+            // 列宽与 OptionLine 的 --{name,-12} 对齐(< + 9 + ...> = 2+12)
+            if (a.Words is { } w)
+                lines.Add($"  <{w.Name,-9}...>{w.Desc} (trailing words)");
         }
 
         return string.Join(Environment.NewLine, lines);
