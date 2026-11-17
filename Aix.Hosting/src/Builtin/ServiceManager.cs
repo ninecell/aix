@@ -14,6 +14,7 @@ namespace Aix.Hosting.Builtin;
 internal class ServiceManager : ServiceBase
 {
     private readonly List<Reference> _started = [];
+    private readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
 
     // 从 booter 传过来的，排好序的服务列表
     private List<ServiceEntry> _services = [];
@@ -59,6 +60,7 @@ internal class ServiceManager : ServiceBase
             for (var i = amount - 1; i >= 0; i--)
             {
                 var svc = Services.New(entry.Kind);
+                // service manager 托管的服务，没法传启动参数
                 await svc.Init();
                 _started.Add(svc);
             }
@@ -75,15 +77,56 @@ internal class ServiceManager : ServiceBase
     {
         var count = _started.Count;
         Context.Info("stopping services, count: {count}", count);
+
+        // 停止顺序表:启动表的同款样式,列的是本节点起过的实例
+        Context.Info(
+            """
+            service to stop in order:
+
+            {services}
+
+            """, StopTable(_started, _services)
+        );
+
         for (var i = count - 1; i >= 0; i--)
         {
             var svc = _started[i];
-            Context.Info("stopping service: {kind}.{identity}", svc.Kind, svc.Identity);
-            await svc.Stop(request.Reason ?? "no-reason");
+            // 如果服务已经停掉，则跳过
+            // 用来兼容首次停服失败后，重复发送停服请求
+            if (!Reference.Exists(svc.Kind, svc.Identity)) continue;
+
+            Context.Info("stopping service: {ref}", svc);
+            await svc.Stop(request.Reason ?? "no-reason", _timeout);
         }
 
-        Context.Info("All services stopped, count: {Count}", count);
+        Context.Info("all services stopped, count: {Count}", count);
         return new StopResponse(true);
+    }
+
+    // 停止顺序表:_started 是启动序追加的,倒着排就是停止序(与上面循环的遍历一致)。
+    // Weight/Depends 不在 Reference 上,按 kind 从编排清单带出来(_started 的实例
+    // 全是从 _services 起出来的,kind 必在表上;Amount>1 时同 kind 实例共用一条)。
+    // 重试轮里已退场的实例也照列:表是"这一轮按什么顺序走"的图纸,跳过发生在逐个停的地方
+    private static string StopTable(List<Reference> started, List<ServiceEntry> services)
+    {
+        var entries = services.ToDictionary(s => s.Kind);
+        var heads = new[] { "#", "Kind", "Identity", "Weight", "Depends" };
+        var rows = new List<string[]>();
+        for (var i = started.Count - 1; i >= 0; i--)
+        {
+            var svc = started[i];
+            var entry = entries[svc.Kind];
+            rows.Add(
+            [
+                (started.Count - i).ToString(),
+                svc.Kind,
+                svc.Identity.ToString(),
+                entry.Weight.ToString() ?? "",
+                string.Join(", ", entry.Depends ?? [])
+            ]);
+        }
+
+        return StartupOrder.Table(heads, rows);
     }
 
     protected override Task<ReloadResponse> Reload(ReloadRequest request)

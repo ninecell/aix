@@ -20,6 +20,7 @@ internal class Registry
     internal static void Load(IReadOnlyList<string> files)
     {
         if (_running.Count > 0) throw new Exception("'Registry.Load()' can only be called once");
+        Log.Info("Loading assemblies {files}", files);
 
         var metas = Dependencies.Resolve(files);
         // files 对应的所有程序集的信息
@@ -36,6 +37,8 @@ internal class Registry
                 Log.Warn("assembly '{File}' was loaded by default ALC", meta.File);
                 continue;
             }
+
+            Log.Info("create assembly info, assembly {name}, refs {refs}", meta.Name, meta.Refs);
 
             var alc = new AppAssemblyContext(meta);
             try

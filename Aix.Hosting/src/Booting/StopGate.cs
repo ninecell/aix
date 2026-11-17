@@ -7,12 +7,11 @@ namespace Aix.Hosting.Booting;
 // 谁先来听谁的;Booter.Run 起服务前挂上、退出前拆掉,当前这张闸在 StopGate.Current 上
 internal sealed class StopGate : IDisposable
 {
-    private readonly CancellationTokenSource _cts = new();
-
-    private readonly TaskCompletionSource _stopped =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-
     private readonly List<Action> _unwire = [];
+    private CancellationTokenSource _cts = new();
+
+    private TaskCompletionSource _stopped =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // 0=还没人喊停;Interlocked 换成 1 的那一次是第一枪
     private int _triggered;
@@ -70,6 +69,14 @@ internal sealed class StopGate : IDisposable
         Reason = reason;
         _cts.Cancel();
         _stopped.TrySetResult();
+    }
+
+    // 重新武装:停服失败后，重置状态，以便后续再次触发停服指令
+    internal void Rearm()
+    {
+        _triggered = 0;
+        _cts = new CancellationTokenSource();
+        _stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)

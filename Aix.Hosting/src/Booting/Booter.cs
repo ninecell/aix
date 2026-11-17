@@ -1,5 +1,4 @@
 ﻿using System.Reflection;
-using Aix.Conf;
 using Aix.Core;
 using Aix.Core.Messaging;
 using Aix.Hosting.Assemblies;
@@ -21,7 +20,7 @@ namespace Aix.Hosting.Booting;
 // Registry: 根据 manifest 加载程序集(每个 dll 一个可卸载 ALC, 依赖走名册快照)
 //           进程级名册(name -> 现役程序集), 热更换版单位是上行闭包
 // OrchestratorFinder: 在业务程序集里找编排器(IOrchestrator,有且只有一个)
-internal sealed class Booter
+internal partial class Booter
 {
     internal Booter(string basedir, string nodeName)
     {
@@ -35,6 +34,26 @@ internal sealed class Booter
 
     private string Basedir { get; }
     private string NodeName { get; }
+
+
+    // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
+    internal async Task<int> Run()
+    {
+        // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾~
+        using var gate = new StopGate();
+
+        await StartAdminConsole();
+
+        var assemblies = LoadAssemblies();
+        var services = StartOrchestration(assemblies);
+
+        // start service manager
+        await StartServiceManager(services);
+
+        // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
+        await StopSignal(gate);
+        return 0;
+    }
 
 
     // 装载本节点的程序集:libs(组件、第三方依赖) + apps(业务), 都参与热更
@@ -54,43 +73,11 @@ internal sealed class Booter
         return Registry.Assemblies();
     }
 
-    // 进行服务前置检查
-    private void PrecheckService(Meta meta)
-    {
-        if (meta.Conf == null) return;
-        Configure.TryGet(meta.Conf, out var conf);
-        if (conf == null)
-        {
-            // 输出配置模板，并报错
-            var c = (Section)Activator.CreateInstance(meta.Conf)!;
-            var template = c.Sample();
-            throw new ConfigException(
-                $"""
-                 Service config not found: {meta.Kind}.
-                 Here is the config template:
-
-                 {template}
-                 """
-            );
-        }
-
-        // validate if config
-        var ok = (conf as Section)!.Validate(out var messages);
-        if (!ok)
-            throw new Exception(
-                $"""
-                 Service config invalid: {meta.Kind}.
-                 Messages: {string.Join("\n", messages)}
-                 """
-            );
-    }
-
     // 获取需要单独启动的系统核心服务列表
     private Task<InitResponse> StartAdminConsole()
     {
         Log.Info("starting admin console");
-        var meta = Meta.Resolve<AdminConsole>(true);
-        PrecheckService(meta);
+        Meta.Resolve<AdminConsole>(true);
         var ac = Services.New<AdminConsole>();
         return ac.Init();
     }
@@ -99,68 +86,8 @@ internal sealed class Booter
     private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
     {
         Log.Info("starting service manager");
-        var meta = Meta.Resolve<ServiceManager>(true);
-        PrecheckService(meta);
+        Meta.Resolve<ServiceManager>(true);
         var sm = Services.New<ServiceManager>();
         return sm.Init(services);
-    }
-
-    // 根据节点的启动编排文件，生成待启动的服务列表（根据依赖进行权重排序）
-    private List<ServiceEntry> StartOrchestration(List<Assembly> assemblies)
-    {
-        // find orchestration module
-        var orchestrator = OrchestratorFinder.Find(assemblies.SelectMany(OrchestratorFinder.Types));
-        var orchestration = orchestrator.Orchestrate();
-        if (orchestration is null)
-            throw new Exception($"no orchestration found for node {NodeName}");
-
-        // 读取 编排模块 中额外指定的配置
-        foreach (var file in orchestration.ConfigFiles)
-            Configure.Load(Basedir, file);
-
-        // 根据 编排模块 中的 service 列表生成待启动服务列表
-        // 对 编排模块 中的服务列表及依赖关系进行排序
-        List<ServiceEntry> entries = [.. orchestration.ServiceEntries.Entries];
-        var metas = DiscoverServices(assemblies);
-        var orderedServices = StartupOrder.Expand(entries, metas);
-        return orderedServices;
-    }
-
-    // 节点的一辈子:装载 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
-    internal async Task<int> Run()
-    {
-        // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾~
-        using var gate = new StopGate();
-
-        await StartAdminConsole();
-
-        var assemblies = LoadAssemblies();
-        var services = StartOrchestration(assemblies);
-
-        // start service manager
-        await StartServiceManager(services);
-
-        // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
-        await gate.Stopped;
-        Log.Info($"stopped by {gate.Reason}");
-        return 0;
-    }
-
-    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、算累计权重排启动顺序
-    private IReadOnlyDictionary<string, Meta> DiscoverServices(List<Assembly> assemblies)
-    {
-        // assemblies 是装载出来的全部程序集(libs + apps,libs 里的组件锚服务也要登记)
-        // 所以还得把 aix 框架的程序集一起交给 Discover 扫描登记(只是扫描登记, 不是加载: 它早就在内存里了)
-        // var thisAssembly = Assembly.GetExecutingAssembly();
-        List<Assembly> composed = [.. assemblies /*, thisAssembly*/];
-        var metas = Services.Discover(composed);
-        // 缓存起来
-        foreach (var meta in metas) Meta.Add(meta.Value);
-
-        // 声明了 Conf 的服务,它的配置段必须已经在、必须绑得过:
-        // 缺段 = 配置没配齐,报错并把模板打出来,别等服务起一半才炸
-        foreach (var meta in metas.Values) PrecheckService(meta);
-
-        return metas;
     }
 }

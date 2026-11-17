@@ -58,6 +58,13 @@ internal static class StartupOrder
             ]);
         }
 
+        return Table(heads, rows);
+    }
+
+    // 对齐文本表的渲染:表头 + 分隔线 + 行,列宽取各列最长。
+    // 启动表/停止表共用,各调用方只负责摆自己的行列
+    internal static string Table(string[] heads, IReadOnlyList<string[]> rows)
+    {
         var widths = new int[heads.Length];
         for (var c = 0; c < heads.Length; c++)
             widths[c] = Math.Max(heads[c].Length, rows.Count == 0 ? 0 : rows.Max(r => r[c].Length));
