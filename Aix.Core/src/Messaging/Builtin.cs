@@ -16,7 +16,7 @@ public class StopRequest : Request<StopResponse>, ILifecycleRequest
     public string? Reason;
 }
 
-public class ExitRequest : Request, ILifecycleRequest;
+public class ExitRequest : Request<ExitResponse>, ILifecycleRequest;
 
 public class AdminRequest : Request<AdminResponse>;
 
@@ -43,6 +43,8 @@ public sealed class Error(string code, string message) : Response(false)
 public sealed class InitResponse(bool ok) : Response(ok);
 
 public sealed class StopResponse(bool ok) : Response(ok);
+
+public sealed class ExitResponse(bool ok) : Response(ok);
 
 // error 是给 admin HTTP 客户端的失败详情, 成功时为 null
 public sealed class AdminResponse(bool ok, string? error = null) : Response(ok)

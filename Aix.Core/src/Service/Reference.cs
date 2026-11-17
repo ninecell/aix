@@ -46,8 +46,23 @@ public partial class Reference : Message
 
     public static bool Exists(string kind, Identity identity) => Cache.TryGetValue((kind, identity), out _);
 
-    // get the reference of a service type
-    public static Reference Of<T>(Identity identity) where T : ServiceBase
+    public static Reference? Get(string kind, Identity identity)
+    {
+        return Cache.TryGetValue((kind, identity), out var reference) ? reference : null;
+    }
+
+    // 根据服务类型获取实例，仅单例服务可用，找到多个实例，则报错
+    public static Reference? Get<T>() where T : ServiceBase
+    {
+        var type = typeof(T);
+        if (!Meta.Get<T>(out var meta))
+            throw new Exception($"No service metadata found for {type.Name}");
+
+        return Cache.Values.SingleOrDefault(r => r.Kind == meta.Kind);
+    }
+
+    // 根据服务类型 + id 获取实例
+    public static Reference? Get<T>(Identity identity) where T : ServiceBase
     {
         var type = typeof(T);
         if (!Meta.Get<T>(out var meta))
@@ -55,14 +70,23 @@ public partial class Reference : Message
 
         if (!Cache.TryGetValue((meta.Kind, identity), out var reference))
             throw new Exception($"No service reference found for {type.Name}");
-
         return reference;
     }
 
-    public static Reference? Get(string kind, Identity identity)
+    // 根据条件查找服务的实例
+    // 用法举例:
+    // Reference.Find<Room>(r => r.Reloadable && r.Identity != id);
+    public static List<Reference> Find<T>(Func<Reference, bool>? match = null)
+        where T : ServiceBase
     {
-        return Cache.TryGetValue((kind, identity), out var reference) ? reference : null;
+        if (!Meta.Get<T>(out var meta))
+            throw new Exception($"No service metadata found for {typeof(T).Name}");
+
+        return [ .. Cache.Values.Where(r =>
+                r.Kind == meta.Kind && (match == null || match(r)))
+        ];
     }
+
 
     internal static Reference GetOrAdd(string kind, Identity identity, PID pid)
         => Cache.GetOrAdd((kind, identity), _ => new(kind, identity, pid));
@@ -85,9 +109,9 @@ public partial class Reference : Message
     }
 
     // 停止服务，串行
-    public async Task<StopResponse> Stop(string reason)
+    public async Task<StopResponse> Stop(string reason,TimeSpan? timeout = null)
     {
-        return await Request<StopResponse>(new StopRequest { Reason = reason });
+        return await Request<StopResponse>(new StopRequest { Reason = reason }, timeout);
     }
 
     #endregion

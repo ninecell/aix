@@ -1,4 +1,5 @@
-﻿using Aix.Core.Reloading;
+﻿using Aix.Conf;
+using Aix.Core.Reloading;
 using Aix.Core.Service;
 using Proto;
 using ActorContext = Proto.IContext;
@@ -34,7 +35,7 @@ public partial class Runtime : IActor
         Identity = identity;
         _context = new Context(kind, identity, ctx);
 
-        SetupService(meta.Class);
+        (_service, _handlers) = SetupService(meta);
 
         // 重复启动检测：如果检测到相同服务(kind+identity) 则报错
         var old = Reference.GetOrAdd(kind, identity, ctx.Self);
@@ -70,22 +71,46 @@ public partial class Runtime : IActor
     }
 
     // 设置当前 runtime 环境
-    private void SetupService(Type serviceClass)
+    private (ServiceBase, Dictionary<Type, Handler>) SetupService(Meta meta)
     {
+        var serviceClass = meta.Class;
         var handlers = BuildHandlers(serviceClass);
-        ServiceBase service;
-        // spawn new runtime 时
-        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (_service == null)
-            service = (ServiceBase)Activator.CreateInstance(serviceClass)!;
-        // 热更时
-        // TODO 实现热更流程时，记得调用这里
-        else
-            service = _service.MigrateTo(serviceClass);
-
+        var service = (ServiceBase)Activator.CreateInstance(serviceClass)!;
         service.Setup(_context);
-        // 用新的 service 实例替换老的实例
-        _handlers = handlers;
-        _service = service;
+        CheckConfig(meta, service);
+        return (service, handlers);
+    }
+
+    // 检查服务的配置
+    private static void CheckConfig(Meta meta, ServiceBase service)
+    {
+        if (meta.Conf == null) return;
+
+        Configure.TryGet(meta.Conf, out var conf);
+        if (conf == null)
+        {
+            // 输出配置模板，并报错
+            var c = (Section)Activator.CreateInstance(meta.Conf)!;
+            var template = c.Sample();
+            throw new ConfigException(
+                $"""
+                 Service config not found: {meta.Kind}.
+                 Here is the config template:
+
+                 {template}
+                 """
+            );
+        }
+
+        // validate if config
+        var ok = (conf as Section)!.Validate(out var messages);
+        if (ok) return;
+
+        throw new Exception(
+            $"""
+             Service config invalid: {meta.Kind}.
+             Messages: {string.Join("\n", messages)}
+             """
+        );
     }
 }

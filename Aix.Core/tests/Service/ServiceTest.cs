@@ -90,7 +90,7 @@ public class ServiceNewTests
         // New 自己就是启动入口,直接往 Services.System 里 spawn;
         // 重复 id 再 New 会抛错,已有实例走 Reference.Of 取回
         var first = Services.New<PlayerService>(Identity.Of(1001));
-        var second = Reference.Of<PlayerService>(Identity.Of(1001));
+        var second = Reference.Get<PlayerService>(Identity.Of(1001));
 
         Assert.Equal("Tests.PlayerService", first.Kind);
         Assert.Equal("1001", first.Identity.ToString());
