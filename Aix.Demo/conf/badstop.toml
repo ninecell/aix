@@ -1,0 +1,13 @@
+# BadStop 的配置段。
+# 这个文件不进 conf/demo.toml, 由编排器(Orchestrator.cs 的 .Config 桶)附给 Booter 装载,
+# 与 demo.toml 合并进同一个配置空间。
+
+[badstop]
+# 前 N 次停止请求都失败: 演示停服失败后的节点保活与人工重试。
+# 键名跟属性走(camelCase), 写成 fail_times 绑不上、静默当 0——这里踩过一次
+# N=0 时 BadStop 行为与普通服务一致, 不影响正常停服演示。
+# 试法: 保持 2 再启动, 连按三次 CTRL+C——
+#   第一枪 Agent/Counter 停掉退场, BadStop 抛错, 节点保活;
+#   第二枪跳过已退场的两个(日志里只剩 badstop), 再抛错, 保活;
+#   第三枪放行, 全链收尾, 进程按 0 退。
+failTimes = 2

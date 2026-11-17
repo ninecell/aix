@@ -16,6 +16,7 @@ public sealed class Orchestrator : IOrchestrator
             // 配置桶:要额外装载的配置文件,按书写顺序装、后装的盖先装的(装载归 Booter)。
             // conf/agent.toml 是 Agent 的 [agent] 配置段, 少装它 Booter 过不了 Conf 槽校验
             .Config(c => c.Include("conf/agent.toml"))
+            .Config(c => c.Include("conf/badstop.toml"))
             // 服务桶:这个节点要起的服务;漏写的依赖(这里没漏)也会被闭包自动补上。
             // 按模式增减的写法:if (Node.Mode() == Modes.Dev) s.Add<Gm>();
             // 条目级补充的写法:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: 1000000);
@@ -23,6 +24,10 @@ public sealed class Orchestrator : IOrchestrator
             {
                 s.Add<Agent>();
                 s.Add<Counter>();
+                // 大种子权重 = 最先起、最后停(启动按累计权重从大到小)。
+                // BadStop 是停服异常观察件, 放在停止序末尾: 它失败时前面的服务都已退场,
+                // 重试轮走 Reference.Exists 跳过分支, 断点续停全程在日志里可见
+                s.Add<BadStop>(weight: 1_000_000);
             });
     }
 }
