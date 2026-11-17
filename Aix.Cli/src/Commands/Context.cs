@@ -5,15 +5,13 @@ namespace Aix.Cli.Commands;
 // 命令自己的输入走动作方法的参数,原始解析字典不进来(不给字符串取值留后门)
 public sealed class Context(
     string basedir,
-    TextWriter stdout,
-    TextWriter stderr,
     // 所有命令列表
     Dictionary<string, CommandInfo> commands)
 {
     public string Basedir { get; init; } = basedir;
-    private TextWriter Stdout { get; } = stdout;
+    private TextWriter Stdout { get; } = Console.Out;
 
-    private TextWriter Stderr { get; } = stderr;
+    private TextWriter Stderr { get; } = Console.Error;
 
     // 全量命令表:help 这类要列清单的命令从这儿读
     public Dictionary<string, CommandInfo> Commands { get; } = commands;

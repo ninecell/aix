@@ -10,12 +10,25 @@ public class AixTests
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
 
+    // 命令输出经 Context 直接写控制台(Context 构造时取 Console.Out/Error):
+    // 跑之前把控制台换成内存写入器,跑完换回来。本测试工程里只有这个类往控制台写
     private static async Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args)
     {
+        var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var exitCode = await Aix.Run(args, stdout, stderr);
-        return (exitCode, stdout.ToString(), stderr.ToString());
+        Console.SetOut(stdout);
+        Console.SetError(stderr);
+        try
+        {
+            var exitCode = await Aix.Run(args);
+            return (exitCode, stdout.ToString(), stderr.ToString());
+        }
+        finally
+        {
+            Console.SetOut(oldOut);
+            Console.SetError(oldErr);
+        }
     }
 
     [Fact]

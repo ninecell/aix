@@ -12,10 +12,10 @@ public class DiscoverTests
 
     private static List<CommandInfo> ScanMine()
     {
-        return Discover.Scan(TestDir)
-            .Where(kv => string.Equals(kv.Value.DllPath, typeof(DiscoverTests).Assembly.Location,
+        var (commands, _) = Discover.Scan(TestDir);
+        return commands.Values
+            .Where(c => string.Equals(c.DllPath, typeof(DiscoverTests).Assembly.Location,
                 StringComparison.OrdinalIgnoreCase))
-            .Select(kv => kv.Value)
             .ToList();
     }
 
@@ -106,8 +106,8 @@ public class DiscoverTests
         try
         {
             // 空目录自身没有 dll;结果里只可能是 exe 旁扫出的内建命令
-            var scan = Discover.Scan(dir);
-            Assert.DoesNotContain(scan.Values, c =>
+            var (commands, _) = Discover.Scan(dir);
+            Assert.DoesNotContain(commands.Values, c =>
                 c.DllPath.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
@@ -119,12 +119,12 @@ public class DiscoverTests
     [Fact]
     public void 扫描_内建命令来自exe旁目录()
     {
-        var scan = Discover.Scan(TestDir);
-        Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
-        Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
+        var (commands, _) = Discover.Scan(TestDir);
+        Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+        Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
 
         // Help 的动作收一个可选 command 参数:'aix help server' 的 server 由入口翻译成 --command 递进来
-        var help = scan.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
+        var help = commands.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
         Assert.Equal([("command", "", "string", false, "")],
             action.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
@@ -139,8 +139,8 @@ public class DiscoverTests
         {
             // 部署目录按 libs/apps 分子目录放 dll:递归扫,不是只看根这一层
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "apps", "aix.dll"));
-            var scan = Discover.Scan(dir);
-            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            var (commands, _) = Discover.Scan(dir);
+            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -158,8 +158,8 @@ public class DiscoverTests
         try
         {
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(sub, "aix.dll"));
-            var scan = Discover.Scan(TestDir);
-            Assert.Contains(scan.Values, c => c.Name == "start-demo");
+            var (commands, _) = Discover.Scan(TestDir);
+            Assert.Contains(commands.Values, c => c.Name == "start-demo");
         }
         finally
         {
@@ -176,8 +176,8 @@ public class DiscoverTests
         {
             // 部署目录里也放着一份 aix.dll:exe 旁已扫过同名同类,第二份拷贝该跳过而不是报重名
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
-            var scan = Discover.Scan(dir);
-            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            var (commands, _) = Discover.Scan(dir);
+            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -193,13 +193,13 @@ public class DiscoverTests
         try
         {
             // 业务侧常带原生库进部署树,坏文件同理:MLC 对它们抛 BadImageFormatException(实测),
-            // 整个扫描不能因此报废——跳过、记进 NonManaged 给调用方报告
-            var bad = Path.Combine(dir, "native.dll");
-            File.WriteAllText(bad, "not a managed dll");
-            var scan = Discover.Scan(dir);
-            Assert.Contains(bad, Discover.NonManaged);
+            // 整个扫描不能因此报废——跳过、记进返回的坏 dll 清单给调用方报告
+            var native = Path.Combine(dir, "native.dll");
+            File.WriteAllText(native, "not a managed dll");
+            var (commands, bad) = Discover.Scan(dir);
+            Assert.Contains(native, bad);
             // 树里没有别的命令 dll,exe 旁内建命令照常在
-            Assert.Contains(scan.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         }
         finally
         {

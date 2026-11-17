@@ -15,15 +15,15 @@ public sealed class UsageException(string message, CommandInfo? command = null) 
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static class Runner
 {
-    // words=命令词之后的裸词(第一个是动作词,剩下的进动作的末参 string[],没有这个口子就是用法错);
+    // actions=命令词之后的裸词(第一个是动作词,剩下的进动作的末参 string[],没有这个口子就是用法错);
     // options=-- 选项,按动作方法的参数名绑定,绑完即弃
-    public static async Task<int> Execute(CommandInfo cmd, List<string> words,
+    public static async Task<int> Execute(CommandInfo cmd, List<string> actions,
         Dictionary<string, string> options, Context ctx)
     {
         // 挑动作放在加载 dll 之前:动作词敲错时,连程序集都不用付
-        var action = PickAction(cmd, words);
+        var action = PickAction(cmd, actions);
         // 剩余裸词:动作有末参 string[] 就全进它(一个没有也是空数组);没有这个口子就是用法错
-        var rest = words.Skip(1).ToList();
+        var rest = actions.Skip(1).ToList();
         if (action.Words is null && rest.Count > 0)
             throw new UsageException($"unexpected argument '{rest[0]}'", cmd);
         var instance = CreateInstance(cmd, ctx);
@@ -33,17 +33,19 @@ public static class Runner
     }
 
     // 挑动作:给了动作词按名字找(忽略大小写:命令行敲小写,方法名是 Pascal);没给就找默认动作
-    private static ActionInfo PickAction(CommandInfo cmd, List<string> words)
+    private static ActionInfo PickAction(CommandInfo cmd, List<string> actions)
     {
-        return words.Count > 0
-            ? cmd.Actions.FirstOrDefault(a =>
-                  string.Equals(a.Name, words[0], StringComparison.OrdinalIgnoreCase))
-              ?? throw new UsageException($"unknown action '{words[0]}' for command '{cmd.Name}'", cmd)
+        const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
+        return actions.Count > 0
+            // 按名字匹配 action
+            ? cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, actions[0], noCase))
+              ?? throw new UsageException($"unknown action '{actions[0]}' for command '{cmd.Name}'", cmd)
+            // 选择 Command 的默认 action
             : cmd.Actions.FirstOrDefault(a => a.Default)
               ?? throw new UsageException($"command '{cmd.Name}' requires an action", cmd);
     }
 
-    // 冷件命令进 Default ALC;热件命令将来换一次性 ALC,缝就在 LoadFrom 这一行。
+    // 命令 dll 现在装进默认 ALC;它的依赖在别的子目录时,由 Aix.Main 挂的钩子按文件名找。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
@@ -52,7 +54,7 @@ public static class Runner
                    ?? throw new InvalidOperationException(
                        $"type '{cmd.TypeName}' not found in {cmd.DllPath}");
         return Activator.CreateInstance(type, ctx) as Command
-                       ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a Command");
+               ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a Command");
     }
 
     // 扫描侧只记了方法名,执行侧拿实例的真类型换回可调用的 MethodInfo(仍按忽略大小写匹配)
@@ -83,6 +85,7 @@ public static class Runner
                 args[i] = words.ToArray();
                 continue;
             }
+
             if (options.TryGetValue(p.Name!, out var raw))
             {
                 bound.Add(p.Name!);

@@ -9,6 +9,8 @@ namespace Aix.Cli.Commands;
 
 public static class Discover
 {
+    private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
+
     // 递归扫部署目录:进不去的目录(权限)跳过而不是整个扫描报废;不限属性,隐藏的 dll 也算数
     private static readonly EnumerationOptions ScanOptions = new()
     {
@@ -21,40 +23,24 @@ public static class Discover
     // 分目录部署时命令 dll 引用的包在别的子目录里,默认解析找不到(实测),必须有人指路
     internal static IReadOnlyList<string> Dirs { get; private set; } = [];
 
-    // 本次扫描跳过的读不出托管元数据的 dll(原生库/坏文件)路径:调用方拿来在启动时报告,
-    // 静默跳过会让"命令没扫到"变成悬案
-    internal static IReadOnlyList<string> NonManaged { get; private set; } = [];
-
     // 扫描清单 = exe 旁 + root 两个目录,exe 旁在前:内建命令(help/version)先注册,
     // root 是调用方给的部署目录(业务命令)——aix 全局安装后不住在部署目录,内建命令只能从自己身边找;
     // exe 旁平铺一层就够(自己的安装目录不搞分层);root 递归全部子目录(部署结构按 libs/apps 分目录放);
     // pool 里的运行时 dll 只做类型解析,不产出结果
-    public static Dictionary<string, CommandInfo> Scan(string root)
+    public static (Dictionary<string, CommandInfo> Commands, IReadOnlyList<string> BadDlls) Scan(string root)
     {
-        NonManaged = [];
+        // aix 程序所在目录的 dll
+        var aix = Directory.GetFiles(AppContext.BaseDirectory, "*.dll");
+        // 环境指定的 BASEDIR 所在目录的 dll(递归查找)
+        var apps = Directory.GetFiles(root, "*.dll", ScanOptions);
 
-        // 扫描清单同样按文件名去重(先见者留):同名 dll 在部署子目录再来一份时,
-        // MLC 对同名第二个路径直接 FileLoadException(实测);程序集简单名本就要求全库唯一,
-        // 同名不同内容的摆法自身不合法,真撞了会在部署期就该暴露
-        var dlls = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
-            .Concat(Directory.GetFiles(root, "*.dll", ScanOptions))
-            .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .ToList();
-        Dirs = dlls.Select(d => Path.GetDirectoryName(d)!)
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // 要扫的:可能带 [Command] 的 dll
+        var dlls = UniqueByName(aix.Concat(apps));
+        // 解析用的:再加上 .NET 自带的,扫到的 dll 引用它们时要能解析出类型(它们自己不扫)。
+        // dlls 必须排在前面:池子里同名只能留一条路径,得是扫描时用的那条,反过来 MLC 会报"已加载"
+        var pool = UniqueByName(dlls.Concat(FrameworkDlls()));
 
-        // pool 按文件名去重(文件名 = 程序集简单名):同名 dll 在 exe 旁和部署子目录各有一份时
-        // (构建输出会把引用拷进 libs),PathAssemblyResolver 的 名字→路径 表撞键,
-        // 别的 dll 解析这个引用就 FileLoadException 崩整个扫描(实测);顺序 exe 旁在前,先见者留
-        var pool = dlls
-            // 框架件(Microsoft.Extensions.* 等不住在 NETCore.App 里的)必须喂进池子,
-            // 不然扫到引用它们的 dll 会在解析特性类型时直接崩(实测);
-            // 部署树的同名件排在前,树上的版本优先
-            .Concat(FrameworkDlls())
-            .GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .ToList();
+        Dirs = [.. dlls.Select(d => Path.GetDirectoryName(d)!).Distinct(NoCase)];
 
         // 使用 MetadataLoadContext 的原因在于:
         // [Command] 是开放给业务系统自行扩展的命令接口
@@ -71,14 +57,14 @@ public static class Discover
         {
             // MLC 加载的内容, 不进任何 ALC——Default ALC 没多东西,热 ALC 更没碰,进程的程序集表零变化
             // 这里不能 new 注解实例(那要执行构造函数),只能读参数表。
-            // 读不出托管元数据的 dll 抛 BadImageFormatException(实测):大多是原生库——
-            // 业务侧带原生 dll 进部署树是常事;也可能是拷到一半/损坏的坏文件。跳过、
-            // 记下来交给调用方报告,不当静默——命令 dll 坏了也会走这条路,报告会说清是谁
             Assembly asm;
             try
             {
                 asm = mlc.LoadFromAssemblyPath(dll);
             }
+            // 读不出托管元数据的 dll 抛 BadImageFormatException(实测):
+            // 大多是原生库, 也可能是拷到一半/损坏的坏文件。
+            // 记下来交给调用方报告
             catch (BadImageFormatException)
             {
                 nonManaged.Add(dll);
@@ -89,8 +75,15 @@ public static class Discover
                 AddCommand(commands, type, dll);
         }
 
-        NonManaged = nonManaged;
-        return commands;
+        return (commands, nonManaged);
+    }
+
+    // 按文件名去重,先见者留(文件名 = 程序集简单名):同名 dll 在部署子目录再来一份时,
+    // MLC 对同名第二个路径直接 FileLoadException(实测);程序集简单名本就要求全库唯一,
+    // 同名不同内容的摆法自身不合法,真撞了会在部署期就该暴露
+    private static List<string> UniqueByName(IEnumerable<string> files)
+    {
+        return [.. files.DistinctBy(Path.GetFileNameWithoutExtension, NoCase)];
     }
 
     // 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
@@ -99,14 +92,15 @@ public static class Discover
     // 比自己扫目录猜布局可靠。TPA 拿不到的宿主退回扫目录的老办法
     private static IEnumerable<string> FrameworkDlls()
     {
-        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)
-        {
-            var files = tpa.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (files.Length > 0) return files;
-        }
+        var runtime = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
+        var shared = SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll"));
+        var framework = runtime.Concat(shared);
 
-        return Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
-            .Concat(SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll")));
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not string tpa)
+            return framework;
+
+        var files = tpa.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return files.Length > 0 ? files : framework;
     }
 
     // TPA 拿不到时的退路:收集机器上全部共享框架目录。GetRuntimeDirectory() 形如
@@ -129,9 +123,9 @@ public static class Discover
         var dirs = new List<(System.Version Ver, string Path)>();
         var options = new EnumerationOptions { IgnoreInaccessible = true };
         foreach (var framework in Directory.EnumerateDirectories(frameworks, "*", options))
-            foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
-                if (System.Version.TryParse(Path.GetFileName(version), out var ver))
-                    dirs.Add((ver, version));
+        foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
+            if (System.Version.TryParse(Path.GetFileName(version), out var ver))
+                dirs.Add((ver, version));
 
         dirs.Sort((a, b) => b.Ver.CompareTo(a.Ver));
         foreach (var (_, path) in dirs)
@@ -263,7 +257,8 @@ public static class Discover
             var required = !p.HasDefaultValue;
             var def = "";
             if (!required && p.RawDefaultValue is { } v)
-                def = v is bool b ? (b ? "true" : "false")
+                def = v is bool b
+                    ? b ? "true" : "false"
                     : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
 
             args.Add(new ArgInfo(p.Name!, desc, t, required, def));
@@ -275,9 +270,11 @@ public static class Discover
     }
 
     // 返回形状只认 int 与 Task<int>(退出码);metadata 世界没有 typeof 可比,仍按全名字符串
-    private static bool IsIntOrTaskInt(Type t) =>
-        t.FullName == "System.Int32"
-        || (t.IsGenericType
-            && t.GetGenericTypeDefinition().FullName == "System.Threading.Tasks.Task`1"
-            && t.GetGenericArguments()[0].FullName == "System.Int32");
+    private static bool IsIntOrTaskInt(Type t)
+    {
+        return t.FullName == "System.Int32"
+               || (t.IsGenericType
+                   && t.GetGenericTypeDefinition().FullName == "System.Threading.Tasks.Task`1"
+                   && t.GetGenericArguments()[0].FullName == "System.Int32");
+    }
 }
