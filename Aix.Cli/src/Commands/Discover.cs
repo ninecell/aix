@@ -29,24 +29,31 @@ public static class Discover
     // pool 里的运行时 dll 只做类型解析,不产出结果
     public static (Dictionary<string, CommandInfo> Commands, IReadOnlyList<string> BadDlls) Scan(string root)
     {
-        // aix 程序所在目录的 dll
+        // aix.exe 程序所在目录的 dll
         var aix = Directory.GetFiles(AppContext.BaseDirectory, "*.dll");
         // 环境指定的 BASEDIR 所在目录的 dll(递归查找)
         var apps = Directory.GetFiles(root, "*.dll", ScanOptions);
 
         // 要扫的:可能带 [Command] 的 dll
         var dlls = UniqueByName(aix.Concat(apps));
+
+        // 扫描目录(只需要包括业务侧的目录, .NET 运行时+shared 框架侧的不需要进扫描目录)
+        Dirs = [.. dlls.Select(d => Path.GetDirectoryName(d)!).Distinct(NoCase)];
+
         // 解析用的:再加上 .NET 自带的,扫到的 dll 引用它们时要能解析出类型(它们自己不扫)。
         // dlls 必须排在前面:池子里同名只能留一条路径,得是扫描时用的那条,反过来 MLC 会报"已加载"
-        var pool = UniqueByName(dlls.Concat(FrameworkDlls()));
-
-        Dirs = [.. dlls.Select(d => Path.GetDirectoryName(d)!).Distinct(NoCase)];
+        var pool = UniqueByName(dlls.Concat(DotNetFrameworkDlls()));
 
         // 使用 MetadataLoadContext 的原因在于:
         // [Command] 是开放给业务系统自行扩展的命令接口
         // 在扫描所有 [Command] 时为了避免业务侧的 dll 也被 Default ALC 加载从而导致在热更时无法释放
-        // 在扫描的时候,就不能使用常规的 AssemblyLoadContext 来加载程序集
-        // 只能用 MetadataLoadContext
+        // 在扫描的时候,就不能使用常规的 AssemblyLoadContext 来加载程序集 只能用 MetadataLoadContext
+        //
+        // PathAssemblyResolver 必须使用全量(含业务侧 + .NET 框架侧) 的所有 dll 路径，原因在于:
+        // MetadataLoadContext 被刻意做成与外界隔绝：它解析程序集名字时只问手里这个 resolver，
+        // 不落盘搜索、不借 Default ALC 里已加载的东西，名字不在 resolver 的字典里 = 解析直接失败
+        // 当我们业务系统中使用了 .NET 框架中的模块(几乎是必然的)，MLC 要获取这些模块的信息时
+        // 就必须知道去哪里加载这些模块，所以必须传完整的路径清单
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
 
         var commands = new Dictionary<string, CommandInfo>();
@@ -55,11 +62,10 @@ public static class Discover
         // pool 是"名字→文件"的解析字典,喂给 resolver 用;扫描清单就是上面那份 dlls
         foreach (var dll in dlls)
         {
-            // MLC 加载的内容, 不进任何 ALC——Default ALC 没多东西,热 ALC 更没碰,进程的程序集表零变化
-            // 这里不能 new 注解实例(那要执行构造函数),只能读参数表。
             Assembly asm;
             try
             {
+                // MLC 加载的内容, 不进任何 ALC
                 asm = mlc.LoadFromAssemblyPath(dll);
             }
             // 读不出托管元数据的 dll 抛 BadImageFormatException(实测):
@@ -86,20 +92,35 @@ public static class Discover
         return [.. files.DistinctBy(Path.GetFileNameWithoutExtension, NoCase)];
     }
 
-    // 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
+    // .NET 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
     // 框架文件"清单(挂 FrameworkReference 后 ASP.NET 框架件全在里面,实测 316 件)。
     // 装在哪、装了几个版本、DOTNET_ROOT 指到哪,启动器都已按 runtimeconfig 算好,
     // 比自己扫目录猜布局可靠。TPA 拿不到的宿主退回扫目录的老办法
-    private static IEnumerable<string> FrameworkDlls()
+    private static IEnumerable<string> DotNetFrameworkDlls()
     {
+        // .NET runtime 的 dll
+        // 如 C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.11
+        // 包含 System.Runtime、System.Console、System.Linq…… 整个基础运行时面，无 ASP.NET、无第三方
+        // 使用 dotnet --list-runtimes 可以查看所有 runtime 列表
+        // 但具体某个进程启动时只会使用一个 runtime 版本
         var runtime = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
+
+        // .NET 运行时 shared 目录下所有框架
+        // (指官方的“共享框架”（shared framework）, 就是上面 runtimeconfig.json 里 framework.name 那个东西：
+        //  由 dotnet 安装器装到机器全局、有官方名字、有自己独立版本线的一整套程序集)
+        // 如: Microsoft.AspNetCore.App, Microsoft.NETCore.App
+        // 版本倒序排，撞名时先进池先见者留（新版本赢）
         var shared = SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll"));
         var framework = runtime.Concat(shared);
 
-        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not string tpa)
-            return framework;
+        // TPA: TRUSTED_PLATFORM_ASSEMBLIES
+        // 是 .NET 启动器在进程启动时按 runtimeconfig + deps.json 算好的“本进程实际要用的全部框架文件”清单。
+        // 优先用它，是因为机器装了哪些框架、装了几个版本、DOTNET_ROOT 指到哪，启动器都已经替你算过一遍，
+        // 比自己扫目录猜布局可靠。
+        var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
+        if (tpa is not string tpas) return framework;
 
-        var files = tpa.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var files = tpas.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return files.Length > 0 ? files : framework;
     }
 

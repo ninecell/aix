@@ -20,27 +20,30 @@ public static class Runner
     public static async Task<int> Execute(CommandInfo cmd, List<string> actions,
         Dictionary<string, string> options, Context ctx)
     {
-        // 挑动作放在加载 dll 之前:动作词敲错时,连程序集都不用付
+        // actions 第一个会被用于挑选 [Command] 模块对应的 [Action] 方法
+        // 其他的会作为 [Action] 方法的参数
         var action = PickAction(cmd, actions);
-        // 剩余裸词:动作有末参 string[] 就全进它(一个没有也是空数组);没有这个口子就是用法错
+
         var rest = actions.Skip(1).ToList();
         if (action.Words is null && rest.Count > 0)
             throw new UsageException($"unexpected argument '{rest[0]}'", cmd);
+
         var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
         var args = BindOptions(cmd, action, method, options, rest);
         return await Invoke(instance, method, args);
     }
 
-    // 挑动作:给了动作词按名字找(忽略大小写:命令行敲小写,方法名是 Pascal);没给就找默认动作
+    // 根据 CommandInfo 实例 和 actions 列表
+    // 挑选出对应的 [Action] 方法
     private static ActionInfo PickAction(CommandInfo cmd, List<string> actions)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
         return actions.Count > 0
-            // 按名字匹配 action
+            // 如果命令行传入了 action 参数: 遍历 cmd.Actions 查找 Name == actions[0] 的命令
             ? cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, actions[0], noCase))
               ?? throw new UsageException($"unknown action '{actions[0]}' for command '{cmd.Name}'", cmd)
-            // 选择 Command 的默认 action
+            // 否则，遍历 cmd.Actions 选择 [Action(true)] 的命令
             : cmd.Actions.FirstOrDefault(a => a.Default)
               ?? throw new UsageException($"command '{cmd.Name}' requires an action", cmd);
     }

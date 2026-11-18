@@ -20,5 +20,9 @@
     <PackageReference Include="System.Reflection.MetadataLoadContext"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Alc\src\Aix.Alc.csproj"/>
+  </ItemGroup>
+
 
 </Project>
