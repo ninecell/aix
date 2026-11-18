@@ -130,21 +130,27 @@ public static class Discover
     // 布局不标准就当没有:顶多少喂别的框架的件,NETCore.App 自己那份由 Scan 单独喂着
     private static IEnumerable<string> SharedFrameworkDirs()
     {
-        // GetRuntimeDirectory() 带尾分隔符(实测),
-        // 不删掉的话 GetDirectoryName 会把它当文件名剥浅一层,拿到的是版本目录自己
+        // GetRuntimeDirectory() 与 BaseDirectory 都带尾分隔符(实测),比较前先归一化;
+        // TrimEnd 同时保证下面的两级上溯不吃亏(带尾分隔符时 GetDirectoryName 会剥浅一层)
         var runtime = RuntimeEnvironment.GetRuntimeDirectory()
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var versions = Path.GetDirectoryName(runtime);
-        // 自包含/单文件布局下 GetRuntimeDirectory() 是 exe 目录本身,
-        // 再往上走会把任意目录里的 dll 误收进池子
-        // 只有确实住在 NETCore.App 的版本目录下时才认这层布局
-        if (versions is null || Path.GetFileName(versions) != "Microsoft.NETCore.App") yield break;
-        var frameworks = Path.GetDirectoryName(versions);
-        if (frameworks is null) yield break;
+        var app = AppContext.BaseDirectory
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // 自包含/单文件部署:运行时就住在 app 目录里,机器上没有共享框架目录可扫。
+        // 判据用"运行时目录是否就是 app 目录"这个部署性质,不认目录名——
+        // 框架名(Microsoft.NETCore.App)是产品偶发事实,布局才是本质
+        if (string.Equals(runtime, app, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            yield break;
+
+        // 框架依赖部署:运行时目录形如 <dotnet 根>/shared/<框架名>/<版本>/,
+        // 再上两级就是 shared 根,里面住着各框架(AspNetCore 等)的各版本
+        var shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
+        if (shared is null) yield break;
 
         var dirs = new List<(System.Version Ver, string Path)>();
         var options = new EnumerationOptions { IgnoreInaccessible = true };
-        foreach (var framework in Directory.EnumerateDirectories(frameworks, "*", options))
+        foreach (var framework in Directory.EnumerateDirectories(shared, "*", options))
         foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
             if (System.Version.TryParse(Path.GetFileName(version), out var ver))
                 dirs.Add((ver, version));
