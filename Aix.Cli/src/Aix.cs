@@ -6,7 +6,7 @@ namespace Aix.Cli;
 
 /// <summary>
 ///     aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
-///     按第一个无前缀参数分发，help/version 也是其中两条普通命令。
+///     按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
 ///     分发在 <see cref="Run" /> 里：解析参数（help 的两条特例在 ParseArgs 里）→ 扫描命令 → 交给 Runner 执行，
 ///     输出经 Context 写到控制台。
 /// </summary>
@@ -39,47 +39,59 @@ internal static partial class Aix
     {
         var basedir = Basedir;
         var (command, actions, options) = ParseArgs(args);
-        var (commands, bad) = Discover.Scan(basedir);
-
-        var ctx = new Context(basedir, commands);
-        // 扫描跳过的原生 dll 报一声:跳是正常行为,但静默跳过会让"命令没扫到"变成悬案
-        if (bad.Count > 0)
-        {
-            var names = string.Join(", ", bad.Select(Path.GetFileName));
-            ctx.WriteLine($"aix: bad or native dll found: {names}");
-        }
 
         try
         {
+            var (commands, bad) = Discover.Scan(basedir);
+            var ctx = new Context(basedir, commands);
+            // 扫描跳过的原生 dll 报一声:跳是正常行为,但静默跳过会让"命令没扫到"变成悬案
+            if (bad.Count > 0)
+            {
+                var names = string.Join(", ", bad.Select(Path.GetFileName));
+                ctx.WriteLine($"aix: bad or native dll found: {names}");
+            }
+
             // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
             // 不做成 Invalid 命令类——名字没找到是分发环节的事,不是一条命令
             if (commands.TryGetValue(command, out var cmd))
+            {
+                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它(逐级),
+                // 停下后剩下的词才轮到动作匹配
+                while (actions.Count > 0 && cmd.Subs.FirstOrDefault(s => s.Name == actions[0]) is { } sub)
+                {
+                    cmd = sub;
+                    actions.RemoveAt(0);
+                }
+
                 return await Runner.Execute(cmd, actions, options, ctx);
+            }
 
             ctx.WriteError($"aix: unknown command '{command}', try 'aix help'");
             return Command.Invalid;
         }
         catch (UsageException e)
         {
-            // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页并附在后面
+            // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
+            // 错误收口直接写 Console.Error(Context 是它的薄封装,这里 ctx 可能还没造出来)
+            var err = Console.Error;
             if (e.Command is { } cmd)
             {
-                ctx.WriteError($"aix: {e.Message}, try 'aix help {cmd.Name}'");
-                ctx.WriteError(Usage.Build(cmd));
+                err.WriteLine($"aix: {e.Message}, try 'aix help {cmd.Path}'");
+                err.WriteLine(Usage.Build(cmd));
             }
             else
             {
-                ctx.WriteError($"aix: {e.Message}, try 'aix help'");
+                err.WriteLine($"aix: {e.Message}, try 'aix help'");
             }
 
             return Command.Invalid;
         }
         catch (Exception e)
         {
-            // 运行错:动作执行中抛的异常在这里收口,一行错误退 1(用法错才是 2);
+            // 运行错:动作执行中/扫描中抛的异常在这里收口,一行错误退 1(用法错才是 2);
             // 排障需要完整堆栈时设 AIX_DEBUG 环境变量(名字带前缀:DEBUG 本身太常见,容易被误开)
             var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
-            ctx.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
+            Console.Error.WriteLine(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
             return Command.Err;
         }
     }

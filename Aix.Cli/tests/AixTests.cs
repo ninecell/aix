@@ -70,12 +70,13 @@ public class AixTests
     public async Task 运行_命令清单按名字排序()
     {
         var (_, stdout, _) = await Run();
-        // 命令行格式 "  {name,-10}{desc}",名字取前 12 列
+        // 命令行格式 "  {name}{垫空格}{desc}",列宽自适应;命令名不含空白(扫描期拦),
+        // 取缩进之后到第一个空格为止即名字,不依赖具体列宽
         var names = stdout.Split(Environment.NewLine)
             .SkipWhile(l => l != "Commands:")
             .Skip(1)
             .TakeWhile(l => l.Length > 0)
-            .Select(l => l[2..12].TrimEnd())
+            .Select(l => l[2..].Split(' ')[0])
             .ToList();
         Assert.NotEmpty(names);
         Assert.Equal(names.OrderBy(n => n, StringComparer.Ordinal), names);
@@ -226,5 +227,120 @@ public class AixTests
         Assert.Contains("<words", out2);
         Assert.Contains("...>", out2);
         Assert.Contains("(trailing words)", out2);
+    }
+
+    // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
+
+    [Fact]
+    public async Task 运行_子命令下钻执行与Parent挂靠()
+    {
+        // 嵌套来的:命令词后跟着子命令名,逐级下钻到叶子再挑动作
+        var (exitCode, stdout, stderr) = await Run("group-demo", "leaf-a");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("leaf-a run", stdout);
+
+        // Parent 挂上的:不在根表里,只能从 group-demo 下面走到
+        var (code2, out2, err2) = await Run("group-demo", "parented");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("parented run", out2);
+    }
+
+    [Fact]
+    public async Task 运行_容器自己的动作与子命令并存各自可达()
+    {
+        // 裸敲 mixed-demo = 容器自己的默认动作;给了子命令名才下钻
+        var (exitCode, stdout, _) = await Run("mixed-demo");
+        Assert.Equal(0, exitCode);
+        Assert.Contains("mixed run", stdout);
+
+        var (code2, out2, err2) = await Run("mixed-demo", "inner");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("inner run", out2);
+    }
+
+    [Fact]
+    public async Task 运行_裸敲分组命令提示需要子命令或动作()
+    {
+        var (exitCode, stdout, stderr) = await Run("group-demo");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("command 'group-demo' requires a sub command or an action", stderr);
+        Assert.Contains("try 'aix help group-demo'", stderr);
+        // 用法页跟着错误一起出来:子命令清单直接列在眼前
+        Assert.Contains("Sub Commands:", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_分组命令上未知词两边都报()
+    {
+        var (exitCode, stdout, stderr) = await Run("group-demo", "bogus");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("unknown sub command or action 'bogus' for command 'group-demo'", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_help分组页子命令与动作两节并列()
+    {
+        var (exitCode, stdout, stderr) = await Run("help", "mixed-demo");
+        Assert.Equal((int)Command.Ok, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix mixed-demo <sub command or action> [options]", stdout);
+        Assert.Contains("Sub Commands:", stdout);
+        Assert.Contains("inner", stdout);
+        Assert.Contains("Actions:", stdout);
+        Assert.Contains("容器自己的动作", stdout);
+
+        // 纯分组(不带动作)没有 Actions 节,只有 Sub Commands
+        var (code2, out2, _) = await Run("help", "group-demo");
+        Assert.Equal(0, code2);
+        Assert.Contains("Sub Commands:", out2);
+        Assert.DoesNotContain("Actions:", out2);
+    }
+
+    [Fact]
+    public async Task 运行_help多词路径直达子命令()
+    {
+        var (exitCode, stdout, stderr) = await Run("help", "group-demo", "leaf-a");
+        Assert.Equal((int)Command.Ok, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix group-demo leaf-a <action> [options]", stdout);
+    }
+
+    [Fact]
+    public async Task 运行_子命令的报错带完整路径()
+    {
+        var (exitCode, stdout, stderr) = await Run("group-demo", "leaf-a", "bogus");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("unknown action 'bogus' for command 'group-demo leaf-a'", stderr);
+        Assert.Contains("try 'aix help group-demo leaf-a'", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_help排版按显示宽度对齐()
+    {
+        // 总表:名字最长 start-demo(10 列)→ 全表列宽 12,恰满宽的名字也留得出两格空隙
+        var (_, stdout, _) = await Run("help");
+        Assert.Contains("  group-demo  分组 (subs: leaf-a, leaf-b, parented)", stdout);
+        Assert.Contains("  no-default  无默认动作 (actions: Alpha, Beta)", stdout);
+        Assert.Contains("  help        print this usage", stdout);
+        // 右列为空的行不垫尾随空格
+        var lines = stdout.Split(Environment.NewLine);
+        Assert.Contains("  words-demo", lines);
+        Assert.Contains("  bare", lines);
+
+        // 用法页:子命令与动作两节共用一列(inner 5 列/Run 3 列 → 列宽 7),描述起点上下对齐
+        var (_, page, _) = await Run("help", "mixed-demo");
+        Assert.Contains("  inner  内层", page);
+        Assert.Contains("  Run    容器自己的动作", page);
+
+        // 选项节:--选项名 与 <裸词名...> 同列(--name 6 列/<words...> 10 列 → 列宽 12)
+        var (_, words, _) = await Run("help", "words-demo");
+        Assert.Contains("  --name      名字 (string, required)", words);
+        Assert.Contains("  <words...>  剩余词 (trailing words)", words);
     }
 }

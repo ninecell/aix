@@ -4,7 +4,7 @@ namespace Aix.Cli.Commands;
 [Command("help", Desc = "print this usage")]
 public class Help(Context ctx) : Command(ctx)
 {
-    // command 参数收 'aix help server' 里的 server——入口把裸词翻译成 --command 递进来(见 Aix.Run)
+    // command 参数收 'aix help admin sys' 里的 "admin sys"——入口把裸词翻译成 --command 递进来(见 ParseArgs)
     [Action(true)]
     public Task<int> ShowUsage(string? command = null)
     {
@@ -16,15 +16,23 @@ public class Help(Context ctx) : Command(ctx)
         Context.WriteLine("Usage: aix <command> [action] [options]");
         Context.WriteLine();
         Context.WriteLine("Commands:");
-        // 按名字排序输出:Dictionary 的遍历顺序不稳定(字符串哈希每进程随机),不排的话每次输出都不一样
+        // 列宽 = 全表最宽名字 + 两格空隙(名字恰好占满列宽也留得出空隙),
+        // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
+        var width = Context.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
+        // 按名字排序输出:Dictionary 的遍历顺序不稳定(字符串哈希每进程随机),不排的话每次输出都不一样。
+        // 只列根命令,子命令住父节点的用法页里
         foreach (var cmd in
                  Context.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
         {
+            var subs = cmd.Subs.Count > 0
+                ? $" (subs: {string.Join(", ", cmd.Subs.Select(s => s.Name))})"
+                : "";
             // 单动作命令(help/version 自己)不列动作清单,列了只有噪音
             var actions = cmd.Actions.Count > 1
                 ? $" (actions: {string.Join(", ", cmd.Actions.Select(a => a.Name))})"
                 : "";
-            Context.WriteLine($"  {cmd.Name,-10}{cmd.Desc}{actions}");
+            var rest = $"{cmd.Desc}{subs}{actions}";
+            Context.WriteLine(Usage.Row(cmd.Name, rest, width));
         }
 
         return Task.FromResult(0);
@@ -32,7 +40,8 @@ public class Help(Context ctx) : Command(ctx)
 
     private Task<int> ShowOne(string command)
     {
-        if (!Context.Commands.TryGetValue(command, out var cmd))
+        var cmd = Find(command);
+        if (cmd is null)
         {
             Context.WriteError($"aix: unknown command '{command}', try 'aix help'");
             return Task.FromResult(2);
@@ -40,5 +49,19 @@ public class Help(Context ctx) : Command(ctx)
 
         Context.WriteLine(Usage.Build(cmd));
         return Task.FromResult(0);
+    }
+
+    // 按空格分隔的路径找命令节点:"admin sys" = 根 admin 下的 sys;任何一段对不上返回 null
+    private CommandInfo? Find(string path)
+    {
+        var parts = path.Split(' ');
+        if (!Context.Commands.TryGetValue(parts[0], out var cmd)) return null;
+        foreach (var name in parts[1..])
+        {
+            cmd = cmd.Subs.FirstOrDefault(s => s.Name == name);
+            if (cmd is null) return null;
+        }
+
+        return cmd;
     }
 }

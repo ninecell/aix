@@ -39,23 +39,31 @@ public static class Runner
     private static ActionInfo PickAction(CommandInfo cmd, List<string> actions)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
-        return actions.Count > 0
-            // 如果命令行传入了 action 参数: 遍历 cmd.Actions 查找 Name == actions[0] 的命令
-            ? cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, actions[0], noCase))
-              ?? throw new UsageException($"unknown action '{actions[0]}' for command '{cmd.Name}'", cmd)
-            // 否则，遍历 cmd.Actions 选择 [Action(true)] 的命令
-            : cmd.Actions.FirstOrDefault(a => a.Default)
-              ?? throw new UsageException($"command '{cmd.Name}' requires an action", cmd);
+        // 如果命令行传入了 action 参数: 遍历 cmd.Actions 查找 Name == actions[0] 的命令;
+        // 带子命令的节点,这个词既可能是敲错的子命令也可能是敲错的动作,两边都提
+        if (actions.Count > 0)
+            return cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, actions[0], noCase))
+                   ?? throw new UsageException(
+                       cmd.Subs.Count > 0
+                           ? $"unknown sub command or action '{actions[0]}' for command '{cmd.Path}'"
+                           : $"unknown action '{actions[0]}' for command '{cmd.Path}'", cmd);
+
+        // 否则，遍历 cmd.Actions 选择 [Action(true)] 的命令
+        return cmd.Actions.FirstOrDefault(a => a.Default)
+               ?? throw new UsageException(
+                   cmd.Subs.Count > 0
+                       ? $"command '{cmd.Path}' requires a sub command or an action"
+                       : $"command '{cmd.Path}' requires an action", cmd);
     }
 
     // 命令 dll 现在装进默认 ALC;它的依赖在别的子目录时,由 Aix.Main 挂的钩子按文件名找。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
-        var asm = Assembly.LoadFrom(cmd.DllPath);
+        var asm = Assembly.LoadFrom(cmd.Dll);
         var type = asm.GetType(cmd.TypeName)
                    ?? throw new InvalidOperationException(
-                       $"type '{cmd.TypeName}' not found in {cmd.DllPath}");
+                       $"type '{cmd.TypeName}' not found in {cmd.Dll}");
         return Activator.CreateInstance(type, ctx) as Command
                ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a Command");
     }
@@ -101,12 +109,12 @@ public static class Runner
             else
             {
                 throw new UsageException(
-                    $"missing required option --{p.Name} for '{cmd.Name} {action.Name}'", cmd);
+                    $"missing required option --{p.Name} for '{cmd.Path} {action.Name}'", cmd);
             }
         }
 
         foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
-            throw new UsageException($"unknown option --{key} for '{cmd.Name} {action.Name}'", cmd);
+            throw new UsageException($"unknown option --{key} for '{cmd.Path} {action.Name}'", cmd);
         return args;
     }
 

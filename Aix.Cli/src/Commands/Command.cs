@@ -1,51 +1,5 @@
 ﻿namespace Aix.Cli.Commands;
 
-#region command related attributes
-
-// 将一个类标记为 aix 命令:命令名必填,get-only 堵死命名参数二次赋值。
-// 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
-// 示例:
-// [Command("user", Desc = "user operations")]
-// public sealed class User(Context ctx) : Command(ctx)
-// {
-//     [Action(false, Desc = "踢人下线")]
-//     public Task<int> Kickoff([Desc("user id")] int userid) => ...;
-//
-//     [Action(true)]
-//     public int Run() => 0;   // 默认动作:裸 aix user 时执行
-// }
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class CommandAttribute(string name) : Attribute
-{
-    // command name, unique;get-only:只能走构造参数,堵死命名参数二次赋值
-    public string Name { get; } = name;
-
-    // command desc
-    public string Desc { get; set; } = "";
-}
-
-// 将一个 [Command] 类的方法标记为 action:命令行第二个裸词按方法名匹配(忽略大小写);
-// 构造参数标记是否默认动作——默认动作每类至多一个,裸调用(不带动作词)时执行
-[AttributeUsage(AttributeTargets.Method, Inherited = false)]
-public sealed class ActionAttribute(bool def) : Attribute
-{
-    // 标记是否该方法是 command 的默认 action
-    public bool Default { get; } = def;
-
-    // action 描述
-    public string Desc { get; set; } = "";
-}
-
-// 给方法参数(即命令行选项)添加说明;选项的名字/类型/默认值来自参数声明自身
-[AttributeUsage(AttributeTargets.Parameter)]
-public sealed class DescAttribute(string value) : Attribute
-{
-    // 参数描述,会出现在 action 的帮助文档中
-    public string Value { get; } = value;
-}
-
-#endregion
-
 #region command related meta data
 
 // 方法参数信息:Name=参数名(即选项名),Type=string/int/float/bool(bool 即开关,不带值),Desc 来自 [Desc],
@@ -61,13 +15,44 @@ public sealed record ActionInfo(string Name, string Desc, List<ArgInfo> Args)
     public (string Name, string Desc)? Words { get; internal set; }
 }
 
-// 命令信息:扫描世界的全部产出,只装字符串,Actions 已按名字排序
-public sealed record CommandInfo(
-    string Name,
-    string TypeName,
-    string DllPath,
-    string Desc,
-    List<ActionInfo> Actions);
+// 命令信息:扫描世界的全部产出,只装字符串,Actions/Subs 已按名字排序。
+// 命令是一棵树:子命令住父节点的 Subs 里,根命令住扫描返回的根表里。
+// 是 class 不是 record:建树要往身上挂 Subs、回填 Path(可变),record 的值相等把
+// 正文属性也算进哈希——对象进了哈希容器后再改属性就失联(实测),可变节点要引用语义
+public sealed class CommandInfo(
+    // 命令的名字
+    string name,
+    // 命令所在模块的类名
+    string typeName,
+    // 命令所在模块文件名
+    string dll,
+    // 命令描述
+    string desc,
+    // 命令包含的 action 列表
+    List<ActionInfo> actions)
+{
+    public string Name { get; } = name;
+
+    public string TypeName { get; } = typeName;
+
+    public string Dll { get; } = dll;
+
+    public string Desc { get; } = desc;
+
+    public List<ActionInfo> Actions { get; } = actions;
+
+    // 父命令类的 FullName,建树用(嵌套=最近带 [Command] 的外层类,Parent=另一条来路);null = 根命令
+    internal string? ParentType { get; set; }
+
+    // 所在程序集的简单名:收集期分辨"同一程序集的再一份拷贝"与"不同程序集撞类名"用
+    internal string AsmName { get; set; } = "";
+
+    // 子命令:空 = 叶子命令,走原来的单命令执行路径
+    public List<CommandInfo> Subs { get; } = [];
+
+    // 从根到本节点的完整路径(如 "admin sys"):help 查找与错误提示都用它,根节点等于 Name
+    public string Path { get; internal set; } = "";
+}
 
 #endregion
 

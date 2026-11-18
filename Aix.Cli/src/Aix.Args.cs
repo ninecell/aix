@@ -14,7 +14,8 @@ internal static partial class Aix
     // 但 [action] 在 <command> 前面不行,如:
     // aix ... [action] <command> ...
     // command: 命令名 , 必须能对应上某一个 [Command] 注解所标注的类, 否则会报错
-    // action : 第二个必须是 [Action] 注解标注的方法名. 如果没有输入 action 则会找 [Action(true)] 的方法
+    // action : [Action] 注解标注的方法名,前面可以隔着多级子命令名;
+    // 如果没有输入 action 则会找 [Action(true)] 的方法
     // 参数即对应 action 标注的方法的参数,按参数名赋值,而不是顺序;
     // 例外: action 方法末参若是 string[],动作词之后剩下的裸词按顺序全进它(不是选项)
     private static (string Command, List<string> Actions, Dictionary<string, string> Options) ParseArgs(string[] args)
@@ -40,10 +41,11 @@ internal static partial class Aix
         // 没有裸词(顶多带 --help 这类选项) = 想看用法:这些选项没有收件人,不往 help 传
         if (words.Count == 0) return (HelpCommand, [], []);
 
-        // aix help <命令> = 看这条命令的用法:命令名是裸词,轮不到动作匹配,翻译成 --command 递给 help
-        if (words is [HelpCommand, var target])
+        // aix help <命令路径> = 看这条命令的用法:路径是裸词(help 之后的全部,子命令可多级),
+        // 轮不到动作匹配,拼成空格分隔的路径翻译成 --command 递给 help
+        if (words.Count > 1 && words[0] == HelpCommand)
         {
-            options["command"] = target;
+            options["command"] = string.Join(' ', words[1..]);
             return (HelpCommand, [], options);
         }
 

@@ -10,13 +10,21 @@ public class DiscoverTests
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
+    // 全量节点 = 根命令 + 各级子命令(树摊平);子命令住父节点的 Subs 里,不在根表里
     private static List<CommandInfo> ScanMine()
     {
         var (commands, _) = Discover.Scan(TestDir);
         return commands.Values
-            .Where(c => string.Equals(c.DllPath, typeof(DiscoverTests).Assembly.Location,
+            .SelectMany(SelfAndSubs)
+            .Where(c => string.Equals(c.Dll, typeof(DiscoverTests).Assembly.Location,
                 StringComparison.OrdinalIgnoreCase))
             .ToList();
+    }
+
+    private static IEnumerable<CommandInfo> SelfAndSubs(CommandInfo cmd)
+    {
+        yield return cmd;
+        foreach (var sub in cmd.Subs.SelectMany(SelfAndSubs)) yield return sub;
     }
 
     private static CommandInfo Find(string name)
@@ -28,7 +36,12 @@ public class DiscoverTests
     public void 扫描_本dll里的命令全部找到且不多不少()
     {
         var names = ScanMine().Select(c => c.Name).ToHashSet();
-        Assert.Equal(["bare", "no-default", "start-demo", "words-demo"], names);
+        Assert.Equal(
+            [
+                "bare", "group-demo", "inner", "leaf-a", "leaf-b", "mixed-demo",
+                "no-default", "parented", "start-demo", "words-demo"
+            ],
+            names);
     }
 
     [Fact]
@@ -37,7 +50,7 @@ public class DiscoverTests
         var cmd = Find("start-demo");
         Assert.Equal("演示命令", cmd.Desc);
         Assert.Equal("Aix.Cli.Tests.DiscoverTests+CmdFull", cmd.TypeName);
-        Assert.Equal(typeof(DiscoverTests).Assembly.Location, cmd.DllPath,
+        Assert.Equal(typeof(DiscoverTests).Assembly.Location, cmd.Dll,
             true);
     }
 
@@ -80,10 +93,44 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_抽象命令类被忽略()
+    public void 扫描_静态类不带动作可当分组容器()
     {
-        var names = ScanMine().Select(c => c.Name);
-        Assert.DoesNotContain("abstract-cmd", names);
+        // static class 在 IL 里就是抽象的:不带动作的节点永不实例化,不需要构造函数,照常登记
+        var cmd = Find("group-demo");
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group", cmd.TypeName);
+        Assert.Empty(cmd.Actions);
+    }
+
+    [Fact]
+    public void 扫描_嵌套子命令挂到外层命令下()
+    {
+        var group = Find("group-demo");
+        // 子命令按名字排序;嵌套来的与 Parent 来的混在同一棵子树里不分先后
+        Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Subs.Select(s => s.Name));
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group+LeafA", group.Subs[0].TypeName);
+        // 完整路径:根节点等于自己,子节点是"父路径 + 空格 + 自己"
+        Assert.Equal("group-demo", group.Path);
+        Assert.Equal("group-demo leaf-a", group.Subs[0].Path);
+    }
+
+    [Fact]
+    public void 扫描_Parent把类挂到别处声明的树下()
+    {
+        // Parented 类不住在 Group 身体里(跨 dll 挂树的等价姿势),不该出现在根表
+        var (commands, _) = Discover.Scan(TestDir);
+        Assert.DoesNotContain("parented", commands.Keys);
+        var parented = Find("parented");
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Parented", parented.TypeName);
+        Assert.Equal("group-demo parented", parented.Path);
+    }
+
+    [Fact]
+    public void 扫描_容器自己的动作与嵌套子命令并存()
+    {
+        var cmd = Find("mixed-demo");
+        Assert.Equal(["Run"], cmd.Actions.Select(a => a.Name));
+        Assert.Equal(["inner"], cmd.Subs.Select(s => s.Name));
+        Assert.Equal("mixed-demo inner", cmd.Subs[0].Path);
     }
 
     [Fact]
@@ -108,7 +155,7 @@ public class DiscoverTests
             // 空目录自身没有 dll;结果里只可能是 exe 旁扫出的内建命令
             var (commands, _) = Discover.Scan(dir);
             Assert.DoesNotContain(commands.Values, c =>
-                c.DllPath.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
+                c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
@@ -207,6 +254,83 @@ public class DiscoverTests
         }
     }
 
+    // ---------- 建树错误:拿手搓的节点直接喂 BuildTree(这些错没法用夹具造,会废掉整个扫描) ----------
+
+    private static CommandInfo Node(string name, string typeName, string? parent = null,
+        params ActionInfo[] actions)
+    {
+        return new CommandInfo(name, typeName, "test.dll", "", [.. actions])
+            { ParentType = parent };
+    }
+
+    [Fact]
+    public void 建树_根命令同名不同类报错()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
+            ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("duplicate command 'demo'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_父类型不在扫描结果里报孤儿()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.A"] = Node("demo", "Ns.A", "Ns.Missing")
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("'Ns.Missing' is not a scanned command", e.Message);
+    }
+
+    [Fact]
+    public void 建树_父链成环报错()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.A"] = Node("a", "Ns.A", "Ns.B", new ActionInfo("Run", "", [])),
+            ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("cycle", e.Message);
+    }
+
+    [Fact]
+    public void 建树_兄弟子命令重名报错()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.Group"] = Node("demo", "Ns.Group"),
+            ["Ns.A"] = Node("x", "Ns.A", "Ns.Group"),
+            ["Ns.B"] = Node("x", "Ns.B", "Ns.Group")
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("duplicate sub command 'x'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_子命令名撞父命令动作名报错()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("sys", "", [])),
+            ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("conflicts with action 'sys'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_既无动作又无子命令的空节点报错()
+    {
+        var nodes = new Dictionary<string, CommandInfo> { ["Ns.A"] = Node("demo", "Ns.A") };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("has no [Action] method and no sub command", e.Message);
+    }
+
     // ---------- 夹具:只活在本测试 dll 里的样例命令(扫描+执行两用,须 public 可构造) ----------
 
     [Command("start-demo", Desc = "演示命令")]
@@ -273,6 +397,65 @@ public class DiscoverTests
         }
     }
 
-    [Command("abstract-cmd")]
-    private abstract class CmdAbstract;
+    // 静态容器:纯分组节点,不带动作、永不实例化、没有构造函数
+    [Command("group-demo", Desc = "分组")]
+    public static class Group
+    {
+        [Command("leaf-a", Desc = "叶子甲")]
+        public sealed class LeafA(Context ctx) : Command(ctx)
+        {
+            [Action(true, Desc = "跑")]
+            public int Run()
+            {
+                Context.WriteLine("leaf-a run");
+                return 0;
+            }
+        }
+
+        [Command("leaf-b")]
+        public sealed class LeafB(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run()
+            {
+                Context.WriteLine("leaf-b run");
+                return 0;
+            }
+        }
+    }
+
+    // 不住在 Group 身体里,靠 Parent 挂进它的树(跨 dll 挂树在同一个测试 dll 里的等价姿势)
+    [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
+    public sealed class Parented(Context ctx) : Command(ctx)
+    {
+        [Action(true)]
+        public int Run()
+        {
+            Context.WriteLine("parented run");
+            return 0;
+        }
+    }
+
+    // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
+    [Command("mixed-demo", Desc = "混合")]
+    public sealed class Mixed(Context ctx) : Command(ctx)
+    {
+        [Action(true, Desc = "容器自己的动作")]
+        public int Run()
+        {
+            Context.WriteLine("mixed run");
+            return 0;
+        }
+
+        [Command("inner", Desc = "内层")]
+        public sealed class Inner(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run()
+            {
+                Context.WriteLine("inner run");
+                return 0;
+            }
+        }
+    }
 }
