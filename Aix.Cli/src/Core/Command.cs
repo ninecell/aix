@@ -46,7 +46,8 @@ public sealed class CommandInfo(
 
 #endregion
 
-// 所有 command 的基类:唯一的活儿是把 Runner 造实例时递进来的 Context 收下来,给动作方法用
+// 所有 command 的基类:把 Runner 造实例时递进来的 Context 收下来给动作方法用,
+// 再给子类两条输出能力——动作方法里裸调 WriteLine/WriteError 即可,不用摸静态类
 public abstract class Command(Context ctx)
 {
     // 正常
@@ -59,6 +60,12 @@ public abstract class Command(Context ctx)
     public const int Invalid = 2;
 
     protected readonly Context Context = ctx;
+
+    // 命令的输出能力:执行结果走 WriteLine(stdout),出错走 WriteError(stderr);
+    // 经 Logger 落地,与框架侧(dispatch 的报错收口、banner)同一条通道
+    protected static void WriteLine(string? txt = null) => Logger.WriteLine(txt);
+
+    protected static void WriteError(string? txt = null) => Logger.WriteError(txt);
 }
 
 // [Command] 类的解析模块:识别登记(Add)与建树(BuildTree)都在这

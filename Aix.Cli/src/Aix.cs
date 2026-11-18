@@ -10,7 +10,7 @@ namespace Aix.Cli;
 ///     aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 ///     按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
 ///     分发在 <see cref="Run" /> 里：切词（纯词法，见 <see cref="ParseArgs" />）→ 扫描命令 → 逐词吃头下钻 →
-///     交给 Runner 挑动作执行，输出经 Context 写到控制台。
+///     交给 Runner 挑动作执行，输出经 Logger 写到控制台。
 /// </summary>
 internal static partial class Aix
 {
@@ -51,7 +51,7 @@ internal static partial class Aix
             if (bad.Count > 0)
             {
                 var names = string.Join(", ", bad.Select(Path.GetFileName));
-                ctx.WriteLine($"aix: bad or native dll found: {names}");
+                Logger.WriteLine($"aix: bad or native dll found: {names}");
             }
 
             string command;
@@ -85,22 +85,21 @@ internal static partial class Aix
                 return await Runner.Execute(cmd, words, options, ctx);
             }
 
-            ctx.WriteError($"aix: unknown command '{command}', try 'aix help'");
+            Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
             return Command.Invalid;
         }
         catch (UsageException e)
         {
             // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
-            // 错误收口直接写 Console.Error(Context 是它的薄封装,这里 ctx 可能还没造出来)
-            var err = Console.Error;
+            // 经 Logger 写 stderr——输出不依赖 Context,ctx 可能还没造出来
             if (e.Command is { } cmd)
             {
-                err.WriteLine($"aix: {e.Message}, try 'aix help {cmd.Path}'");
-                err.WriteLine(Usage.Build(cmd));
+                Logger.WriteError($"aix: {e.Message}, try 'aix help {cmd.Path}'");
+                Logger.WriteError(Usage.Build(cmd));
             }
             else
             {
-                err.WriteLine($"aix: {e.Message}, try 'aix help'");
+                Logger.WriteError($"aix: {e.Message}, try 'aix help'");
             }
 
             return Command.Invalid;
@@ -110,7 +109,7 @@ internal static partial class Aix
             // 运行错:动作执行中/扫描中抛的异常在这里收口,一行错误退 1(用法错才是 2);
             // 排障需要完整堆栈时设 AIX_DEBUG 环境变量(名字带前缀:DEBUG 本身太常见,容易被误开)
             var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
-            Console.Error.WriteLine(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
+            Logger.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
             return Command.Err;
         }
     }

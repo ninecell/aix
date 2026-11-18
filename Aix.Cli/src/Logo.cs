@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Aix.Cli.Runtime;
 
 namespace Aix.Cli;
 
@@ -57,9 +58,9 @@ d88P     888 8888888 d88P   Y88b
     public static void Print(int r = 0x17, int g = 0x5E, int b = 0x43)
     {
         PrepareConsole();
-        Console.WriteLine();
-        Console.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);
-        Console.WriteLine();
+        Logger.WriteLine();
+        Logger.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);
+        Logger.WriteLine();
     }
 
     /// <summary>

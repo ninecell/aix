@@ -381,14 +381,14 @@ public class DiscoverTests
         [Action(true, Desc = "默认动作")]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
         {
-            Context.WriteLine($"run node={node} port={port} debug={debug}");
+            WriteLine($"run node={node} port={port} debug={debug}");
             return 0;
         }
 
         [Action(false, Desc = "踢人下线")]
         public Task<int> Kickoff(int userid)
         {
-            Context.WriteLine($"kickoff {userid}");
+            WriteLine($"kickoff {userid}");
             return Task.FromResult(0);
         }
 
@@ -434,7 +434,7 @@ public class DiscoverTests
         [Action(true, Desc = "回声")]
         public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
         {
-            Context.WriteLine($"echo name={name} words={string.Join(",", words)}");
+            WriteLine($"echo name={name} words={string.Join(",", words)}");
             return 0;
         }
     }
@@ -453,7 +453,7 @@ public class DiscoverTests
         [Action(true, Desc = "类型演示")]
         public int Run(Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
         {
-            Context.WriteLine(
+            WriteLine(
                 $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)}");
             return 0;
         }
@@ -469,7 +469,7 @@ public class DiscoverTests
             [Action(true, Desc = "跑")]
             public int Run()
             {
-                Context.WriteLine("leaf-a run");
+                WriteLine("leaf-a run");
                 return 0;
             }
         }
@@ -480,7 +480,7 @@ public class DiscoverTests
             [Action(true)]
             public int Run()
             {
-                Context.WriteLine("leaf-b run");
+                WriteLine("leaf-b run");
                 return 0;
             }
         }
@@ -493,7 +493,7 @@ public class DiscoverTests
         [Action(true)]
         public int Run()
         {
-            Context.WriteLine("parented run");
+            WriteLine("parented run");
             return 0;
         }
     }
@@ -505,7 +505,7 @@ public class DiscoverTests
         [Action(true, Desc = "容器自己的动作")]
         public int Run()
         {
-            Context.WriteLine("mixed run");
+            WriteLine("mixed run");
             return 0;
         }
 
@@ -515,7 +515,7 @@ public class DiscoverTests
             [Action(true)]
             public int Run()
             {
-                Context.WriteLine("inner run");
+                WriteLine("inner run");
                 return 0;
             }
         }

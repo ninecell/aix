@@ -18,9 +18,9 @@ public class Help(Context ctx) : Command(ctx)
 
     private Task<int> ListAll()
     {
-        Context.WriteLine("Usage: aix <command> [action] [options]");
-        Context.WriteLine();
-        Context.WriteLine("Commands:");
+        WriteLine("Usage: aix <command> [action] [options]");
+        WriteLine();
+        WriteLine("Commands:");
         // 列宽 = 全表最宽名字 + 两格空隙(名字恰好占满列宽也留得出空隙),
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
         var width = Context.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
@@ -37,7 +37,7 @@ public class Help(Context ctx) : Command(ctx)
                 ? $" (actions: {string.Join(", ", cmd.Actions.Select(a => a.Name))})"
                 : "";
             var rest = $"{cmd.Desc}{subs}{actions}";
-            Context.WriteLine(Usage.Row(cmd.Name, rest, width));
+            WriteLine(Usage.Row(cmd.Name, rest, width));
         }
 
         return Task.FromResult(0);
@@ -48,11 +48,11 @@ public class Help(Context ctx) : Command(ctx)
         var cmd = Find(path);
         if (cmd is null)
         {
-            Context.WriteError($"aix: unknown command '{string.Join(' ', path)}', try 'aix help'");
+            WriteError($"aix: unknown command '{string.Join(' ', path)}', try 'aix help'");
             return Task.FromResult(2);
         }
 
-        Context.WriteLine(Usage.Build(cmd));
+        WriteLine(Usage.Build(cmd));
         return Task.FromResult(0);
     }
 
