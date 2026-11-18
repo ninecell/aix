@@ -235,6 +235,42 @@ public class AixTests
         Assert.Contains("(trailing words)", out2);
     }
 
+    [Fact]
+    public async Task 运行_唯一动作带尾参的命令免点动作名()
+    {
+        // words-demo 只有一个(默认)动作且带尾参、没有子命令:裸词没有别的含义,
+        // 不点动作名也全进尾参(help 的命令路径走的就是这条通道)
+        var (exitCode, stdout, stderr) = await Run("words-demo", "--name=n", "a", "b");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("echo name=n words=a,b", stdout);
+
+        // 点了动作名也认:首词命中动作名先于豁免,老行为不动
+        var (code2, out2, err2) = await Run("words-demo", "echo", "--name=n", "a", "b");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("echo name=n words=a,b", out2);
+    }
+
+    [Fact]
+    public async Task 运行_help路径走尾参旧command选项已死()
+    {
+        // help 的路径词进 ShowUsage 的尾参,不经选项:--command 这个旧翻译通道没人认领了
+        var (exitCode, _, stderr) = await Run("help", "--command=start-demo");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Contains("unknown option --command", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_零裸词时选项没有收件人一并丢弃()
+    {
+        // 裸 aix 与 aix --anything=1 同一个出口:零词给根清单,选项不当 unknown option
+        var (exitCode, stdout, stderr) = await Run("--anything=1");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix <command>", stdout);
+    }
+
     // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
 
     [Fact]

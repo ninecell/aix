@@ -172,11 +172,12 @@ public class DiscoverTests
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
 
-        // Help 的动作收一个可选 command 参数:'aix help server' 的 server 由入口翻译成 --command 递进来
+        // Help 的动作只有一个尾参:'aix help server' 的路径词原样进 string[](唯一默认动作的
+        // 豁免,免点动作名),不是选项——Args 空、名字/描述记在 Words 上
         var help = commands.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
-        Assert.Equal([("command", "", "string", false, "")],
-            action.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
+        Assert.Empty(action.Args);
+        Assert.Equal(("path", "command path"), action.Words);
     }
 
     [Fact]

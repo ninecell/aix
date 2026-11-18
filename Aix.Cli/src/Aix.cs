@@ -9,13 +9,14 @@ namespace Aix.Cli;
 /// <summary>
 ///     aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 ///     按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-///     分发在 <see cref="Run" /> 里：解析参数（help 的两条特例在 ParseArgs 里）→ 扫描命令 → 交给 Runner 执行，
-///     输出经 Context 写到控制台。
+///     分发在 <see cref="Run" /> 里：切词（纯词法，见 <see cref="ParseArgs" />）→ 扫描命令 → 逐词吃头下钻 →
+///     交给 Runner 挑动作执行，输出经 Context 写到控制台。
 /// </summary>
 internal static partial class Aix
 {
     private const string BasedirEnv = "BASEDIR";
     private const string DebugEnv = "AIX_DEBUG";
+    private const string HelpCommand = "help";
 
     // basedir:环境变量 BASEDIR(设了就按当前目录补全成绝对路径),没设就是脚下目录;
     // 它同时是业务命令的扫描根——设了环境变量,命令也跟着去那个目录找
@@ -40,7 +41,7 @@ internal static partial class Aix
     internal static async Task<int> Run(string[] args)
     {
         var basedir = Basedir;
-        var (command, actions, options) = ParseArgs(args);
+        var (words, options) = ParseArgs(args);
 
         try
         {
@@ -53,21 +54,35 @@ internal static partial class Aix
                 ctx.WriteLine($"aix: bad or native dll found: {names}");
             }
 
+            string command;
+            if (words.Count > 0)
+            {
+                // 第一个裸词是命令,吃掉头
+                command = words[0];
+                words.RemoveAt(0);
+            }
+            else
+            {
+                // 零词 = 没问任何事:给根清单(help 的默认动作就是它);带的选项没有收件人,一并丢弃
+                command = HelpCommand;
+                options.Clear();
+            }
+
             // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
             // 不做成 Invalid 命令类——名字没找到是分发环节的事,不是一条命令
             if (commands.TryGetValue(command, out var cmd))
             {
-                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它(逐级,忽略大小写——
-                // 与动作/选项同一口径),停下后剩下的词才轮到动作匹配
-                while (actions.Count > 0
+                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它,每进一层吃掉头一个词
+                //(逐级,忽略大小写——与动作/选项同一口径),停下后剩下的词才轮到 Runner 挑动作
+                while (words.Count > 0
                        && cmd.Subs.FirstOrDefault(s =>
-                           string.Equals(s.Name, actions[0], StringComparison.OrdinalIgnoreCase)) is { } sub)
+                           string.Equals(s.Name, words[0], StringComparison.OrdinalIgnoreCase)) is { } sub)
                 {
                     cmd = sub;
-                    actions.RemoveAt(0);
+                    words.RemoveAt(0);
                 }
 
-                return await Runner.Execute(cmd, actions, options, ctx);
+                return await Runner.Execute(cmd, words, options, ctx);
             }
 
             ctx.WriteError($"aix: unknown command '{command}', try 'aix help'");

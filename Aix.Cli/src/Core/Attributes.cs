@@ -41,8 +41,9 @@ public sealed class CommandAttribute(string name) : Attribute
     public Type? Parent { get; set; }
 }
 
-// 将一个 [Command] 类的方法标记为 action:命令行第二个裸词按方法名匹配(忽略大小写);
-// 构造参数标记是否默认动作——默认动作每类至多一个,裸调用(不带动作词)时执行
+// 将一个 [Command] 类的方法标记为 action:命令路径后的首词按方法名匹配(忽略大小写);
+// 构造参数标记是否默认动作——默认动作每类至多一个,裸调用(不带动作词)时执行;
+// 唯一默认动作带尾参的叶子命令豁免:动作词可以不点,词全是数据(见 Runner.PickAction)
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class ActionAttribute(bool def) : Attribute
 {

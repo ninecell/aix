@@ -16,16 +16,13 @@ public sealed class UsageException(string message, CommandInfo? command = null) 
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static class Runner
 {
-    // actions=命令词之后的裸词(第一个是动作词,剩下的进动作的末参 string[],没有这个口子就是用法错);
+    // words=命令路径之后的裸词:首词常是动作词;唯一动作带尾参的命令可不点动作名(PickAction 的豁免);
     // options=-- 选项,按动作方法的参数名绑定,绑完即弃
-    public static async Task<int> Execute(CommandInfo cmd, List<string> actions,
+    public static async Task<int> Execute(CommandInfo cmd, List<string> words,
         Dictionary<string, string> options, Context ctx)
     {
-        // actions 第一个会被用于挑选 [Command] 模块对应的 [Action] 方法
-        // 其他的会作为 [Action] 方法的参数
-        var action = PickAction(cmd, actions);
-
-        var rest = actions.Skip(1).ToList();
+        // 挑动作与剩余裸词一起交还:吃掉几个词由挑的人(PickAction)说了算
+        var (action, rest) = PickAction(cmd, words);
         if (action.Words is null && rest.Count > 0)
             throw new UsageException($"unexpected argument '{rest[0]}'", cmd);
 
@@ -35,26 +32,35 @@ public static class Runner
         return await Invoke(instance, method, args);
     }
 
-    // 根据 CommandInfo 实例 和 actions 列表
-    // 挑选出对应的 [Action] 方法
-    private static ActionInfo PickAction(CommandInfo cmd, List<string> actions)
+    // 挑出 [Action] 方法并交还剩余裸词:
+    // 1. 首词命中动作名(点名优先):吃掉它,剩下的词交给参数绑定;
+    // 2. 没有词:默认动作 [Action(true)],没有默认动作就报错;
+    // 3. 首词不是动作名:报 unknown action(带子命令的节点两边都提);
+    //    例外=无子命令、唯一动作、默认动作、带尾参四条全占的命令豁免——动作不用点名,
+    //    词没有别的含义,全是数据(help 就靠这条:help 之后的词是命令路径,不是动作名)
+    private static (ActionInfo Action, List<string> Words) PickAction(CommandInfo cmd, List<string> words)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
-        // 如果命令行传入了 action 参数: 遍历 cmd.Actions 查找 Name == actions[0] 的命令;
-        // 带子命令的节点,这个词既可能是敲错的子命令也可能是敲错的动作,两边都提
-        if (actions.Count > 0)
-            return cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, actions[0], noCase))
-                   ?? throw new UsageException(
-                       cmd.Subs.Count > 0
-                           ? $"unknown sub command or action '{actions[0]}' for command '{cmd.Path}'"
-                           : $"unknown action '{actions[0]}' for command '{cmd.Path}'", cmd);
+        if (words.Count > 0)
+        {
+            if (cmd.Actions.FirstOrDefault(a => string.Equals(a.Name, words[0], noCase)) is { } named)
+                return (named, words.Skip(1).ToList());
 
-        // 否则，遍历 cmd.Actions 选择 [Action(true)] 的命令
-        return cmd.Actions.FirstOrDefault(a => a.Default)
-               ?? throw new UsageException(
-                   cmd.Subs.Count > 0
-                       ? $"command '{cmd.Path}' requires a sub command or an action"
-                       : $"command '{cmd.Path}' requires an action", cmd);
+            var sole = cmd.Actions.Count == 1 && cmd.Subs.Count == 0 ? cmd.Actions[0] : null;
+            if (sole is { Default: true, Words: not null }) return (sole, words);
+
+            throw new UsageException(
+                cmd.Subs.Count > 0
+                    ? $"unknown sub command or action '{words[0]}' for command '{cmd.Path}'"
+                    : $"unknown action '{words[0]}' for command '{cmd.Path}'", cmd);
+        }
+
+        var def = cmd.Actions.FirstOrDefault(a => a.Default)
+                  ?? throw new UsageException(
+                      cmd.Subs.Count > 0
+                          ? $"command '{cmd.Path}' requires a sub command or an action"
+                          : $"command '{cmd.Path}' requires an action", cmd);
+        return (def, []);
     }
 
     // 命令 dll 现在装进默认 ALC;它的依赖在别的子目录时,由 Aix.Main 挂的钩子按文件名找。
@@ -82,7 +88,7 @@ public static class Runner
     // 绑参数:命令行给了就转换,没给看参数默认值,都没就是缺必填选项;
     // 选项表里没被任何参数认领的键是敲错了,当场报出来
     private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method,
-        Dictionary<string, string> options, List<string> words)
+        Dictionary<string, string> options, List<string> rest)
     {
         var parameters = method.GetParameters();
         var args = new object?[parameters.Length];
@@ -94,7 +100,7 @@ public static class Runner
             // 一个裸词没有也是空数组,声明在它身上的默认值永远用不到
             if (p.ParameterType == typeof(string[]))
             {
-                args[i] = words.ToArray();
+                args[i] = rest.ToArray();
                 continue;
             }
 
