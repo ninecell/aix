@@ -1,11 +1,11 @@
-﻿using System.Globalization;
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Aix.Cli.Commands;
 
 // 发现 basedir 与 exe 旁目录下所有的 [Command] 模块, 并注册到 aix 程序。
-// 契约校验(构造函数/动作/参数)全在本侧:没被调用过的命令也能在启动时暴露问题
+// 门面:目录发现与 MLC 装载在本侧,类型识别/建树在 CommandTable、动作在 Actions、参数在 Params;
+// 契约校验(构造函数/动作/参数)全在扫描侧:没被调用过的命令也能在启动时暴露问题
 
 public static class Discover
 {
@@ -78,10 +78,10 @@ public static class Discover
             }
 
             foreach (var type in asm.GetTypes())
-                AddCommand(commands, type, dll);
+                CommandTable.Add(commands, type, dll);
         }
 
-        return (BuildTree(commands), nonManaged);
+        return (CommandTable.BuildTree(commands), nonManaged);
     }
 
     // 按文件名去重,先见者留(文件名 = 程序集简单名):同名 dll 在部署子目录再来一份时,
@@ -140,7 +140,8 @@ public static class Discover
         // 判据用"运行时目录是否就是 app 目录"这个部署性质,不认目录名——
         // 框架名(Microsoft.NETCore.App)是产品偶发事实,布局才是本质
         if (string.Equals(runtime, app, OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal))
             yield break;
 
         // 框架依赖部署:运行时目录形如 <dotnet 根>/shared/<框架名>/<版本>/,
@@ -158,263 +159,5 @@ public static class Discover
         dirs.Sort((a, b) => b.Ver.CompareTo(a.Ver));
         foreach (var (_, path) in dirs)
             yield return path;
-    }
-
-    // 识别一个类型:不是命令直接跳过,是命令就读注解、记父命令、校验、登记。
-    // 这一步只收集单类型的静态信息;名字查重、父子挂接都在后面的 BuildTree(那时才看得见全树)
-    private static void AddCommand(Dictionary<string, CommandInfo> commands, Type type, string dll)
-    {
-        // 注解按编译期规矩只能挂类,这里按运行期形状再挡一道(手搓 IL 绕得过编译器)
-        if (!type.IsClass) return;
-
-        // 注解按全名字符串匹配:metadata 世界的 Type 对象和真实 Type 对象永远不相等
-        var cmd = type.GetCustomAttributesData()
-            .FirstOrDefault(a => a.AttributeType.FullName == typeof(CommandAttribute).FullName);
-        if (cmd is null) return;
-
-        // name 走构造参数([Command("start")]),在 ConstructorArguments 里;Desc 在命名参数表里
-        var name = (string)cmd.ConstructorArguments[0].Value!;
-        var desc = "";
-        foreach (var arg in cmd.NamedArguments)
-            if (arg.MemberName == "Desc")
-                desc = (string)arg.TypedValue.Value!;
-
-        // 命令路径按空格分段(入口下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
-        if (name.Any(char.IsWhiteSpace))
-            throw new Exception(
-                $"command name '{name}' ({type.FullName}) must not contain whitespace");
-
-        // 同一个 FullName 已登记:只有"同一程序集的再一份拷贝"(构建输出拷引用、改名部署)才跳过;
-        // 不同程序集撞同一个类名 = 有一条命令会无声消失,当场报错点名两条 dll。
-        // 类类型的 FullName 必非空(GetTypes 吐出来的 TypeDef 都带名字),! 是放心的
-        if (commands.TryGetValue(type.FullName!, out var dup))
-        {
-            if (type.Assembly.GetName().Name == dup.AsmName) return;
-            throw new Exception(
-                $"command type '{type.FullName}' found in both '{dup.Dll}' and '{dll}'");
-        }
-
-        var actions = DiscoverActions(type, name);
-
-        // 构造契约只对带动作的节点生效:分组节点(只有子命令)永不实例化,不需要构造函数,
-        // static class 容器想写也写不出构造函数
-        if (actions.Count > 0) ValidateContract(type, name);
-
-        commands.Add(type.FullName!,
-            new CommandInfo(name, type.FullName!, dll, desc, actions)
-            {
-                ParentType = ParentName(type, cmd),
-                AsmName = type.Assembly.GetName().Name ?? ""
-            });
-    }
-
-    // 父命令的两条来路:嵌套(往上找最近的带 [Command] 的外层类)与 Parent=typeof(显式指认)。
-    // 两条都给且不是同一个类 = 两个事实源打架,当场报错;一条都没有 = 根命令
-    private static string? ParentName(Type type, CustomAttributeData cmd)
-    {
-        string? parented = null;
-        foreach (var arg in cmd.NamedArguments)
-            if (arg is { MemberName: "Parent", TypedValue.Value: Type t })
-                parented = t.FullName;
-
-        // 嵌套在不带 [Command] 的普通类里只是代码组织,不算父子,要越过它继续往上找
-        var declaring = type.DeclaringType;
-        while (declaring is not null)
-        {
-            var nested = declaring.GetCustomAttributesData()
-                .Any(a => a.AttributeType.FullName == typeof(CommandAttribute).FullName);
-            if (nested)
-            {
-                if (parented is not null && parented != declaring.FullName)
-                    throw new Exception(
-                        $"{type.FullName}: nested in '{declaring.FullName}' but Parent points to '{parented}'");
-                return parented ?? declaring.FullName;
-            }
-
-            declaring = declaring.DeclaringType;
-        }
-
-        return parented;
-    }
-
-    // 建树:每个节点沿 ParentType 挂到父节点的 Subs 下,查孤儿/环/兄弟重名/与父动作撞名,
-    // 回填完整路径;返回根命令表——子命令不出现在根表里,住父节点的 Subs
-    internal static Dictionary<string, CommandInfo> BuildTree(Dictionary<string, CommandInfo> commands)
-    {
-        // 根表按忽略大小写建键:命令名匹配全库一个口径(命令/子命令/动作/选项都不区分)。
-        // 连带效果:仅大小写不同的两个名字在这里直接撞键报重名
-        var roots = new Dictionary<string, CommandInfo>(NoCase);
-        foreach (var node in commands.Values)
-        {
-            if (node.ParentType is not { } parentType)
-            {
-                // 根级同名不同类 = 真重名(同类在收集侧已按 FullName 去重);大小写不同也算
-                if (!roots.TryAdd(node.Name, node))
-                    throw new Exception(
-                        $"duplicate command '{node.Name}' found in {node.TypeName} and {roots[node.Name].TypeName}");
-                continue;
-            }
-
-            if (!commands.TryGetValue(parentType, out var parent))
-                throw new Exception(
-                    $"command '{node.Name}' ({node.TypeName}): parent type '{parentType}' is not a scanned command");
-            if (parent.Subs.Any(s => string.Equals(s.Name, node.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new Exception(
-                    $"duplicate sub command '{node.Name}' under '{parent.Name}' ({node.TypeName})");
-            // 子命令名与父命令自己的动作名撞车:运行期下一个词没法分辨指谁,扫描期就报
-            if (parent.Actions.Any(a => string.Equals(a.Name, node.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new Exception(
-                    $"sub command '{node.Name}' conflicts with action '{node.Name}' of command '{parent.Name}'");
-            parent.Subs.Add(node);
-        }
-
-        // 子命令排序与动作一致:无论谁显示,顺序都是定的
-        foreach (var node in commands.Values)
-            node.Subs.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-
-        // 从根走一遍:回填路径、查"既无动作又无子命令"的空节点。
-        // 孤儿在上面已拦,挂完后还有节点走不到 = 父链成环
-        var seen = new HashSet<CommandInfo>();
-        foreach (var root in roots.Values) Walk(root, "");
-        var lost = commands.Values.Where(n => !seen.Contains(n)).ToList();
-        if (lost.Count > 0)
-            throw new Exception(
-                $"command parent cycle involving: {string.Join(", ", lost.Select(n => n.TypeName))}");
-        return roots;
-
-        void Walk(CommandInfo node, string parentPath)
-        {
-            seen.Add(node);
-            node.Path = parentPath == "" ? node.Name : $"{parentPath} {node.Name}";
-            if (node.Actions.Count == 0 && node.Subs.Count == 0)
-                throw new Exception(
-                    $"command '{node.Path}' ({node.TypeName}) has no [Action] method and no sub command");
-            foreach (var sub in node.Subs) Walk(sub, node.Path);
-        }
-    }
-
-    // 命令类契约:public 构造函数收一个 Context——Runner 造实例时递给它,经 Command 基类交给动作方法。
-    // 只对带动作的节点生效;分组容器(不带动作)永不实例化不受此限——静态类在 IL 里就是抽象的
-    private static void ValidateContract(Type type, string name)
-    {
-        if (type.IsAbstract)
-            throw new Exception(
-                $"command '{name}' ({type.FullName}) is abstract and cannot run actions");
-        var ok = type.GetConstructors().Any(c =>
-            c.GetParameters() is { Length: 1 } ps
-            && ps[0].ParameterType.FullName == typeof(Context).FullName);
-        if (!ok)
-            throw new Exception(
-                $"command '{name}' ({type.FullName}) must have a public constructor taking a Context");
-    }
-
-    // 动作=类上带 [Action] 的 public 方法;动作名就是方法名,命令行按它匹配(忽略大小写)
-    private static List<ActionInfo> DiscoverActions(Type type, string name)
-    {
-        var actionFullname = typeof(ActionAttribute).FullName!;
-        var actions = new List<ActionInfo>();
-        foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-        {
-            var attr = m.GetCustomAttributesData()
-                .FirstOrDefault(a => a.AttributeType.FullName == actionFullname);
-            if (attr is null) continue;
-
-            // def 走构造参数([Action(true)]),Desc 走命名参数
-            var def = (bool)attr.ConstructorArguments[0].Value!;
-            var desc = "";
-            foreach (var arg in attr.NamedArguments)
-                if (arg.MemberName == "Desc")
-                    desc = (string)arg.TypedValue.Value!;
-
-            if (!IsIntOrTaskInt(m.ReturnType))
-                throw new Exception(
-                    $"{type.FullName}.{m.Name}: action must return int or Task<int>");
-
-            actions.Add(new ActionInfo(m.Name, desc, DiscoverArgs(type, m, out var words))
-                { Default = def, Words = words });
-        }
-
-        // 动作可以为空:分组节点只有子命令(BuildTree 那边查"既无动作又无子命令"的空节点)
-        var defaults = actions.Where(a => a.Default).ToList();
-        if (defaults.Count > 1)
-            throw new Exception(
-                $"command '{name}' has multiple default actions: {string.Join(", ", defaults.Select(a => a.Name))}");
-
-        // 动作按名字排好:将来无论谁显示,顺序都是定的
-        actions.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-        return actions;
-    }
-
-    // 选项=动作方法的参数:名字/类型来自参数声明,Desc 来自 [Desc],默认值/必填由参数本身表达。
-    // 末参 string[] 是例外:它不是选项,是"动作词之后剩余裸词"的兜着口,记到 out words 上
-    private static List<ArgInfo> DiscoverArgs(Type type, MethodInfo m, out (string Name, string Desc)? words)
-    {
-        var descFullname = typeof(DescAttribute).FullName!;
-        var args = new List<ArgInfo>();
-        words = null;
-        var ps = m.GetParameters();
-        for (var i = 0; i < ps.Length; i++)
-        {
-            var p = ps[i];
-            var desc = "";
-            var attr = p.GetCustomAttributesData()
-                .FirstOrDefault(a => a.AttributeType.FullName == descFullname);
-            if (attr is not null)
-                desc = (string)attr.ConstructorArguments[0].Value!;
-
-            if (p.ParameterType.FullName == "System.String[]")
-            {
-                // 只许放末位(params 天然末位):后面还有参数就没法说清裸词到哪截止
-                if (i != ps.Length - 1)
-                    throw new Exception(
-                        $"{type.FullName}.{m.Name}: string[] parameter '{p.Name}' must be the last parameter");
-                words = (p.Name!, desc);
-                continue;
-            }
-
-            var t = p.ParameterType.FullName switch
-            {
-                "System.String" => "string",
-                "System.Int32" => "int",
-                "System.Int64" => "long",
-                "System.Single" => "float",
-                "System.Double" => "double",
-                "System.Boolean" => "bool",
-                // 枚举:Type 一栏直接列合法值,帮助页一眼可见;值的大小写运行期不敏感
-                _ when p.ParameterType.IsEnum => string.Join("|", p.ParameterType.GetEnumNames()),
-                _ => throw new Exception(
-                    $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {p.ParameterType.FullName} is not supported")
-            };
-
-            // 必填=没有默认值;默认值取字符串形式给用法页用。
-            // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛
-            var required = !p.HasDefaultValue;
-            var def = "";
-            if (!required && p.RawDefaultValue is { } v)
-                def = v switch
-                {
-                    bool b => b ? "true" : "false",
-                    // 枚举常量在 MLC 下按底子类型给值,换回名字给用法页看;
-                    // flags 组合/未命名值换不回名字,退回数字
-                    _ when p.ParameterType.IsEnum =>
-                        p.ParameterType.GetEnumName(v) ?? Convert.ToString(v, CultureInfo.InvariantCulture) ?? "",
-                    _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""
-                };
-
-            args.Add(new ArgInfo(p.Name!, desc, t, required, def));
-        }
-
-        // 参数按名字排好:将来无论谁显示,顺序都是定的
-        args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-        return args;
-    }
-
-    // 返回形状只认 int 与 Task<int>(退出码);metadata 世界没有 typeof 可比,仍按全名字符串
-    private static bool IsIntOrTaskInt(Type t)
-    {
-        return t.FullName == "System.Int32"
-               || (t.IsGenericType
-                   && t.GetGenericTypeDefinition().FullName == "System.Threading.Tasks.Task`1"
-                   && t.GetGenericArguments()[0].FullName == "System.Int32");
     }
 }

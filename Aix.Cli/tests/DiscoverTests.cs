@@ -285,7 +285,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("duplicate command 'demo'", e.Message);
     }
 
@@ -296,7 +296,7 @@ public class DiscoverTests
         {
             ["Ns.A"] = Node("demo", "Ns.A", "Ns.Missing")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("'Ns.Missing' is not a scanned command", e.Message);
     }
 
@@ -308,7 +308,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("a", "Ns.A", "Ns.B", new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("cycle", e.Message);
     }
 
@@ -321,7 +321,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("x", "Ns.A", "Ns.Group"),
             ["Ns.B"] = Node("x", "Ns.B", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("duplicate sub command 'x'", e.Message);
     }
 
@@ -334,7 +334,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("duplicate command 'Demo'", e.Message);
     }
 
@@ -347,7 +347,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("case-a", "Ns.A", "Ns.Group"),
             ["Ns.B"] = Node("CASE-A", "Ns.B", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("duplicate sub command 'CASE-A'", e.Message);
     }
 
@@ -359,7 +359,7 @@ public class DiscoverTests
             ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("sys", "", [])),
             ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("conflicts with action 'sys'", e.Message);
     }
 
@@ -367,7 +367,7 @@ public class DiscoverTests
     public void 建树_既无动作又无子命令的空节点报错()
     {
         var nodes = new Dictionary<string, CommandInfo> { ["Ns.A"] = Node("demo", "Ns.A") };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 

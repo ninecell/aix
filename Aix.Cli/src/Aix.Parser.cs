@@ -38,19 +38,20 @@ internal static partial class Aix
                 else options[body[..pos]] = body[(pos + 1)..];
             }
 
-        // 没有裸词(顶多带 --help 这类选项) = 想看用法:这些选项没有收件人,不往 help 传
-        if (words.Count == 0) return (HelpCommand, [], []);
-
-        // aix help <命令路径> = 看这条命令的用法:路径是裸词(help 之后的全部,子命令可多级),
-        // 轮不到动作匹配,拼成空格分隔的路径翻译成 --command 递给 help。
-        // help 词本身也按全库口径忽略大小写(命令/子命令/动作/选项同规)
-        if (words.Count > 1 && string.Equals(words[0], HelpCommand, StringComparison.OrdinalIgnoreCase))
+        switch (words.Count)
         {
-            options["command"] = string.Join(' ', words[1..]);
-            return (HelpCommand, [], options);
+            // 没有裸词(顶多带 --help 这类选项) = 想看用法:这些选项没有收件人,不往 help 传
+            case 0:
+                return (HelpCommand, [], []);
+            // aix help <命令路径> = 看这条命令的用法:路径是裸词(help 之后的全部,子命令可多级),
+            // 轮不到动作匹配,拼成空格分隔的路径翻译成 --command 递给 help。
+            // help 词本身也按全库口径忽略大小写(命令/子命令/动作/选项同规)
+            case > 1 when string.Equals(words[0], HelpCommand, StringComparison.OrdinalIgnoreCase):
+                options["command"] = string.Join(' ', words[1..]);
+                return (HelpCommand, [], options);
+            default:
+                // 其余:第一个词是命令,后面的(动作词 + 剩余裸词)交给命令自己
+                return (words[0], words[1..], options);
         }
-
-        // 其余:第一个词是命令,后面的(动作词 + 剩余裸词)交给命令自己
-        return (words[0], words[1..], options);
     }
 }
