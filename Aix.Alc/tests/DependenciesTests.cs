@@ -1,9 +1,9 @@
 using Xunit;
-using Aix.Hosting.Assemblies;
+using Aix.Alc;
 
-namespace Aix.Hosting.Tests;
+namespace Aix.Alc.Tests;
 
-// Dependencies.Build: 读引用表, 重名报错, 拓扑排序(被依赖的在前)
+// Dependencies.Resolve: 读引用表, 重名报错, 拓扑排序(被依赖的在前)
 public class DependenciesTests
 {
     public DependenciesTests()

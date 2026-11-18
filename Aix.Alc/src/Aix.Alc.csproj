@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 装载件：程序集装载与 ALC 管理——依赖关系计算、按 dll 装配 ALC、装载登记。 -->
+
+  <PropertyGroup>
+    <Description>Aix 装载件：程序集装载与 ALC 管理</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Alc.Tests"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Reflection.MetadataLoadContext"/>
+  </ItemGroup>
+
+</Project>

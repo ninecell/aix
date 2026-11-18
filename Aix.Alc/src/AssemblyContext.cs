@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-namespace Aix.Hosting.Assemblies;
+namespace Aix.Alc;
 
 // App Level 的 AssemblyLoadContext
 // 每个 app 侧的 dll 一个 ALC
@@ -11,7 +11,7 @@ namespace Aix.Hosting.Assemblies;
 // 会从 A.dll 所属的 ALC 中去查找是否有模块 B，如果找到就返回模块 B
 // 如果没找到(返回 null) 则在 Default ALC 中去找
 // 找到就返回，找不到就报错
-internal class AppAssemblyContext(Meta meta) : AssemblyLoadContext(meta.Name, true)
+public class AssemblyContext(Meta meta) : AssemblyLoadContext(meta.Name, true)
 {
     private readonly Dictionary<string, Assembly> _refs = new();
 

@@ -1,17 +1,14 @@
 using System.Reflection;
-using Aix.Logging;
-using Microsoft.Extensions.Logging;
 
-namespace Aix.Hosting.Assemblies;
+namespace Aix.Alc;
 
 // 进程级名册: name -> 现役程序集。每个 dll 住自己的可卸载 ALC, 解析依赖走创建时的名册快照
 // manifest 分 [libs]/[apps] 只是清单组织, 装载侧一视同仁: 谁都能热更, 都走同一套闭包换版
 // 热更的换版单位 = 被换 dll 的上行闭包(所有直接间接引用它的), 见 Upgrade
 // 名册写路径不加锁: 调用方必须串行(boot 装载一次; 热更经 Reloader 协调, 也不并发)
-internal class Registry
+public class Registry
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
-    private static readonly ILogger Log = Logger.Create<Registry>();
 
     // 正在运行中的程序集
     private static Dictionary<string, AssemblyInfo> _running = new(NoCase);
@@ -20,7 +17,6 @@ internal class Registry
     internal static void Load(IReadOnlyList<string> files)
     {
         if (_running.Count > 0) throw new Exception("'Registry.Load()' can only be called once");
-        Log.Info("Loading assemblies {files}", files);
 
         var metas = Dependencies.Resolve(files);
         // files 对应的所有程序集的信息
@@ -32,15 +28,10 @@ internal class Registry
             var isDefault = Defaults.Taken(meta.Name);
 
             // 由系统加载的程序集，我们无法管理，所以为了简单起见，这里过滤掉
-            if (isDefault)
-            {
-                Log.Warn("assembly '{File}' was loaded by default ALC", meta.File);
-                continue;
-            }
+            if (isDefault) continue;
 
-            Log.Info("create assembly info, assembly {name}, refs {refs}", meta.Name, meta.Refs);
 
-            var alc = new AppAssemblyContext(meta);
+            var alc = new AssemblyContext(meta);
             try
             {
                 var asm = alc.LoadFromAssemblyPath(meta.File);

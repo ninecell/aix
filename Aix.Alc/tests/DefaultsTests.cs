@@ -1,9 +1,9 @@
 using Xunit;
-using Aix.Hosting.Assemblies;
+using Aix.Alc;
 
-namespace Aix.Hosting.Tests;
+namespace Aix.Alc.Tests;
 
-// DefaultAssemblies.Reject: 名单里出现默认 ALC(AssemblyLoadContext) 一侧的名字就报错
+// Defaults.Reject: 名单里出现默认 ALC(AssemblyLoadContext) 一侧的名字就报错
 public class DefaultsTests
 {
     public DefaultsTests()
@@ -22,7 +22,7 @@ public class DefaultsTests
     {
         // 测试程序集自己就装在默认 ALC 里(它同时也进了部署清单, 那条来源单独有测试钉)
         var e = Assert.ThrowsAny<Exception>(() =>
-            Defaults.Reject([Item("Aix.Hosting.Tests")]));
+            Defaults.Reject([Item("Aix.Alc.Tests")]));
         Assert.Contains("already taken", e.Message);
     }
 
@@ -33,7 +33,7 @@ public class DefaultsTests
         // 现成的 xunit.core 也在依赖清单里, 拿它测不出这条来源干没干活。
         // TPA 是进程启动时定死的, 后拷的文件只影响扫描, 试完删掉
         var copy = Path.Combine(AppContext.BaseDirectory, "SampleC.dll");
-        File.Copy(Samples.C, copy);
+        File.Copy(Samples.C, copy, true);
         try
         {
             var e = Assert.ThrowsAny<Exception>(() =>

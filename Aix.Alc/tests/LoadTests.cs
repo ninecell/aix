@@ -1,18 +1,16 @@
 using System.Reflection;
-using Aix.Hosting.Assemblies;
+using Aix.Alc;
 using Xunit;
 
-namespace Aix.Hosting.Tests;
+namespace Aix.Alc.Tests;
 
 // Registry.Load: 进程只装一次 -> 逐件装进各自的 ALC -> 连线依赖(AddRef, 缺了当场报)
-// Default ALC 已占名字的件跳过不装(记 warn)。热更(Reload)拆掉待重做, 相关测试回归时再写
+// Default ALC 已占名字的件跳过不装。热更(Reload)拆掉待重做, 相关测试回归时再写
 public class LoadTests
 {
     public LoadTests()
     {
         Samples.RequireAll();
-        // Registry 持有 logger 字段, 第一次碰它之前门面必须已配置
-        TestLog.Ensure();
     }
 
     private static void Load(params string[] files)
@@ -91,7 +89,7 @@ public class LoadTests
     public void 装载_默认侧已占用的_跳过不装()
     {
         // xunit.core.dll 就在测试进程目录里, 名字归 Default ALC 一侧:
-        // 跳过不装(同名装两份 = 同一类型两套身份)、不报错, 记 warn 留痕
+        // 跳过不装(同名装两份 = 同一类型两套身份)、不报错
         Registry.Clear();
         try
         {

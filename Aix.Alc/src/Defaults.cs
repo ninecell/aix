@@ -1,6 +1,6 @@
 ﻿using System.Runtime.Loader;
 
-namespace Aix.Hosting.Assemblies;
+namespace Aix.Alc;
 
 // 默认 ALC 一侧的程序集名单: 已经装进去的 + 部署清单解析出来的 + aix 所在目录扫出来的
 // 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸

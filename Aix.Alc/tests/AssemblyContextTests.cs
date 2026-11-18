@@ -1,14 +1,14 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using Aix.Hosting.Assemblies;
+using Aix.Alc;
 using Xunit;
 
-namespace Aix.Hosting.Tests;
+namespace Aix.Alc.Tests;
 
-// AppAssemblyContext: 一个 dll 一个 ALC, 依赖解析查 AddRef 注册进来的实例
-public class AppAssemblyContextTests
+// AssemblyContext: 一个 dll 一个 ALC, 依赖解析查 AddRef 注册进来的实例
+public class AssemblyContextTests
 {
-    public AppAssemblyContextTests()
+    public AssemblyContextTests()
     {
         Samples.RequireAll();
     }
@@ -27,10 +27,10 @@ public class AppAssemblyContextTests
     {
         // SampleB 先装进它自己的 ALC; SampleA 的 ALC 用 AddRef 注册这份实例,
         // 解析 SampleB 时拿到的是它, 不装第二份
-        var libAlc = new AppAssemblyContext(Meta.Read(Samples.B));
+        var libAlc = new AssemblyContext(Meta.Read(Samples.B));
         var asmB = libAlc.LoadFromAssemblyPath(Samples.B);
 
-        var alc = new AppAssemblyContext(Meta.Read(Samples.A));
+        var alc = new AssemblyContext(Meta.Read(Samples.A));
         alc.AddRef("SampleB", asmB);
         var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
@@ -45,7 +45,7 @@ public class AppAssemblyContextTests
     {
         // 没注册 SampleB: 路由返回 null 交给默认 ALC;
         // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 以找不到告终
-        var alc = new AppAssemblyContext(Meta.Read(Samples.A));
+        var alc = new AssemblyContext(Meta.Read(Samples.A));
         var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
         var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));

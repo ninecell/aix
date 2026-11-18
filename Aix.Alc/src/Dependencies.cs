@@ -1,4 +1,4 @@
-namespace Aix.Hosting.Assemblies;
+namespace Aix.Alc;
 
 // 程序集依赖关系解析模块
 

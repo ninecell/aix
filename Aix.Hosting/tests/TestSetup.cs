@@ -18,23 +18,20 @@ internal static class Samples
     private const string Config = "release";
 #endif
 
-    public static string A => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleA", Config, "SampleA.dll");
-    public static string B => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleB", Config, "SampleB.dll");
-    public static string C => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleC", Config, "SampleC.dll");
     public static string Boot => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleBoot", Config, "SampleBoot.dll");
 
     // 样例没编译出来时给一句能看懂的报错, 不让测试死在找不到文件
     public static void RequireAll()
     {
-        foreach (var file in new[] { A, B, C, Boot })
-            Assert.True(File.Exists(file), $"sample dll not found: {file}, build the solution first");
+        Assert.True(File.Exists(Boot), $"sample dll not found: {Boot}, build the solution first");
     }
 }
 
-// 好几个测试类都碰 Registry(它持有 logger 字段, 类一被碰就要 Logger 已配置),
-// 而 Logger.Config 进程只许一次: 统一从这进。已配置时再 Config 抛"called more than once",
-// 只吞这一个(别的异常照抛)。不缓存"配过了": LoggerSectionTests 结束时会把门面 Dispose 回
-// 未配置态, 缓存会让下一个碰 Logger 的类拿不到配置
+// BooterTests 直构 Booter 起真进程链(正路是 Server.Start 的 PrepareConfig: 配好 Logger 再进 Booter),
+// 进门之前 Logger 门面必须已配置; 而 Logger.Config 进程只许一次: 统一从这进。
+// 已配置时再 Config 抛"called more than once", 只吞这一个(别的异常照抛)。
+// 不缓存"配过了": LoggerSectionTests 结束时会把门面 Dispose 回未配置态,
+// 缓存会让下一个碰 Logger 的类拿不到配置
 internal static class TestLog
 {
     public static void Ensure()
