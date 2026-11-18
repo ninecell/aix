@@ -2,7 +2,8 @@
 
 #region command related meta data
 
-// 方法参数信息:Name=参数名(即选项名),Type=string/int/float/bool(bool 即开关,不带值),Desc 来自 [Desc],
+// 方法参数信息:Name=参数名(即选项名),Type=类型名(string/int/long/float/double/bool,bool 即开关,
+// 不带值;枚举直接列合法值如 Debug|Release),Desc 来自 [Desc],
 // Required=没有默认值即必填,Default=默认值的字符串形式("" = 默认为 null 或空串)。
 // 只装字符串:MetadataLoadContext 的类型对象出不了扫描这扇门
 public sealed record ArgInfo(string Name, string Desc, string Type, bool Required, string Default);

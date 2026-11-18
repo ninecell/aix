@@ -51,14 +51,16 @@ public class Help(Context ctx) : Command(ctx)
         return Task.FromResult(0);
     }
 
-    // 按空格分隔的路径找命令节点:"admin sys" = 根 admin 下的 sys;任何一段对不上返回 null
+    // 按空格分隔的路径找命令节点:"admin sys" = 根 admin 下的 sys;任何一段对不上返回 null。
+    // 每段都忽略大小写:根表本身是 NoCase 字典,子命令段跟着同一口径
     private CommandInfo? Find(string path)
     {
         var parts = path.Split(' ');
         if (!Context.Commands.TryGetValue(parts[0], out var cmd)) return null;
         foreach (var name in parts[1..])
         {
-            cmd = cmd.Subs.FirstOrDefault(s => s.Name == name);
+            cmd = cmd.Subs.FirstOrDefault(s =>
+                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             if (cmd is null) return null;
         }
 

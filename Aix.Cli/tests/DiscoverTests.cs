@@ -1,3 +1,4 @@
+using System.Globalization;
 using Aix.Cli.Commands;
 using Xunit;
 
@@ -39,7 +40,7 @@ public class DiscoverTests
         Assert.Equal(
             [
                 "bare", "group-demo", "inner", "leaf-a", "leaf-b", "mixed-demo",
-                "no-default", "parented", "start-demo", "words-demo"
+                "no-default", "parented", "start-demo", "types-demo", "words-demo"
             ],
             names);
     }
@@ -256,6 +257,19 @@ public class DiscoverTests
 
     // ---------- 建树错误:拿手搓的节点直接喂 BuildTree(这些错没法用夹具造,会废掉整个扫描) ----------
 
+    [Fact]
+    public void 扫描_enum与long_double参数进信息表()
+    {
+        var cmd = ScanMine().First(c => c.Name == "types-demo");
+        var args = cmd.Actions.Single(a => a.Name == "Run").Args;
+        // 枚举的 Type 一栏直接列合法值;默认值按名字回填(不吐底子类型的数字)
+        var mode = args.Single(p => p.Name == "mode");
+        Assert.Equal("Debug|Release", mode.Type);
+        Assert.Equal("Release", mode.Default);
+        Assert.Equal("long", args.Single(p => p.Name == "count").Type);
+        Assert.Equal("double", args.Single(p => p.Name == "ratio").Type);
+    }
+
     private static CommandInfo Node(string name, string typeName, string? parent = null,
         params ActionInfo[] actions)
     {
@@ -309,6 +323,32 @@ public class DiscoverTests
         };
         var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("duplicate sub command 'x'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_根命令仅大小写不同报重名()
+    {
+        // 名字匹配全库忽略大小写,仅大小写不同的两条根命令没有共存余地
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
+            ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", []))
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("duplicate command 'Demo'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_兄弟子命令仅大小写不同报重名()
+    {
+        var nodes = new Dictionary<string, CommandInfo>
+        {
+            ["Ns.Group"] = Node("demo", "Ns.Group"),
+            ["Ns.A"] = Node("case-a", "Ns.A", "Ns.Group"),
+            ["Ns.B"] = Node("CASE-A", "Ns.B", "Ns.Group")
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Contains("duplicate sub command 'CASE-A'", e.Message);
     }
 
     [Fact]
@@ -393,6 +433,22 @@ public class DiscoverTests
         public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
         {
             Context.WriteLine($"echo name={name} words={string.Join(",", words)}");
+            return 0;
+        }
+    }
+
+    // 类型面夹具:enum/long/double 三种参数(扫描+AixTests 执行两用);
+    // ratio 用不变文化打印,断言不被机器区域带偏
+    [Command("types-demo")]
+    public sealed class CmdTypes(Context ctx) : Command(ctx)
+    {
+        public enum Mode { Debug, Release }
+
+        [Action(true, Desc = "类型演示")]
+        public int Run(Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
+        {
+            Context.WriteLine(
+                $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)}");
             return 0;
         }
     }

@@ -55,9 +55,11 @@ internal static partial class Aix
             // 不做成 Invalid 命令类——名字没找到是分发环节的事,不是一条命令
             if (commands.TryGetValue(command, out var cmd))
             {
-                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它(逐级),
-                // 停下后剩下的词才轮到动作匹配
-                while (actions.Count > 0 && cmd.Subs.FirstOrDefault(s => s.Name == actions[0]) is { } sub)
+                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它(逐级,忽略大小写——
+                // 与动作/选项同一口径),停下后剩下的词才轮到动作匹配
+                while (actions.Count > 0
+                       && cmd.Subs.FirstOrDefault(s =>
+                           string.Equals(s.Name, actions[0], StringComparison.OrdinalIgnoreCase)) is { } sub)
                 {
                     cmd = sub;
                     actions.RemoveAt(0);

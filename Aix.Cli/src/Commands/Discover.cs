@@ -241,12 +241,14 @@ public static class Discover
     // 回填完整路径;返回根命令表——子命令不出现在根表里,住父节点的 Subs
     internal static Dictionary<string, CommandInfo> BuildTree(Dictionary<string, CommandInfo> commands)
     {
-        var roots = new Dictionary<string, CommandInfo>();
+        // 根表按忽略大小写建键:命令名匹配全库一个口径(命令/子命令/动作/选项都不区分)。
+        // 连带效果:仅大小写不同的两个名字在这里直接撞键报重名
+        var roots = new Dictionary<string, CommandInfo>(NoCase);
         foreach (var node in commands.Values)
         {
             if (node.ParentType is not { } parentType)
             {
-                // 根级同名不同类 = 真重名(同类在收集侧已按 FullName 去重)
+                // 根级同名不同类 = 真重名(同类在收集侧已按 FullName 去重);大小写不同也算
                 if (!roots.TryAdd(node.Name, node))
                     throw new Exception(
                         $"duplicate command '{node.Name}' found in {node.TypeName} and {roots[node.Name].TypeName}");
@@ -256,7 +258,7 @@ public static class Discover
             if (!commands.TryGetValue(parentType, out var parent))
                 throw new Exception(
                     $"command '{node.Name}' ({node.TypeName}): parent type '{parentType}' is not a scanned command");
-            if (parent.Subs.Any(s => s.Name == node.Name))
+            if (parent.Subs.Any(s => string.Equals(s.Name, node.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new Exception(
                     $"duplicate sub command '{node.Name}' under '{parent.Name}' ({node.TypeName})");
             // 子命令名与父命令自己的动作名撞车:运行期下一个词没法分辨指谁,扫描期就报
@@ -374,8 +376,12 @@ public static class Discover
             {
                 "System.String" => "string",
                 "System.Int32" => "int",
+                "System.Int64" => "long",
                 "System.Single" => "float",
+                "System.Double" => "double",
                 "System.Boolean" => "bool",
+                // 枚举:Type 一栏直接列合法值,帮助页一眼可见;值的大小写运行期不敏感
+                _ when p.ParameterType.IsEnum => string.Join("|", p.ParameterType.GetEnumNames()),
                 _ => throw new Exception(
                     $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {p.ParameterType.FullName} is not supported")
             };
@@ -385,9 +391,15 @@ public static class Discover
             var required = !p.HasDefaultValue;
             var def = "";
             if (!required && p.RawDefaultValue is { } v)
-                def = v is bool b
-                    ? b ? "true" : "false"
-                    : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
+                def = v switch
+                {
+                    bool b => b ? "true" : "false",
+                    // 枚举常量在 MLC 下按底子类型给值,换回名字给用法页看;
+                    // flags 组合/未命名值换不回名字,退回数字
+                    _ when p.ParameterType.IsEnum =>
+                        p.ParameterType.GetEnumName(v) ?? Convert.ToString(v, CultureInfo.InvariantCulture) ?? "",
+                    _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""
+                };
 
             args.Add(new ArgInfo(p.Name!, desc, t, required, def));
         }

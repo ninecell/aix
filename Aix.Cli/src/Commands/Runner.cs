@@ -147,10 +147,31 @@ public static class Runner
     private static object Convert(CommandInfo cmd, ParameterInfo p, string raw)
     {
         if (p.ParameterType == typeof(string)) return raw;
+        // 枚举按名字绑,大小写不敏感(与命令/动作/选项同一口径);敲错时把合法值报出来
+        if (p.ParameterType.IsEnum)
+        {
+            try
+            {
+                return Enum.Parse(p.ParameterType, raw, true);
+            }
+            // 名字对不上/空串 = ArgumentException;数字值超出底子类型范围 = OverflowException
+            // (Enum.Parse 不抛 FormatException)——都是敲错值,按用法错报合法值
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                throw new UsageException(
+                    $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", Enum.GetNames(p.ParameterType))})",
+                    cmd);
+            }
+        }
+
         if (p.ParameterType == typeof(int)
             && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;
+        if (p.ParameterType == typeof(long)
+            && long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) return l;
         if (p.ParameterType == typeof(float)
             && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) return f;
+        if (p.ParameterType == typeof(double)
+            && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
         if (p.ParameterType == typeof(bool) && bool.TryParse(raw, out var b)) return b;
         throw new UsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
     }

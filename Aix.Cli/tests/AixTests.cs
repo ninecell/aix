@@ -121,6 +121,11 @@ public class AixTests
         Assert.Equal(2, code2);
         Assert.Empty(out2);
         Assert.Contains("unknown option --nope", err2);
+
+        // --help 不做保留选项(用户拍板"够用就行",help 命令已覆盖):没人认领就按 unknown option 报
+        var (code3, _, err3) = await Run("start-demo", "--help");
+        Assert.Equal(2, code3);
+        Assert.Contains("unknown option --help", err3);
     }
 
     [Fact]
@@ -342,5 +347,64 @@ public class AixTests
         var (_, words, _) = await Run("help", "words-demo");
         Assert.Contains("  --name      名字 (string, required)", words);
         Assert.Contains("  <words...>  剩余词 (trailing words)", words);
+    }
+
+    // ---------- 大小写:命令/子命令/help 词与选项、动作全库一个口径 ----------
+
+    [Fact]
+    public async Task 运行_命令与子命令大小写不敏感()
+    {
+        var (exitCode, stdout, stderr) = await Run("GROUP-DEMO", "LEAF-A");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("leaf-a run", stdout);
+
+        // help 命令词与路径段同规
+        var (code2, out2, _) = await Run("HELP", "GROUP-DEMO", "LEAF-A");
+        Assert.Equal(0, code2);
+        Assert.Contains("Usage: aix group-demo leaf-a", out2);
+    }
+
+    [Fact]
+    public async Task 运行_enum_long_double参数绑定()
+    {
+        var (exitCode, stdout, stderr) = await Run("types-demo", "--mode=debug", "--count=9", "--ratio=1.5");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("mode=Debug count=9 ratio=1.5", stdout);
+
+        // 全默认值:枚举默认值按名字绑定
+        var (code2, out2, err2) = await Run("types-demo");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("mode=Release count=2 ratio=0.5", out2);
+
+        // 枚举敲错报合法值;long/double 转不动报用法错
+        var (code3, _, err3) = await Run("types-demo", "--mode=fast");
+        Assert.Equal(2, code3);
+        Assert.Contains("invalid value 'fast' for option --mode (expected: Debug|Release)", err3);
+
+        var (code4, _, err4) = await Run("types-demo", "--count=abc");
+        Assert.Equal(2, code4);
+        Assert.Contains("invalid value 'abc' for option --count", err4);
+
+        var (code5, _, err5) = await Run("types-demo", "--ratio=x");
+        Assert.Equal(2, code5);
+        Assert.Contains("invalid value 'x' for option --ratio", err5);
+
+        // 数字值超出枚举底子类型范围 = 也是敲错值,按用法错报合法值(不是运行错)
+        var (code6, _, err6) = await Run("types-demo", "--mode=99999999999999999999");
+        Assert.Equal(2, code6);
+        Assert.Contains("(expected: Debug|Release)", err6);
+    }
+
+    [Fact]
+    public async Task 运行_help页枚举选项列出合法值()
+    {
+        var (_, stdout, _) = await Run("help", "types-demo");
+        Assert.Contains("--mode", stdout);
+        Assert.Contains("(Debug|Release, default: Release)", stdout);
+        Assert.Contains("(long, default: 2)", stdout);
+        Assert.Contains("(double, default: 0.5)", stdout);
     }
 }

@@ -42,8 +42,9 @@ internal static partial class Aix
         if (words.Count == 0) return (HelpCommand, [], []);
 
         // aix help <命令路径> = 看这条命令的用法:路径是裸词(help 之后的全部,子命令可多级),
-        // 轮不到动作匹配,拼成空格分隔的路径翻译成 --command 递给 help
-        if (words.Count > 1 && words[0] == HelpCommand)
+        // 轮不到动作匹配,拼成空格分隔的路径翻译成 --command 递给 help。
+        // help 词本身也按全库口径忽略大小写(命令/子命令/动作/选项同规)
+        if (words.Count > 1 && string.Equals(words[0], HelpCommand, StringComparison.OrdinalIgnoreCase))
         {
             options["command"] = string.Join(' ', words[1..]);
             return (HelpCommand, [], options);
