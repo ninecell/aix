@@ -16,19 +16,18 @@ public sealed class UsageException(string message, CommandInfo? command = null) 
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static class Runner
 {
-    // words=命令路径之后的裸词:首词常是动作词;唯一动作带尾参的命令可不点动作名(PickAction 的豁免);
-    // options=-- 选项,按动作方法的参数名绑定,绑完即弃
-    public static async Task<int> Execute(CommandInfo cmd, List<string> words,
-        Dictionary<string, string> options, Context ctx)
+    // ctx 带本次执行的全部状态:Words=命令路径之后的裸词(首词常是动作词,唯一默认动作带尾参的
+    // 命令可不点名,见 PickAction),Options=-- 选项按动作方法的参数名绑定,绑完即弃
+    public static async Task<int> Execute(CommandInfo cmd, Context ctx)
     {
         // 挑动作与剩余裸词一起交还:吃掉几个词由挑的人(PickAction)说了算
-        var (action, rest) = PickAction(cmd, words);
+        var (action, rest) = PickAction(cmd, ctx.Words);
         if (action.Words is null && rest.Count > 0)
             throw new UsageException($"unexpected argument '{rest[0]}'", cmd);
 
         var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
-        var args = BindOptions(cmd, action, method, options, rest);
+        var args = BindOptions(cmd, action, method, ctx.Options, rest);
         return await Invoke(instance, method, args);
     }
 

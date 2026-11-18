@@ -17,6 +17,7 @@ internal static partial class Aix
     private const string BasedirEnv = "BASEDIR";
     private const string DebugEnv = "AIX_DEBUG";
     private const string HelpCommand = "help";
+    private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
 
     // basedir:环境变量 BASEDIR(设了就按当前目录补全成绝对路径),没设就是脚下目录;
     // 它同时是业务命令的扫描根——设了环境变量,命令也跟着去那个目录找
@@ -46,7 +47,7 @@ internal static partial class Aix
         try
         {
             var (commands, bad) = Discover.Scan(basedir);
-            var ctx = new Context(basedir, commands);
+            var ctx = new Context(basedir, commands, words, options);
             // 扫描跳过的原生 dll 报一声:跳是正常行为,但静默跳过会让"命令没扫到"变成悬案
             if (bad.Count > 0)
             {
@@ -54,39 +55,33 @@ internal static partial class Aix
                 Logger.WriteLine($"aix: bad or native dll found: {names}");
             }
 
-            string command;
-            if (words.Count > 0)
-            {
-                // 第一个裸词是命令,吃掉头
-                command = words[0];
-                words.RemoveAt(0);
-            }
-            else
-            {
-                // 零词 = 没问任何事:给根清单(help 的默认动作就是它);带的选项没有收件人,一并丢弃
-                command = HelpCommand;
-                options.Clear();
-            }
+            // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
+            //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
+            var command = ctx.PopWord() ?? HelpCommand;
 
             // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
-            // 不做成 Invalid 命令类——名字没找到是分发环节的事,不是一条命令
-            if (commands.TryGetValue(command, out var cmd))
+            if (ctx.FindCommand(command) is not { } cmd)
             {
-                // 子命令下钻:命令词之后正好是当前节点的子命令名时进它,每进一层吃掉头一个词
-                //(逐级,忽略大小写——与动作/选项同一口径),停下后剩下的词才轮到 Runner 挑动作
-                while (words.Count > 0
-                       && cmd.Subs.FirstOrDefault(s =>
-                           string.Equals(s.Name, words[0], StringComparison.OrdinalIgnoreCase)) is { } sub)
-                {
-                    cmd = sub;
-                    words.RemoveAt(0);
-                }
-
-                return await Runner.Execute(cmd, words, options, ctx);
+                Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
+                return Command.Invalid;
             }
 
-            Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
-            return Command.Invalid;
+            // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行， 用来支持:
+            // aix admin sys info
+            // 这种无限层级的命令风格
+            // 在上面例子中 admin, sys 都是 Command, info 是 action
+            while (
+                ctx.PeekWord() is { } head
+                && cmd.Subs.FirstOrDefault(s =>
+                    string.Equals(s.Name, head, NoCase)
+                ) is { } sub
+            )
+            {
+                ctx.PopWord();
+                cmd = sub;
+            }
+
+            return await Runner.Execute(cmd, ctx);
         }
         catch (UsageException e)
         {

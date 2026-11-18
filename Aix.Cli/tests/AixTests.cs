@@ -43,11 +43,12 @@ public class AixTests
     }
 
     [Fact]
-    public async Task 运行_help参数与无参数输出一致()
+    public async Task 运行_零词带help选项没人认领按用法错报()
     {
-        var (exitCode, stdout, _) = await Run("--help");
-        Assert.Equal(0, exitCode);
-        Assert.Contains("Usage: aix <command>", stdout);
+        // --help 不做保留选项(help 是命令):零词带着它没人认领,与命令后带它同一个出口
+        var (exitCode, _, stderr) = await Run("--help");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Contains("unknown option --help", stderr);
     }
 
     [Fact]
@@ -260,16 +261,6 @@ public class AixTests
         var (exitCode, _, stderr) = await Run("help", "--command=start-demo");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Contains("unknown option --command", stderr);
-    }
-
-    [Fact]
-    public async Task 运行_零裸词时选项没有收件人一并丢弃()
-    {
-        // 裸 aix 与 aix --anything=1 同一个出口:零词给根清单,选项不当 unknown option
-        var (exitCode, stdout, stderr) = await Run("--anything=1");
-        Assert.Equal(0, exitCode);
-        Assert.Empty(stderr);
-        Assert.Contains("Usage: aix <command>", stdout);
     }
 
     // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
