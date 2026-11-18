@@ -1,5 +1,6 @@
 using System.Globalization;
-using Aix.Cli.Commands;
+using Aix.Cli.Core;
+using Aix.Cli.Runtime;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -442,7 +443,11 @@ public class DiscoverTests
     [Command("types-demo")]
     public sealed class CmdTypes(Context ctx) : Command(ctx)
     {
-        public enum Mode { Debug, Release }
+        public enum Mode
+        {
+            Debug,
+            Release
+        }
 
         [Action(true, Desc = "类型演示")]
         public int Run(Mode mode = Mode.Release, long count = 2, double ratio = 0.5)

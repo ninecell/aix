@@ -1,4 +1,4 @@
-using Aix.Cli.Commands;
+using Aix.Cli.Core;
 using Xunit;
 
 namespace Aix.Cli.Tests;

@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Core;
 
 // 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序;
 // Words=末参 string[] 的(参数名, 描述):动作词之后剩下的裸词全进它,动作没有这个口子则为 null

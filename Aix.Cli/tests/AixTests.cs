@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Aix.Cli;
-using Aix.Cli.Commands;
+using Aix.Cli.Core;
+using Aix.Cli.Runtime;
 using Xunit;
 
 namespace Aix.Cli.Tests;

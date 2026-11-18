@@ -1,7 +1,7 @@
 ﻿using System.Globalization;
 using System.Reflection;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Core;
 
 // 方法参数信息:Name=参数名(即选项名),Type=类型名(string/int/long/float/double/bool,bool 即开关,
 // 不带值;枚举直接列合法值如 Debug|Release),Desc 来自 [Desc],

@@ -1,4 +1,6 @@
-namespace Aix.Cli.Commands;
+using Aix.Cli.Core;
+
+namespace Aix.Cli.Runtime;
 
 // 一次命令执行的随身环境:basedir + 输出流 + 命令清单——aix 全局安装后不住在部署目录,
 // 命令要摸外界只能靠它。只装每条命令都一样、与本次命令行输入无关的东西;

@@ -1,8 +1,9 @@
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Aix.Cli.Core;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Runtime;
 
 // 用法错(命令行输入没对上动作的参数表):Aix.Run 统一接住,打成一行错误加提示,退出码 2;
 // Command = 出错的命令,接住时顺带把它的用法页打出来,错误信息旁边直接能看到正确用法
@@ -149,7 +150,6 @@ public static class Runner
         if (p.ParameterType == typeof(string)) return raw;
         // 枚举按名字绑,大小写不敏感(与命令/动作/选项同一口径);敲错时把合法值报出来
         if (p.ParameterType.IsEnum)
-        {
             try
             {
                 return Enum.Parse(p.ParameterType, raw, true);
@@ -162,7 +162,6 @@ public static class Runner
                     $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", Enum.GetNames(p.ParameterType))})",
                     cmd);
             }
-        }
 
         if (p.ParameterType == typeof(int)
             && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;

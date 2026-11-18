@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
+using Aix.Cli.Runtime;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Core;
 
 #region command related meta data
 

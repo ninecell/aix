@@ -1,3 +1,5 @@
+using Aix.Cli.Core;
+
 namespace Aix.Cli.Commands;
 
 // 单条命令的用法页:aix help <command> 与用法错的兜底输出共用同一份格式,
@@ -10,7 +12,9 @@ internal static class Usage
         // Usage 行的下一个词:叶子命令是动作;分组节点可能是子命令也可能是动作,两边都写
         var next = cmd.Subs.Count == 0
             ? "<action>"
-            : cmd.Actions.Count > 0 ? "<sub command or action>" : "<sub command>";
+            : cmd.Actions.Count > 0
+                ? "<sub command or action>"
+                : "<sub command>";
         var lines = new List<string?> { $"Usage: aix {cmd.Path} {next} [options]" };
         if (cmd.Desc != "") lines.Add(cmd.Desc);
 

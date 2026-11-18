@@ -1,7 +1,8 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices;
+using Aix.Cli.Core;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Runtime;
 
 // 发现 basedir 与 exe 旁目录下所有的 [Command] 模块, 并注册到 aix 程序。
 // 门面:目录发现与 MLC 装载在本侧,类型识别/建树在 CommandTable、动作在 Actions、参数在 Params;
@@ -149,11 +150,11 @@ public static class Discover
         var shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
         if (shared is null) yield break;
 
-        var dirs = new List<(System.Version Ver, string Path)>();
+        var dirs = new List<(Version Ver, string Path)>();
         var options = new EnumerationOptions { IgnoreInaccessible = true };
         foreach (var framework in Directory.EnumerateDirectories(shared, "*", options))
         foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
-            if (System.Version.TryParse(Path.GetFileName(version), out var ver))
+            if (Version.TryParse(Path.GetFileName(version), out var ver))
                 dirs.Add((ver, version));
 
         dirs.Sort((a, b) => b.Ver.CompareTo(a.Ver));

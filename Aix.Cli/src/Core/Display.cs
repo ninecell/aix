@@ -1,4 +1,4 @@
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Core;
 
 // 终端排字按"显示列"算,不按字符数:CJK 汉字/全角标点占 2 列,ASCII 占 1 列。
 // 帮助页的表格靠垫空格对齐列,必须按显示宽度垫,否则中英文混排时列会错位。
@@ -18,7 +18,7 @@ internal static class Display
         (0xF900, 0xFAFF), // CJK 兼容汉字
         (0xFE30, 0xFE4F), // CJK 兼容形式
         (0xFF00, 0xFF60), // 全角形式(全角数字/字母/标点)
-        (0xFFE0, 0xFFE6), // 全角符号(￥等)
+        (0xFFE0, 0xFFE6) // 全角符号(￥等)
     ];
 
     // 该串在终端占几列;代理对(emoji 等增补平面字符)按 2 列近似
@@ -26,7 +26,6 @@ internal static class Display
     {
         var width = 0;
         for (var i = 0; i < s.Length; i++)
-        {
             if (i + 1 < s.Length && char.IsSurrogatePair(s[i], s[i + 1]))
             {
                 width += 2;
@@ -36,7 +35,6 @@ internal static class Display
             {
                 width += IsWide(s[i]) ? 2 : 1;
             }
-        }
 
         return width;
     }

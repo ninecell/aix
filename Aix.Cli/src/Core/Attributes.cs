@@ -1,4 +1,4 @@
-﻿namespace Aix.Cli;
+﻿namespace Aix.Cli.Core;
 
 // 将一个类标记为 aix 命令:命令名必填,get-only 堵死命名参数二次赋值。
 // 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
