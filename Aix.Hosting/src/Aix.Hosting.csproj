@@ -16,6 +16,7 @@
   <ItemGroup>
     <!-- 编译用、不拷贝：aix.exe 进程里 aix.dll 已在加载表，输出目录里的副本是死文件；
          部署树(libs/apps)里多一份就多一分"哪份生效/该更哪份"的歧义，所以不许跟出来 -->
+    <ProjectReference Include="..\..\Aix.Alc\src\Aix.Alc.csproj"/>
     <ProjectReference Include="..\..\Aix.Cli\src\Aix.Cli.csproj" Private="false"/>
     <ProjectReference Include="..\..\Aix.Conf\src\Aix.Conf.csproj"/>
     <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>

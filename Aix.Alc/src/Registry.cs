@@ -6,7 +6,7 @@ namespace Aix.Alc;
 // manifest 分 [libs]/[apps] 只是清单组织, 装载侧一视同仁: 谁都能热更, 都走同一套上行依赖换版
 // 热更的换版单位 = 被换 dll 的上行依赖(所有直接间接引用它的), 见 Upgrade
 // 名册写路径不加锁: 调用方必须串行(boot 装载一次; 热更经 Reloader 协调, 也不并发)
-public class Registry
+public static class Registry
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
 
@@ -14,7 +14,7 @@ public class Registry
     private static Dictionary<string, AssemblyInfo> _running = new(NoCase);
 
     // 加载指定程序集并缓存对应的 ALC
-    internal static void Load(IReadOnlyList<string> files)
+    public static void Load(IReadOnlyList<string> files)
     {
         if (_running.Count > 0) throw new Exception("'Registry.Load()' can only be called once");
 
@@ -72,7 +72,7 @@ public class Registry
     }
 
     // 名册上全部现役程序集, 发现 [Service] 扫全量用
-    internal static List<Assembly> Assemblies()
+    public static List<Assembly> Assemblies()
     {
         return [.. _running.Values.Select(r => r.Assembly).Distinct()];
     }

@@ -83,6 +83,13 @@
       "aix": {
         "type": "Project",
         "dependencies": {
+          "Aix.Alc": "[1.0.0, )",
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
+        }
+      },
+      "aix.alc": {
+        "type": "Project",
+        "dependencies": {
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
