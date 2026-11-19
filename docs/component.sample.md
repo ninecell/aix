@@ -47,7 +47,7 @@ basedir/
 # 段名是框架定的，段里的键自己起；路径相对 basedir，写全，装载不搜索
 
 [libs]
-# 装载侧与 apps 同机制：每个 dll 一个可卸载 ALC，都参与热更（换版单位 = 上行闭包）
+# 装载侧与 apps 同机制：每个 dll 一个可卸载 ALC，都参与热更（换版单位 = 上行依赖）
 # 组只是写起来分堆，装载不按组；一个 dll 只能写一处
 
 # 数据库（第三方依赖跟着组件一起登记）
@@ -74,7 +74,7 @@ login = ["apps/login/Login.dll"]
 装载规则：
 
 - **校验全量**：[libs] 全段与各节点清单的撞名、缺文件，boot 期全查（PEReader 只读元数据）；一个 dll 只能写一处：[libs] 组间重复、libs/apps 两段间重复都按重名拒；[apps] 各节点清单之间的重复不算——业务公共 dll 跨节点共列是正常姿势，每进程只装一种节点类型
-- **装载按子集**：组不参与计算，boot 时从本节点业务程序集的引用表出发算可达闭包，只装够得着的冷件。
+- **装载按子集**：组不参与计算，boot 时从本节点业务程序集的引用表出发算可达的下行依赖，只装够得着的冷件。
   scene 算出三件，login 只算出两件，寻路一字节不进 login 进程
 - 没被引用到的条目不会装，一份部署跑所有节点类型正好全用上
 
@@ -248,7 +248,7 @@ public sealed class Orchestrator : IOrchestrator
             .Services(s =>
             {
                 // Add<T> 的类型引用就是"本节点要用这个冷件"的声明，
-                // boot 闭包据此把 Aix.Db / Aix.NavMesh 装进冷层
+                // boot 的下行依赖计算据此把 Aix.Db / Aix.NavMesh 装进冷层
                 s.Add<DbComponent>();
                 s.Add<NavMeshComponent>();
 
@@ -296,7 +296,7 @@ Aix.Db.dll 等组件产物，部署脚本把它们挑出去——**冷层文件�
 5. AppAssemblies 装业务热层；解析依赖时命中 libs 里的名字 → 直接返回 libs 那份实例，不重装
 6. Discover 扫三层（框架 + 冷层 + 业务），登记锚与业务服务
 7. 调 Orchestrate() 拿清单；Booter 按序装载 Conf 桶里的文件进 main 空间 → [db]、[navmesh] 就位
-8. 闭包展开 + 累计权重 → 启动顺序表
+8. 依赖展开 + 累计权重 → 启动顺序表
 9. 逐个 New：
    - `db`：框架查 [db] 段在（在）→ `new DbConfigurator().Setup()` → 门面装好 → spawn 锚
    - `navmesh`：同上；缺段则报错并打出模板，节点起不来
@@ -332,7 +332,7 @@ scene(scene) up, mode run: 4 services
 
 - **改业务**（Scene.dll）：热层换血，冷层不动。Db、Nav 还是同一个 Type、同一个池，
   门面引用一根不断——这就是分层的全部意义
-- **改组件**（Aix.Db.dll）：同样走热更，换版单位 = 它的上行闭包（引用它的组件与业务一起重装重绑）
+- **改组件**（Aix.Db.dll）：同样走热更，换版单位 = 它的上行依赖（引用它的组件与业务一起重装重绑）
 
 ## 8. 待定清单
 
@@ -340,4 +340,4 @@ scene(scene) up, mode run: 4 services
 - native dll 的探测路径：摆 basedir 根，或给冷层 ALC 挂 LoadUnmanagedDll 指到 libs/
 - 锚的 Stop 依赖 Init 握手（Booter.cs:87 TODO）
 - 可选配置组件（段缺不炸、用默认值）没有覆盖，需要时给 IConfigurator 加口子
-- 冷件以裸串 kind 指向且零类型引用时，闭包算不进——boot 报错提示补引用，报错文案待写
+- 冷件以裸串 kind 指向且零类型引用时，下行依赖算不进——boot 报错提示补引用，报错文案待写

@@ -5,7 +5,7 @@ namespace Aix.Demo;
 
 // demo 节点的编排器:Booter 装载完 Aix.Demo.dll 后找到它,调 Orchestrate() 拿启动清单。
 // 启动顺序不在这里写:demo.Agent 的 [Service(Depends)] 声明依赖 demo.Counter,
-// 框架展开闭包、按累计权重排序,Counter 被 Agent 依赖、累计更大,自然排在前面。
+// 框架展开依赖、按累计权重排序,Counter 被 Agent 依赖、累计更大,自然排在前面。
 // 服务桶用 s.Add<Agent>() 类型直装(services.AddSingleton<T> 同款形状):
 // 类改名/删类这里编译期就红
 public sealed class Orchestrator : IOrchestrator
@@ -17,7 +17,7 @@ public sealed class Orchestrator : IOrchestrator
             // conf/agent.toml 是 Agent 的 [agent] 配置段, 少装它 Booter 过不了 Conf 槽校验
             .Config(c => c.Include("conf/agent.toml"))
             .Config(c => c.Include("conf/badstop.toml"))
-            // 服务桶:这个节点要起的服务;漏写的依赖(这里没漏)也会被闭包自动补上。
+            // 服务桶:这个节点要起的服务;漏写的依赖(这里没漏)也会被自动补进清单。
             // 按模式增减的写法:if (Node.Mode() == Modes.Dev) s.Add<Gm>();
             // 条目级补充的写法:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: 1000000);
             .Services(s =>

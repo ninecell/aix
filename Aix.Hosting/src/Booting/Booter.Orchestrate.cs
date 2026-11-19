@@ -28,7 +28,7 @@ internal partial class Booter
         return orderedServices;
     }
 
-    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开闭包、算累计权重排启动顺序
+    // 起服务前的三步:扫 [Service] 登记 → 找编排器拿清单 → 展开依赖、算累计权重排启动顺序
     private static IReadOnlyDictionary<string, Meta> DiscoverServices(List<Assembly> assemblies)
     {
         // assemblies 是装载出来的全部程序集(libs + apps,libs 里的组件锚服务也要登记)

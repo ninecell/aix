@@ -45,7 +45,7 @@ public class BooterTests
         TestLog.Ensure();
         var booter = new Booter(dir, "boot");
 
-        // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 闭包拉起、按累计权重排序 → 逐个起服务。
+        // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
         // Run 起完会挂住等停止信号:等两个服务都构造过,再喊停,唤醒它走收尾
         var run = booter.Run();
         // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时
@@ -57,7 +57,7 @@ public class BooterTests
         Assert.Equal(0, code);
         Assert.True(Registry.TryGet("SampleBoot", out _));
 
-        // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被闭包拉起,且排在它前面。
+        // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被依赖补全拉起,且排在它前面。
         // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)
         // (服务实例的构造顺序记在样例的 BootOrder.Order 里,测试不引用样例工程,用反射读)
         Assert.Equal(["sample.Counter", "sample.Agent"], TryOrder());

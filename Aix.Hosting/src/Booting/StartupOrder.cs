@@ -5,7 +5,7 @@ namespace Aix.Hosting.Booting;
 
 // 把编排清单展开成启动顺序:
 //   1. 条目级 Depends 非空时,替换该服务 [Service(Depends)] 里声明的依赖(极少用)
-//   2. 沿 [Service(Depends)] 把没列出来的依赖也拉进闭包
+//   2. 沿 [Service(Depends)] 把没列出来的依赖也拉进清单
 //   3. 算累计权重:种子(条目级 Weight ?? [Service(Weight)],默认 1)+ 依赖它的服务的累计
 //   4. 按累计从大到小排,这就是启动顺序;同分保持发现序
 // 权重是启动顺序的唯一指标,依赖是形式上的声明(依赖图喂给权重算式):
@@ -19,7 +19,7 @@ internal static class StartupOrder
         IReadOnlyDictionary<string, Meta> registry)
     {
         var listed = Listed(entries);
-        var deps = Closure(listed, registry);
+        var deps = Deps(listed, registry);
         var dependents = Dependents(deps);
         var acc = Weights(deps, registry, listed, dependents);
 
@@ -93,10 +93,10 @@ internal static class StartupOrder
         return listed;
     }
 
-    // 闭包展开:deps = kind -> 它参与排序时用的依赖。
-    // 条目级 Depends 非空时替换 [Service(Depends)] 的声明,没列出来的依赖沿声明拉进闭包;
+    // 依赖展开:deps = kind -> 它参与排序时用的依赖。
+    // 条目级 Depends 非空时替换 [Service(Depends)] 的声明,没列出来的依赖沿声明拉进清单;
     // 顺路对账:kind 不在登记表、依赖不在登记表、依赖了非单例,都在这报
-    private static Dictionary<string, string[]> Closure(
+    private static Dictionary<string, string[]> Deps(
         Dictionary<string, ServiceEntry> listed,
         IReadOnlyDictionary<string, Meta> registry)
     {

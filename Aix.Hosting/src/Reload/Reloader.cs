@@ -16,7 +16,7 @@ public class Reloader
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly ILogger Logger = Logging.Logger.Create<Reloader>();
 
-    // 入参是 AssemblyRegistry.Upgrade 的句柄: 闭包已装好、名册已翻新(ReloadRequest 必须在名册翻新后发,
+    // 入参是 AssemblyRegistry.Upgrade 的句柄: 上行依赖组已装好、名册已翻新(ReloadRequest 必须在名册翻新后发,
     // prepare 阶段 JIT 解析到的才是新代码); 事务成败由 handle 落地——Commit 退役旧 ALC / Rollback 翻回
     internal static async Task<bool> Reload(ReloadHandle handle)
     {

@@ -22,7 +22,7 @@ cd artifacts/demo
 
 ## 现在能看到什么
 
-`server start --name=demo` 依次经过：banner → 命令扫描（在 libs/Aix.Hosting.dll 里发现 server 命令）→ 读 conf/demo.toml → 建日志工厂 → 按 manifest 装载 apps/Aix.Demo.dll（依赖分组、默认 ALC 一侧的门禁检查、组内路由）→ 扫 [Service] 登记 → 找到 `src/Orchestrator` 拿清单 → 按 [Service(Depends)] 展开闭包、按累计权重排出启动顺序 → 逐个起服务（日志里能看到 demo.Counter 排在依赖它的 demo.Agent 前面）。起完进程挂住，等停止信号：Ctrl+C 或 SIGTERM（Linux 上 systemd/kill 的常规停法），收到后冲完日志按 0 退出；`server stop` 走管理口喊停，还没做。消息分发（Runtime dispatch）落地前，服务只起不响。
+`server start --name=demo` 依次经过：banner → 命令扫描（在 libs/Aix.Hosting.dll 里发现 server 命令）→ 读 conf/demo.toml → 建日志工厂 → 按 manifest 装载 apps/Aix.Demo.dll（依赖分组、默认 ALC 一侧的门禁检查、组内路由）→ 扫 [Service] 登记 → 找到 `src/Orchestrator` 拿清单 → 按 [Service(Depends)] 展开依赖、按累计权重排出启动顺序 → 逐个起服务（日志里能看到 demo.Counter 排在依赖它的 demo.Agent 前面）。起完进程挂住，等停止信号：Ctrl+C 或 SIGTERM（Linux 上 systemd/kill 的常规停法），收到后冲完日志按 0 退出；`server stop` 走管理口喊停，还没做。消息分发（Runtime dispatch）落地前，服务只起不响。
 
 `src/` 里的服务：
 

@@ -5,7 +5,7 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
-// StartupOrder: 编排清单展开成启动顺序(闭包拉起 + 累计权重排序 + 对账)
+// StartupOrder: 编排清单展开成启动顺序(依赖补全 + 累计权重排序 + 对账)
 // 登记表用内嵌 [Service] 类造:Meta.Resolve 只读特性,不进全局表
 public class StartupOrderTests
 {
@@ -88,7 +88,7 @@ public class StartupOrderTests
     }
 
     [Fact]
-    public void 闭包拉起_清单没列的依赖也进来()
+    public void 依赖补全_清单没列的依赖也进来()
     {
         var order = StartupOrder.Expand([Entry("r")], Registry(typeof(R), typeof(Q)));
 
@@ -117,7 +117,7 @@ public class StartupOrderTests
     }
 
     [Fact]
-    public void 显式条目被闭包重复拉到_去重()
+    public void 显式条目被依赖补全重复拉到_去重()
     {
         // r 显式列出且带条目级空依赖(替换声明的 [q]):只起一次,显式那份的补充保留
         var explicitEntry = new ServiceEntry("r") { Depends = [] };
@@ -276,7 +276,7 @@ public class StartupOrderTests
     [Fact]
     public void 展开条目_实例数声明值复写进输出条目()
     {
-        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [Service(Depends)] 进闭包):
+        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [Service(Depends)] 进依赖补全):
         // 声明的 Amount = 2 复写进输出条目,表里照排,不回登记表查
         var order = StartupOrder.Expand([Entry("multi")], Registry(typeof(Multi)));
 

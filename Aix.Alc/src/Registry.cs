@@ -3,8 +3,8 @@ using System.Reflection;
 namespace Aix.Alc;
 
 // 进程级名册: name -> 现役程序集。每个 dll 住自己的可卸载 ALC, 解析依赖走创建时的名册快照
-// manifest 分 [libs]/[apps] 只是清单组织, 装载侧一视同仁: 谁都能热更, 都走同一套闭包换版
-// 热更的换版单位 = 被换 dll 的上行闭包(所有直接间接引用它的), 见 Upgrade
+// manifest 分 [libs]/[apps] 只是清单组织, 装载侧一视同仁: 谁都能热更, 都走同一套上行依赖换版
+// 热更的换版单位 = 被换 dll 的上行依赖(所有直接间接引用它的), 见 Upgrade
 // 名册写路径不加锁: 调用方必须串行(boot 装载一次; 热更经 Reloader 协调, 也不并发)
 public class Registry
 {
