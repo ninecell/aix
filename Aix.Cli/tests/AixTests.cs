@@ -135,7 +135,7 @@ public class AixTests
     public async Task 运行_动作抛异常按运行错一行报错退1()
     {
         var (exitCode, stdout, stderr) = await Run("start-demo", "boom");
-        Assert.Equal((int)Command.Err, exitCode);
+        Assert.Equal((int)Command.Error, exitCode);
         Assert.Empty(stdout);
         // 一行 = 异常类型 + 消息,不带堆栈(堆栈帧以缩进的 at 开头)
         Assert.Contains("aix: InvalidOperationException: boom", stderr);
@@ -149,7 +149,7 @@ public class AixTests
         try
         {
             var (exitCode, _, stderr) = await Run("start-demo", "boom");
-            Assert.Equal((int)Command.Err, exitCode);
+            Assert.Equal((int)Command.Error, exitCode);
             Assert.Contains("boom", stderr);
             Assert.Contains("   at ", stderr);
         }
@@ -201,66 +201,77 @@ public class AixTests
     }
 
     [Fact]
-    public async Task 运行_动作词之后的裸词全进末参string数组()
+    public async Task 运行_数组参数按重复键绑定()
     {
-        var (exitCode, stdout, stderr) = await Run("words-demo", "echo", "--name=n", "a", "b");
+        // 数组 = 重复键:每个 --words 一次一个值,顺序保留;不做逗号/分隔符拆分
+        var (exitCode, stdout, stderr) = await Run("words-demo", "echo", "--name=n", "--words=a", "--words=b");
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
         Assert.Contains("echo name=n words=a,b", stdout);
 
-        // 一个裸词都不给 = 空数组,不是缺参
-        var (code2, out2, err2) = await Run("words-demo", "--name=n");
+        // 一个都不给 = 空数组,不是缺参(数组天然可选)
+        var (code2, out2, err2) = await Run("words-demo", "echo", "--name=n");
         Assert.Equal(0, code2);
         Assert.Empty(err2);
         Assert.Contains("echo name=n words=", out2);
 
-        // words 不是选项: --words 敲了没人认领,报 unknown option
-        var (code3, _, err3) = await Run("words-demo", "echo", "--name=n", "--words=x");
-        Assert.Equal(2, code3);
-        Assert.Contains("unknown option --words", err3);
+        // 单值也是数组:一个键一次
+        var (code3, out3, err3) = await Run("words-demo", "echo", "--name=n", "--words=solo");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("echo name=n words=solo", out3);
     }
 
     [Fact]
-    public async Task 运行_动作没有string数组口子时剩余裸词报用法错()
+    public async Task 运行_动作词之后的裸词一律报用法错()
     {
-        // 旧规则不变:动作不吃剩余裸词,多出来的第一个报出来
+        // 命令行只有路径段与选项:数组也走重复键,动作词之后的裸词没有去处
         var (exitCode, stdout, stderr) = await Run("start-demo", "run", "junk");
         Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
         Assert.Contains("unexpected argument 'junk'", stderr);
 
-        // 用法页上把口子标出来:words-demo 的 echo 有 <words ...> 一行(名字列与 -- 选项对齐)
-        var (code2, out2, _) = await Run("help", "words-demo");
-        Assert.Equal(0, code2);
-        Assert.Contains("<words", out2);
-        Assert.Contains("...>", out2);
-        Assert.Contains("(trailing words)", out2);
+        // 带数组参数的命令也一样:裸词不进数组,值只在重复键里
+        var (code2, _, err2) = await Run("words-demo", "echo", "--name=n", "a");
+        Assert.Equal(2, code2);
+        Assert.Contains("unexpected argument 'a'", err2);
     }
 
     [Fact]
-    public async Task 运行_唯一动作带尾参的命令免点动作名()
+    public async Task 运行_标量选项重复给值报用法错()
     {
-        // words-demo 只有一个(默认)动作且带尾参、没有子命令:裸词没有别的含义,
-        // 不点动作名也全进尾参(help 的命令路径走的就是这条通道)
-        var (exitCode, stdout, stderr) = await Run("words-demo", "--name=n", "a", "b");
-        Assert.Equal(0, exitCode);
+        // 重复键是数组的形态:标量只吃一次,敲多次 = 敲多了,报出来(不静默取最后一个)
+        var (exitCode, _, stderr) = await Run("start-demo", "run", "--node=a", "--node=b");
+        Assert.Equal(2, exitCode);
+        Assert.Contains("option --node given multiple times", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_help路径词与commands选项同一条通道()
+    {
+        // 分发把 help 的路径裸词翻译成重复的 --commands:直接敲 --commands 效果相同
+        var (exitCode, stdout, stderr) = await Run("help", "--commands=words-demo");
+        Assert.Equal((int)Command.Ok, exitCode);
         Assert.Empty(stderr);
-        Assert.Contains("echo name=n words=a,b", stdout);
+        Assert.Contains("Usage: aix words-demo <action> [options]", stdout);
 
-        // 点了动作名也认:首词命中动作名先于豁免,老行为不动
-        var (code2, out2, err2) = await Run("words-demo", "echo", "--name=n", "a", "b");
+        // 混着来也行:手敲 --commands 在前、翻译的路径词在后追加(help 特例,顺序是追加不是排序)
+        var (code2, out2, _) = await Run("help", "--commands=group-demo", "leaf-a");
         Assert.Equal(0, code2);
-        Assert.Empty(err2);
-        Assert.Contains("echo name=n words=a,b", out2);
+        Assert.Contains("Usage: aix group-demo leaf-a", out2);
     }
 
     [Fact]
-    public async Task 运行_help路径走尾参旧command选项已死()
+    public async Task 运行_help旧command与path选项已死()
     {
-        // help 的路径词进 ShowUsage 的尾参,不经选项:--command 这个旧翻译通道没人认领了
+        // help 的路径词走 --commands:--command(更早的翻译通道)与 --path(上一版键名)都没人认领了
         var (exitCode, _, stderr) = await Run("help", "--command=start-demo");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Contains("unknown option --command", stderr);
+
+        var (code2, _, err2) = await Run("help", "--path=start-demo");
+        Assert.Equal(2, code2);
+        Assert.Contains("unknown option --path", err2);
     }
 
     // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
@@ -372,10 +383,11 @@ public class AixTests
         Assert.Contains("  inner  内层", page);
         Assert.Contains("  Run    容器自己的动作", page);
 
-        // 选项节:--选项名 与 <裸词名...> 同列(--name 6 列/<words...> 10 列 → 列宽 12)
+        // 选项节:列宽 = 最宽 --选项名 + 两格(--name 6 列/--words 7 列 → 列宽 9);
+        // 数组行带 [] 与 repeatable:值 = 重复键
         var (_, words, _) = await Run("help", "words-demo");
-        Assert.Contains("  --name      名字 (string, required)", words);
-        Assert.Contains("  <words...>  剩余词 (trailing words)", words);
+        Assert.Contains("  --name   名字 (string, required)", words);
+        Assert.Contains("  --words  剩余词 (string[], optional, repeatable)", words);
     }
 
     // ---------- 大小写:命令/子命令/help 词与选项、动作全库一个口径 ----------
@@ -425,6 +437,25 @@ public class AixTests
         var (code6, _, err6) = await Run("types-demo", "--mode=99999999999999999999");
         Assert.Equal(2, code6);
         Assert.Contains("(expected: Debug|Release)", err6);
+    }
+
+    [Fact]
+    public async Task 运行_int数组按重复键逐个转换()
+    {
+        var (exitCode, stdout, stderr) = await Run("types-demo", "--ids=1", "--ids=2", "--ids=3");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("ids=1,2,3", stdout);
+
+        // 元素转不动 = 用法错(与标量同一套规则);不给 = 空数组
+        var (code2, _, err2) = await Run("types-demo", "--ids=x");
+        Assert.Equal(2, code2);
+        Assert.Contains("invalid value 'x' for option --ids", err2);
+
+        var (code3, out3, err3) = await Run("types-demo");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("ids=", out3);
     }
 
     [Fact]

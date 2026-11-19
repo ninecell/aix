@@ -27,11 +27,11 @@ internal static partial class Aix
             : Directory.GetCurrentDirectory();
 
     // args 规则:
-    // option: 使用 -- 前缀
+    // option: 使用 -- 前缀, 同键可重复, 重复即数组 (如 --items=a --items=b)
     // command: 无前缀的单词
-    // 都支持多个值, 例子:
+    // 例子:
     // aix server --node=game start
-    // aix player list --node=game
+    // aix help server start (help 的路径词由分发翻译成 --commands 选项)
     public static Task<int> Main(string[] args)
     {
         Logo.Print();
@@ -66,9 +66,8 @@ internal static partial class Aix
                 return Command.Invalid;
             }
 
-            // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行， 用来支持:
-            // aix admin sys info
-            // 这种无限层级的命令风格
+            // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行
+            // 用来支持: aix admin sys info 这种无限层级的命令风格
             // 在上面例子中 admin, sys 都是 Command, info 是 action
             while (
                 ctx.PeekWord() is { } head
@@ -80,6 +79,13 @@ internal static partial class Aix
                 ctx.PopWord();
                 cmd = sub;
             }
+
+            if (!string.Equals(command, HelpCommand, NoCase))
+                return await Runner.Execute(cmd, ctx);
+
+            // help 命令参数封装
+            while (ctx.PopWord() is { } w)
+                ctx.AddOption("commands", w);
 
             return await Runner.Execute(cmd, ctx);
         }
@@ -105,7 +111,7 @@ internal static partial class Aix
             // 排障需要完整堆栈时设 AIX_DEBUG 环境变量(名字带前缀:DEBUG 本身太常见,容易被误开)
             var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
             Logger.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
-            return Command.Err;
+            return Command.Error;
         }
     }
 

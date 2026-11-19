@@ -7,13 +7,13 @@ namespace Aix.Cli.Commands;
 [Command("help", Desc = "print this usage")]
 public class Help(Context ctx) : Command(ctx)
 {
-    // 尾参收 'aix help admin sys' 里的 [admin, sys]:命令路径的裸词原样进数组,不拼接、不经选项。
-    // help 是"唯一默认动作+带尾参"的叶子命令,免点动作名(Runner.PickAction 的豁免),
-    // 路径词不当动作词——除非恰好敲了动作名本身(ShowUsage),点名优先是全库口径
+    // 'aix help server start' 的 [server, start]:分发把路径裸词翻译成重复的 --commands 选项进来
+    // (见 Aix.Run),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
+    // 参数名不用 path:命令行面上 path 太容易读成文件系统路径,而值只是逐级命令名
     [Action(true)]
-    public Task<int> ShowUsage([Desc("command path")] string[] path)
+    public Task<int> ShowUsage([Desc("command names")] string[] commands)
     {
-        return path.Length == 0 ? ListAll() : ShowOne(path);
+        return commands.Length == 0 ? ListAll() : ShowOne(commands);
     }
 
     private Task<int> ListAll()
@@ -43,12 +43,12 @@ public class Help(Context ctx) : Command(ctx)
         return Task.FromResult(0);
     }
 
-    private Task<int> ShowOne(string[] path)
+    private Task<int> ShowOne(string[] commands)
     {
-        var cmd = Find(path);
+        var cmd = Find(commands);
         if (cmd is null)
         {
-            WriteError($"aix: unknown command '{string.Join(' ', path)}', try 'aix help'");
+            WriteError($"aix: unknown command '{string.Join(' ', commands)}', try 'aix help'");
             return Task.FromResult(2);
         }
 
@@ -58,10 +58,10 @@ public class Help(Context ctx) : Command(ctx)
 
     // 按路径段找命令节点:[admin, sys] = 根 admin 下的 sys;任何一段对不上返回 null。
     // 每段都忽略大小写:根表本身是 NoCase 字典,子命令段跟着同一口径
-    private CommandInfo? Find(string[] path)
+    private CommandInfo? Find(string[] commands)
     {
-        if (!Context.Commands.TryGetValue(path[0], out var cmd)) return null;
-        foreach (var name in path[1..])
+        if (!Context.Commands.TryGetValue(commands[0], out var cmd)) return null;
+        foreach (var name in commands[1..])
         {
             cmd = cmd.Subs.FirstOrDefault(s =>
                 string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));

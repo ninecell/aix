@@ -2,12 +2,17 @@
 
 namespace Aix.Cli.Core;
 
-// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序;
-// Words=末参 string[] 的(参数名, 描述):动作词之后剩下的裸词全进它,动作没有这个口子则为 null
-public sealed record ActionInfo(string Name, string Desc, List<ArgInfo> Args)
+// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
+public sealed record ActionInfo(
+    // action 名字
+    string Name,
+    // action 描述
+    string Desc,
+    // action 方法的参数
+    List<ArgInfo> Args)
 {
+    // 是否是默认 action
     public bool Default { get; internal set; }
-    public (string Name, string Desc)? Words { get; internal set; }
 }
 
 // [Action] 方法的发现模块:命令类的动作表(Resolve)在这
@@ -35,8 +40,8 @@ internal static class Actions
                 throw new Exception(
                     $"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
-            actions.Add(new ActionInfo(m.Name, desc, Params.Resolve(type, m, out var words))
-                { Default = def, Words = words });
+            actions.Add(new ActionInfo(m.Name, desc, Params.Resolve(type, m))
+                { Default = def });
         }
 
         // 动作可以为空:分组节点只有子命令(BuildTree 那边查"既无动作又无子命令"的空节点)

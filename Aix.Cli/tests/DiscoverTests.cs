@@ -136,15 +136,18 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_末参string数组记入Words不进选项表()
+    public void 扫描_数组参数与标量同规进选项表()
     {
-        // 末参 string[] = 动作词之后剩余裸词的兜着口:记在 Words(参数名+描述)上,
-        // 不进 Args——它不是 -- 选项,绑参时也不走选项那条路
+        // 数组参数不再有特殊通道:与标量一样进 Args 当选项,值走重复键(--words=a --words=b);
+        // 没给就是空数组,天然可选(Required 恒 false)
         var cmd = Find("words-demo");
         var action = Assert.Single(cmd.Actions);
-        Assert.Equal(("words", "剩余词"), action.Words);
-        var name = Assert.Single(action.Args);
-        Assert.Equal("name", name.Name);
+        Assert.Equal(
+            [
+                ("name", "名字", "string", true),
+                ("words", "剩余词", "string[]", false)
+            ],
+            action.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required)));
     }
 
     [Fact]
@@ -172,12 +175,13 @@ public class DiscoverTests
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
 
-        // Help 的动作只有一个尾参:'aix help server' 的路径词原样进 string[](唯一默认动作的
-        // 豁免,免点动作名),不是选项——Args 空、名字/描述记在 Words 上
+        // Help 的动作只有一个 string[] 参数:'aix help server' 的路径词由分发翻译成重复的
+        // --commands 选项进来(直接敲 --commands=server 也一样);没给 = 空数组 = 根清单
         var help = commands.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
-        Assert.Empty(action.Args);
-        Assert.Equal(("path", "command path"), action.Words);
+        var arg = Assert.Single(action.Args);
+        Assert.Equal(("commands", "command names", "string[]", false),
+            (arg.Name, arg.Desc, arg.Type, arg.Required));
     }
 
     [Fact]
@@ -270,6 +274,8 @@ public class DiscoverTests
         Assert.Equal("Release", mode.Default);
         Assert.Equal("long", args.Single(p => p.Name == "count").Type);
         Assert.Equal("double", args.Single(p => p.Name == "ratio").Type);
+        // 数组的 Type 一栏是"元素展示名[]":值走重复键(--ids=1 --ids=2)
+        Assert.Equal("int[]", args.Single(p => p.Name == "ids").Type);
     }
 
     private static CommandInfo Node(string name, string typeName, string? parent = null,
@@ -427,7 +433,7 @@ public class DiscoverTests
         }
     }
 
-    // 末参 string[] 夹具:剩余裸词的兜着口(扫描+AixTests 执行两用)
+    // string[] 数组选项夹具:值走重复键 --words=a --words=b(扫描+AixTests 执行两用)
     [Command("words-demo")]
     public sealed class CmdWords(Context ctx) : Command(ctx)
     {
@@ -451,10 +457,11 @@ public class DiscoverTests
         }
 
         [Action(true, Desc = "类型演示")]
-        public int Run(Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
+        public int Run(int[] ids, Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
         {
+            // ids 故意不带默认值:数组天然可选(没给 = 空数组),标量的"没默认值 = 必填"不适用于它
             WriteLine(
-                $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)}");
+                $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)} ids={string.Join(",", ids)}");
             return 0;
         }
     }

@@ -4,10 +4,17 @@ using System.Reflection;
 namespace Aix.Cli.Core;
 
 // 方法参数信息:Name=参数名(即选项名),Type=类型名(string/int/long/float/double/bool,bool 即开关,
-// 不带值;枚举直接列合法值如 Debug|Release),Desc 来自 [Desc],
+// 不带值;枚举直接列合法值如 Debug|Release;数组是"元素名[]",值走重复键),Desc 来自 [Desc],
 // Required=没有默认值即必填,Default=默认值的字符串形式("" = 默认为 null 或空串)。
 // 只装字符串:MetadataLoadContext 的类型对象出不了扫描这扇门
-public sealed record ArgInfo(string Name, string Desc, string Type, bool Required, string Default);
+public sealed record ArgInfo(
+    string Name,
+    string Desc,
+    string Type,
+    bool Required,
+    string Default,
+    // 数组参数:同键可重复给值(--k=a --k=b),用法页标 repeatable
+    bool Repeatable = false);
 
 // [Action] 方法的解析模块:参数表(Resolve)与返回形状(IsIntOrTaskInt)都在这
 internal static class Params
@@ -24,32 +31,17 @@ internal static class Params
     };
 
     // 选项=动作方法的参数:名字/类型来自参数声明,Desc 来自 [Desc],默认值/必填由参数本身表达。
-    // 末参 string[] 是例外:它不是选项,是"动作词之后剩余裸词"的兜着口,记到 out words 上
-    internal static List<ArgInfo> Resolve(Type type, MethodInfo m, out (string Name, string Desc)? words)
+    // 数组与标量同规:也是一个选项,值走重复键;没有"缺一个值"的形态,没给就是空数组,天然可选
+    internal static List<ArgInfo> Resolve(Type type, MethodInfo m)
     {
-        var args = new List<ArgInfo>();
-        words = null;
-        var ps = m.GetParameters();
-        for (var i = 0; i < ps.Length; i++)
-        {
-            var p = ps[i];
-            var desc = GetDesc(p);
-
-            if (p.ParameterType.FullName == "System.String[]")
-            {
-                // 只许放末位(params 天然末位):后面还有参数就没法说清裸词到哪截止
-                if (i != ps.Length - 1)
-                    throw new Exception(
-                        $"{type.FullName}.{m.Name}: string[] parameter '{p.Name}' must be the last parameter");
-                words = (p.Name!, desc);
-                continue;
-            }
-
-            // 必填=没有默认值
-            var required = !p.HasDefaultValue;
-            var def = GetDefault(p);
-            args.Add(new ArgInfo(p.Name!, desc, GetDisplayName(type, m, p), required, def));
-        }
+        var args = (from p in m.GetParameters()
+                let isArray = p.ParameterType.IsArray
+                let required = !p.HasDefaultValue && !isArray
+                let desc = GetDesc(p)
+                let alias = GetDisplayName(type, m, p)
+                let def = GetDefault(p)
+                select new ArgInfo(p.Name!, desc, alias, required, def, isArray))
+            .ToList();
 
         // 参数按名字排好:将来无论谁显示,顺序都是定的
         args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -68,6 +60,8 @@ internal static class Params
     // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛;没有默认值/默认值为 null 都给 ""
     private static string GetDefault(ParameterInfo p)
     {
+        // 数组没有默认值一栏(显式 = null 除外,那种 Runner 照参数默认值绑 null):没给就是空数组
+        if (p.ParameterType.IsArray) return "";
         if (!p.HasDefaultValue || p.RawDefaultValue is not { } v) return "";
         return v switch
         {
@@ -90,14 +84,27 @@ internal static class Params
     }
 
     // 参数的 Type 一栏:CLR 全名换展示名(string/int/...),枚举直接列合法值(值的敲入大小写不敏感);
-    // 都不认得 = 扫描错。FullName 为 null(开放泛型参数 T)落不进任何展示名,一并走扫描错
+    // 数组是"元素展示名[]"。都不认得 = 扫描错。FullName 为 null(开放泛型参数 T)落不进任何展示名,
+    // 一并走扫描错
     private static string GetDisplayName(Type type, MethodInfo m, ParameterInfo p)
     {
-        var typeName = p.ParameterType.FullName;
+        var t = p.ParameterType;
+        if (!t.IsArray) return DisplayName(type, m, p, t);
+
+        // 数组只认一维且元素可展示:多维/交错(元素还是数组)没有对应的命令行形态,走扫描错
+        return t.GetArrayRank() == 1 && t.GetElementType() is { } elem
+            ? DisplayName(type, m, p, elem) + "[]"
+            : throw new Exception(
+                $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {t.FullName} is not supported");
+    }
+
+    private static string DisplayName(Type type, MethodInfo m, ParameterInfo p, Type t)
+    {
+        var typeName = t.FullName;
         if (typeName is not null && Mapping.TryGetValue(typeName, out var alias)) return alias;
-        if (p.ParameterType.IsEnum) return string.Join("|", p.ParameterType.GetEnumNames());
+        if (t.IsEnum) return string.Join("|", t.GetEnumNames());
 
         throw new Exception(
-            $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {p.ParameterType.FullName} is not supported");
+            $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {t.FullName} is not supported");
     }
 }

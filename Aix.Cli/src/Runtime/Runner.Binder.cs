@@ -1,0 +1,95 @@
+﻿using System.Globalization;
+using System.Reflection;
+using Aix.Cli.Core;
+
+namespace Aix.Cli.Runtime;
+
+public static partial class Runner
+{
+    // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
+    // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
+    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method,
+        Dictionary<string, List<string>> options)
+    {
+        var parameters = method.GetParameters();
+        var args = new object?[parameters.Length];
+        var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var p = parameters[i];
+            if (options.TryGetValue(p.Name!, out var values))
+            {
+                bound.Add(p.Name!);
+                args[i] = Convert(cmd, p, values);
+            }
+            else if (p.HasDefaultValue)
+            {
+                args[i] = p.DefaultValue;
+            }
+            else if (p.ParameterType.IsArray)
+            {
+                // 数组没给 = 空数组:值都在重复键里,没有"缺一个值"的形态
+                args[i] = Array.CreateInstance(p.ParameterType.GetElementType()!, 0);
+            }
+            else
+            {
+                throw new UsageException(
+                    $"missing required option --{p.Name} for '{cmd.Path} {action.Name}'", cmd);
+            }
+        }
+
+        foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
+            throw new UsageException($"unknown option --{key} for '{cmd.Path} {action.Name}'", cmd);
+        return args;
+    }
+
+
+    // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错。
+    // 数组:重复键逐个转换再装袋(元素走同一套标量规则),不做任何分隔符拆分;
+    // 标量给多次 = 敲多了,按用法错报(不静默取最后一个)
+    private static object Convert(CommandInfo cmd, ParameterInfo p, List<string> values)
+    {
+        var t = p.ParameterType;
+        if (t.IsArray && t.GetElementType() is { } elem)
+        {
+            var arr = Array.CreateInstance(elem, values.Count);
+            for (var i = 0; i < values.Count; i++)
+                arr.SetValue(ConvertScalar(cmd, p, elem, values[i]), i);
+            return arr;
+        }
+
+        if (values.Count > 1)
+            throw new UsageException($"option --{p.Name} given multiple times", cmd);
+        return ConvertScalar(cmd, p, t, values[0]);
+    }
+
+    private static object ConvertScalar(CommandInfo cmd, ParameterInfo p, Type t, string raw)
+    {
+        if (t == typeof(string)) return raw;
+        // 枚举按名字绑,大小写不敏感(与命令/动作/选项同一口径);敲错时把合法值报出来
+        if (t.IsEnum)
+            try
+            {
+                return Enum.Parse(t, raw, true);
+            }
+            // 名字对不上/空串 = ArgumentException;数字值超出底子类型范围 = OverflowException
+            // (Enum.Parse 不抛 FormatException)——都是敲错值,按用法错报合法值
+            catch (Exception e) when (e is ArgumentException or OverflowException)
+            {
+                throw new UsageException(
+                    $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", Enum.GetNames(t))})",
+                    cmd);
+            }
+
+        if (t == typeof(int)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;
+        if (t == typeof(long)
+            && long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) return l;
+        if (t == typeof(float)
+            && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) return f;
+        if (t == typeof(double)
+            && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
+        if (t == typeof(bool) && bool.TryParse(raw, out var b)) return b;
+        throw new UsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
+    }
+}

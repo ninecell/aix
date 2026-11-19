@@ -54,7 +54,7 @@ public abstract class Command(Context ctx)
     public const int Ok = 0;
 
     // 命令错误
-    public const int Err = 1;
+    public const int Error = 1;
 
     // 用法错误
     public const int Invalid = 2;
@@ -63,9 +63,15 @@ public abstract class Command(Context ctx)
 
     // 命令的输出能力:执行结果走 WriteLine(stdout),出错走 WriteError(stderr);
     // 经 Logger 落地,与框架侧(dispatch 的报错收口、banner)同一条通道
-    protected static void WriteLine(string? txt = null) => Logger.WriteLine(txt);
+    protected static void WriteLine(string? txt = null)
+    {
+        Logger.WriteLine(txt);
+    }
 
-    protected static void WriteError(string? txt = null) => Logger.WriteError(txt);
+    protected static void WriteError(string? txt = null)
+    {
+        Logger.WriteError(txt);
+    }
 }
 
 // [Command] 类的解析模块:识别登记(Add)与建树(BuildTree)都在这

@@ -42,7 +42,7 @@ internal static class Usage
         }
 
         // 选项挂在动作身上(方法参数),有参数的动作各给一段
-        foreach (var a in cmd.Actions.Where(a => a.Args.Count > 0 || a.Words is not null))
+        foreach (var a in cmd.Actions.Where(a => a.Args.Count > 0))
         {
             lines.Add(null);
             lines.Add($"Options for 'aix {cmd.Path} {a.Name}':");
@@ -58,23 +58,23 @@ internal static class Usage
         return rest == "" ? $"  {cell}" : $"  {Display.Pad(cell, width)}{rest}";
     }
 
-    // 一个动作的选项行:--选项名 与 <裸词名...> 同列对齐,列宽 = 两者最宽 + 两格空隙
+    // 一个动作的选项行:左列 --选项名,列宽 = 最宽 + 两格空隙
     private static List<string> OptionLines(ActionInfo a)
     {
         // 先把每行的左列/右列拼好,量宽和渲染用同一份字符串,不会量的是一套写的是另一套
         var rows = a.Args
             .Select(p => (Left: $"--{p.Name}", Right: $"{p.Desc} ({p.Type}, {Tail(p)})"))
             .ToList();
-        if (a.Words is { } w)
-            rows.Add(($"<{w.Name}...>", $"{w.Desc} (trailing words)"));
 
         var width = rows.Max(r => Display.Width(r.Left)) + 2;
         return rows.Select(r => Row(r.Left, r.Right, width)).ToList();
     }
 
-    // 选项尾注:必填/可选/默认值
+    // 选项尾注:必填/可选/默认值;数组可重复给值(没给 = 空数组,天然可选)
     private static string Tail(ArgInfo p)
     {
-        return p.Required ? "required" : p.Default == "" ? "optional" : $"default: {p.Default}";
+        if (p.Required) return "required";
+        if (p.Repeatable) return "optional, repeatable";
+        return p.Default == "" ? "optional" : $"default: {p.Default}";
     }
 }
