@@ -1,4 +1,5 @@
-﻿using System.Runtime.Loader;
+﻿using System.Reflection;
+using System.Runtime.Loader;
 
 namespace Aix.Alc;
 
@@ -6,6 +7,8 @@ namespace Aix.Alc;
 // 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸
 internal static class Defaults
 {
+    private static readonly AssemblyLoadContext DefaultAlc = AssemblyLoadContext.Default;
+
     // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
     public static void Reject(IEnumerable<Meta> items)
     {
@@ -14,6 +17,12 @@ internal static class Defaults
             if (taken.Contains(item.Name))
                 throw new Exception(
                     $"assembly '{item.Name}' ({item.File}) is already taken by the default AssemblyLoadContext, remove it from the manifest");
+    }
+
+    // 使用默认 ALC 加载程序集
+    public static Assembly LoadAssembly(string file)
+    {
+        return DefaultAlc.LoadFromAssemblyPath(file);
     }
 
     // 名字是否被默认 ALC 一侧占用, 装载对账(Audit)用

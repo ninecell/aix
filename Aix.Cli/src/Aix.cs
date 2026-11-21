@@ -1,5 +1,4 @@
-using System.Reflection;
-using System.Runtime.Loader;
+using Aix.Alc;
 using Aix.Cli.Commands;
 using Aix.Cli.Core;
 using Aix.Cli.Runtime;
@@ -35,25 +34,22 @@ internal static partial class Aix
     public static Task<int> Main(string[] args)
     {
         Logo.Print();
-        AssemblyLoadContext.Default.Resolving += ResolveFromScannedDirs;
         return Run(args);
     }
 
     internal static async Task<int> Run(string[] args)
     {
         var basedir = Basedir;
+
+        // AppContext.BaseDirectory: aix.exe 所在目录
+        // basedir: aix.exe 运行时所在目录(一般来说是应用所在目录)
         var (words, options) = ParseArgs(args);
 
         try
         {
-            var (commands, bad) = Discover.Scan(basedir);
+            Registry.Setup(AppContext.BaseDirectory, basedir);
+            var commands = Discover.Scan();
             var ctx = new Context(basedir, commands, words, options);
-            // 扫描跳过的原生 dll 报一声:跳是正常行为,但静默跳过会让"命令没扫到"变成悬案
-            if (bad.Count > 0)
-            {
-                var names = string.Join(", ", bad.Select(Path.GetFileName));
-                Logger.WriteLine($"aix: bad or native dll found: {names}");
-            }
 
             // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
             //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
@@ -113,20 +109,5 @@ internal static partial class Aix
             Logger.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
             return Command.Error;
         }
-    }
-
-    // 临时:按模块分目录部署时(libs/Aix.Hosting/、libs/Aix.Core/ ...),命令 dll 的依赖在别的子目录,
-    // 默认 ALC 自己找不到;找不到时到扫描过的目录里按文件名找。
-    // 代价:默认 ALC 找不到的名字都会来这里找(包括 apps/ 下的业务 dll),本该报"找不到"的会悄悄多装一份;
-    // 等 Hosting 那边"启动时先装好框架依赖链、业务 ALC 不再回落到默认 ALC"落地后,再定它的去留
-    private static Assembly? ResolveFromScannedDirs(AssemblyLoadContext _, AssemblyName name)
-    {
-        foreach (var dir in Discover.Dirs)
-        {
-            var path = Path.Combine(dir, name.Name + ".dll");
-            if (File.Exists(path)) return Assembly.LoadFrom(path);
-        }
-
-        return null;
     }
 }

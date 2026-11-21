@@ -9,7 +9,7 @@ namespace Aix.Cli.Runtime;
 // 命令的输入走动作方法的类型化参数,不给字符串取值留后门
 public sealed class Context(
     string basedir,
-    // 所有命令列表
+    // 所有命令列表(已按命令层级构建好 tree 型结构)
     Dictionary<string, CommandInfo> commands,
     // 命令行裸词(-- 之外的全部,顺序保留)
     List<string> words,
@@ -34,10 +34,16 @@ public sealed class Context(
     }
 
     // 看头不吃:剩余裸词的第一个,没有给 null——下钻要先认头是不是子命令名再决定吃不吃
-    internal string? PeekWord() => words.Count > 0 ? words[0] : null;
+    internal string? PeekWord()
+    {
+        return words.Count > 0 ? words[0] : null;
+    }
 
     // 按名字查命令表(表在扫描侧建,比较器已忽略大小写,与下钻/动作名同一口径)
-    internal CommandInfo? FindCommand(string name) => Commands.TryGetValue(name, out var cmd) ? cmd : null;
+    internal CommandInfo? FindCommand(string name)
+    {
+        return Commands.TryGetValue(name, out var cmd) ? cmd : null;
+    }
 
     // 往选项袋里补值:help 的分发翻译把路径裸词转成 --commands(见 Aix.Run)。
     // 走 Options 属性而非主构造参数:参数再被方法体捕获会和属性初始化存两份(CS9124)

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Aix.Alc;
 using Aix.Cli.Core;
 
 namespace Aix.Cli.Runtime;
@@ -55,16 +56,16 @@ public static partial class Runner
                 : $"unknown action '{head}' for command '{cmd.Path}'", cmd);
     }
 
-    // 命令 dll 现在装进默认 ALC;它的依赖在别的子目录时,由 Aix.Main 挂的钩子按文件名找。
+    // 命令 dll 走可卸载 ALC: 第一次执行到才把它的下行依赖装进名册(三步判定见 Registry.Require);
+    // 名字归 Default 侧的命令(help/version 这些住在 aix 自己身上的)由 Require 内部交给 Default 装载。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
-        var asm = Assembly.LoadFrom(cmd.Dll);
-        var type = asm.GetType(cmd.TypeName)
-                   ?? throw new InvalidOperationException(
-                       $"type '{cmd.TypeName}' not found in {cmd.Dll}");
+        var asm = Registry.Require(cmd.Dll);
+        var type = asm.GetType(cmd.TypeName) ??
+                   throw new Exception($"command class '{cmd.TypeName}' not found in {cmd.Dll}");
         return Activator.CreateInstance(type, ctx) as Command
-               ?? throw new InvalidOperationException($"'{cmd.TypeName}' is not a Command");
+               ?? throw new Exception($"class '{cmd.TypeName}' is not a Command");
     }
 
     // 扫描侧只记了方法名,执行侧拿实例的真类型换回可调用的 MethodInfo(仍按忽略大小写匹配)
@@ -73,7 +74,7 @@ public static partial class Runner
         return instance.GetType().GetMethods()
                    .FirstOrDefault(m =>
                        string.Equals(m.Name, action.Name, StringComparison.OrdinalIgnoreCase))
-               ?? throw new InvalidOperationException(
+               ?? throw new Exception(
                    $"action method '{action.Name}' not found on '{instance.GetType().FullName}'");
     }
 
@@ -98,7 +99,7 @@ public static partial class Runner
         {
             Task<int> t => await t,
             int code => code,
-            _ => throw new InvalidOperationException(
+            _ => throw new Exception(
                 $"action '{method.Name}' must return int or Task<int>")
         };
     }

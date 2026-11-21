@@ -4,8 +4,9 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// Registry.Load: 进程只装一次 -> 逐件装进各自的 ALC -> 连线依赖(AddRef, 缺了当场报)
-// Default ALC 已占名字的件跳过不装。热更(Reload)拆掉待重做, 相关测试回归时再写
+// Registry.Load/Require: 按需把 dll 装进各自的 ALC -> 连线依赖(AddRef, 缺了当场报)
+// Default ALC 已占名字的件交给 Default 侧。热更(Reload)拆掉待重做, 相关测试回归时再写
+// 候选来自 Setup 的扫描: 先扫后装是生产姿势(Aix.Run/Booter 都这么走), 测试同样
 public class LoadTests
 {
     public LoadTests()
@@ -13,19 +14,25 @@ public class LoadTests
         Samples.RequireAll();
     }
 
+    // 样例产物目录: SampleA 的输出里捎带着它引用的 SampleB(构建拷引用)
+    private static string DirA => Path.GetDirectoryName(Samples.A)!;
+    private static string DirB => Path.GetDirectoryName(Samples.B)!;
+    private static string DirC => Path.GetDirectoryName(Samples.C)!;
+
     private static void Load(params string[] files)
     {
         Registry.Load(files);
     }
 
-    // 名册是进程级静态的, 触碰名册的测试各自清场(Clear + try/finally), 不清会串到别的测试
+    // 名册与候选都是进程级静态的, 触碰的测试各自清场(Clear + try/finally), 不清会串到别的测试
     [Fact]
     public void 装载_每个dll一个ALC_依赖连线AddRef()
     {
         Registry.Clear();
         try
         {
-            Load(Samples.A, Samples.B);
+            Registry.Setup(DirA);
+            Load(Samples.A);
 
             Registry.TryGet("SampleA", out var a);
             Registry.TryGet("SampleB", out var b);
@@ -52,17 +59,17 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_装过一次再装_报错()
+    public void 装载_下行依赖随根一并带进来()
     {
-        // Load 只在 boot 跑一次: 名册非空再 Load 就是二次装载, 当场报;
-        // 换版/新增 dll 的正门是后续回归的热更(Reload)
         Registry.Clear();
         try
         {
-            Load(Samples.C);
+            // 只点 SampleA 一个名字, 它引用的 SampleB 沿引用表一起进名册
+            Registry.Setup(DirA);
+            Load(Samples.A);
 
-            var e = Assert.ThrowsAny<Exception>(() => Load(Samples.C));
-            Assert.Contains("can only be called once", e.Message);
+            Assert.True(Registry.TryGet("SampleB", out _));
+            Assert.True(Registry.TryGet("SampleA", out _));
         }
         finally
         {
@@ -71,13 +78,20 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_相对路径_报错()
+    public void 装载_重复装载_返回名册里同一份()
     {
         Registry.Clear();
         try
         {
-            var e = Assert.ThrowsAny<Exception>(() => Load("apps/SampleA.dll"));
-            Assert.Contains("not absolute", e.Message);
+            // Require 幂等: 重复调用返回现役那份, 不装第二份(同名装两份 = 同一类型两套身份);
+            // 换版/新增 dll 的正门是后续回归的热更(Reload)
+            Registry.Setup(DirC);
+
+            var first = Registry.Require(Samples.C);
+            var second = Registry.Require(Samples.C);
+
+            Assert.Same(first, second);
+            Assert.Single(Registry.Assemblies());
         }
         finally
         {
@@ -86,10 +100,10 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_默认侧已占用的_跳过不装()
+    public void 装载_默认侧已占用的_走Default不进名册()
     {
         // xunit.core.dll 就在测试进程目录里, 名字归 Default ALC 一侧:
-        // 跳过不装(同名装两份 = 同一类型两套身份)、不报错
+        // 交给 Default 装载(返回它已有的那份), 名册不收(收了就是同一类型两套身份)
         Registry.Clear();
         try
         {
@@ -125,13 +139,80 @@ public class LoadTests
     [Fact]
     public void 装载_缺依赖_连线时报错()
     {
-        // 只装 SampleA 不装它引用的 SampleB: 名册里没有, 默认侧也不收, 连线时当场报;
-        // 不报就要等运行期 JIT 才以 FileNotFound 炸出, 离装载现场太远
         Registry.Clear();
         try
         {
-            var e = Assert.ThrowsAny<Exception>(() => Load(Samples.A));
+            // 只把 SampleA 拷进一个空目录再扫: 候选里没有 SampleB, 名册/Default 侧也没有,
+            // 连线时当场报; 不报就要等运行期 JIT 才以 FileNotFound 炸出, 离装载现场太远
+            var dir = Path.Combine(TempDir.Create(), "only-a");
+            Directory.CreateDirectory(dir);
+            File.Copy(Samples.A, Path.Combine(dir, "SampleA.dll"), true);
+            Registry.Setup(dir);
+
+            var e = Assert.ThrowsAny<Exception>(() => Load(Path.Combine(dir, "SampleA.dll")));
             Assert.Contains("'SampleB'", e.Message);
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_被依赖的在前_名册登记序即装载序()
+    {
+        Registry.Clear();
+        try
+        {
+            Registry.Setup(DirA);
+            Load(Samples.A);
+
+            // 名册按装载序登记, 装载序 = 拓扑序(被依赖的在前): SampleB 先于 SampleA 就位,
+            // SampleA 的名册快照里才有它
+            Assert.Equal(["SampleB", "SampleA"],
+                Registry.Assemblies().Select(a => a.GetName().Name));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_互不相干的_按调用序各自就位()
+    {
+        Registry.Clear();
+        try
+        {
+            Registry.Setup(DirB, DirC);
+            Load(Samples.B, Samples.C);
+
+            Assert.Equal(["SampleB", "SampleC"],
+                Registry.Assemblies().Select(a => a.GetName().Name));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_同名两份拷贝_候选只认先见者()
+    {
+        // 同一程序集复制成两个文件名进同一部署树: 身份键是程序集名, 只认先见的那份,
+        // 不报错也不装两份(文件改名装载照常是合法摆法; 同名不同版本要不要报还是悬案)
+        var dir = Path.Combine(TempDir.Create(), "dup");
+        Directory.CreateDirectory(dir);
+        File.Copy(Samples.B, Path.Combine(dir, "SampleB.dll"), true);
+        File.Copy(Samples.B, Path.Combine(dir, "Renamed.dll"), true);
+        Registry.Clear();
+        try
+        {
+            Registry.Setup(dir);
+            Assert.Single(Registry.Files);
+
+            Load(Registry.Files.Single());
+            Assert.Single(Registry.Assemblies());
         }
         finally
         {

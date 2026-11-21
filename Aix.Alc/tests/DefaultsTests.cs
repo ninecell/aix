@@ -11,10 +11,10 @@ public class DefaultsTests
         Samples.RequireAll();
     }
 
-    // 造一个条目, 只有名字参与判断
+    // 造一个条目, 只有名字参与判断(版本/Mvid 两个佐证字段不进 Reject 的判断)
     private static Meta Item(string name)
     {
-        return new Meta(name, $"D:/apps/{name}.dll", []);
+        return new Meta(name, new Version(1, 0), Guid.Empty, $"D:/apps/{name}.dll", []);
     }
 
     [Fact]

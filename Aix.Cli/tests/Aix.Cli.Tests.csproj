@@ -4,6 +4,12 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- samples/ 有自己的工程, 不并进测试 dll 编译(SDK 默认 glob 会把子目录全收):
+       并进来后样例类型同时活在测试 dll 与样例产物两处, 命令扫描的查重会当成撞型报错 -->
+  <ItemGroup>
+    <Compile Remove="samples\**\*.cs"/>
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk"/>
     <PackageReference Include="xunit"/>
@@ -12,6 +18,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\src\Aix.Cli.csproj"/>
+  </ItemGroup>
+
+  <!-- 热侧样例只借构建顺序(保证测试跑之前产物已编译), 不引用它的程序集:
+       一进引用链, 样例名就会进测试进程的依赖清单(TPA), 被"默认 ALC 一侧"的检查当成已占名字,
+       永远走不到可卸载 ALC。测试按路径直接读样例产物, 见 AixTests(Alc 侧 SampleA/B/C 同套路) -->
+  <ItemGroup>
+    <ProjectReference Include="samples\SampleHot\SampleHot.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

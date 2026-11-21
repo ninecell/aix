@@ -1,8 +1,14 @@
+using System.Runtime.Loader;
 using System.Text.RegularExpressions;
+using Aix.Alc;
 using Aix.Cli;
 using Aix.Cli.Core;
 using Aix.Cli.Runtime;
 using Xunit;
+
+// 这些测试共享进程级的状态(Registry 名册/BASEDIR·AIX_DEBUG 环境变量/控制台流),
+// 没法隔离, 关掉 xunit 的并行, 串行跑(Alc 侧测试同一理由)
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Cli.Tests;
 
@@ -10,6 +16,12 @@ public class AixTests
 {
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
+
+#if DEBUG
+    private const string Config = "debug";
+#else
+    private const string Config = "release";
+#endif
 
     // 命令输出经 Logger 现取 Console.Out/Error 写终端:
     // 跑之前把控制台换成内存写入器,跑完换回来。测试里所有终端输出都发生在 Run 期间
@@ -466,5 +478,45 @@ public class AixTests
         Assert.Contains("(Debug|Release, default: Release)", stdout);
         Assert.Contains("(long, default: 2)", stdout);
         Assert.Contains("(double, default: 0.5)", stdout);
+    }
+
+    // ---------- 热侧装载:业务命令 dll 按需装进可卸载 ALC,不再钉进 Default ----------
+
+    [Fact]
+    public async Task 运行_业务命令dll按需装进名册不进Default()
+    {
+        // BASEDIR 指到热侧样例的产物目录: SampleHot 不在测试进程的依赖清单里,
+        // 名字不归 Default 侧, 执行它时才走第三步(增量装载进名册)
+        var hot = Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
+        Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
+        Environment.SetEnvironmentVariable("BASEDIR", Path.GetDirectoryName(Path.GetFullPath(hot))!);
+        try
+        {
+            var (exitCode, stdout, stderr) = await Run("hot-demo");
+            Assert.Equal(0, exitCode);
+            Assert.Empty(stderr);
+            Assert.Contains("hot run", stdout);
+        }
+        finally
+        {
+            // 还原成进测试前的值(没有就是 null = 删掉), 不吃掉外部设过的 BASEDIR
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+        }
+
+        // 装的是名册(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
+        Assert.True(Registry.TryGet("SampleHot", out _));
+        Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies,
+            a => a.GetName().Name == "SampleHot");
+    }
+
+    [Fact]
+    public async Task 运行_help零装载()
+    {
+        // 按需装载: help 只读元数据(MLC 扫描), 一根业务 dll 都不真装
+        var before = Registry.Assemblies().Count;
+        var (exitCode, _, _) = await Run("help");
+        Assert.Equal(0, exitCode);
+        Assert.Equal(before, Registry.Assemblies().Count);
     }
 }

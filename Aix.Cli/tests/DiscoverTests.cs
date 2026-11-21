@@ -1,4 +1,6 @@
 using System.Globalization;
+using Aix.Alc;
+using Aix.Cli.Commands;
 using Aix.Cli.Core;
 using Aix.Cli.Runtime;
 using Xunit;
@@ -12,10 +14,20 @@ public class DiscoverTests
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
+    // 扫描候选住在 Registry(进程级): 先清场再 Setup 目标目录, 每个测试各自独立。
+    // 清的是全进程状态——AixTests(不清场, Run 里增量 Setup)与本类同进程串行跑,
+    // 本类收尾后留在 Registry 里的是最后一次扫描的目录, Aix.Run 的 Setup 会把它盖回加法
+    private static Dictionary<string, CommandInfo> ScanDirs(params string[] dirs)
+    {
+        Registry.Clear();
+        Registry.Setup(dirs);
+        return Discover.Scan();
+    }
+
     // 全量节点 = 根命令 + 各级子命令(树摊平);子命令住父节点的 Subs 里,不在根表里
     private static List<CommandInfo> ScanMine()
     {
-        var (commands, _) = Discover.Scan(TestDir);
+        var commands = ScanDirs(TestDir);
         return commands.Values
             .SelectMany(SelfAndSubs)
             .Where(c => string.Equals(c.Dll, typeof(DiscoverTests).Assembly.Location,
@@ -119,7 +131,7 @@ public class DiscoverTests
     public void 扫描_Parent把类挂到别处声明的树下()
     {
         // Parented 类不住在 Group 身体里(跨 dll 挂树的等价姿势),不该出现在根表
-        var (commands, _) = Discover.Scan(TestDir);
+        var commands = ScanDirs(TestDir);
         Assert.DoesNotContain("parented", commands.Keys);
         var parented = Find("parented");
         Assert.Equal("Aix.Cli.Tests.DiscoverTests+Parented", parented.TypeName);
@@ -157,10 +169,9 @@ public class DiscoverTests
         Directory.CreateDirectory(dir);
         try
         {
-            // 空目录自身没有 dll;结果里只可能是 exe 旁扫出的内建命令
-            var (commands, _) = Discover.Scan(dir);
-            Assert.DoesNotContain(commands.Values, c =>
-                c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
+            // 空目录: 没扫到任何 dll, 也就没有任何命令
+            var commands = ScanDirs(dir);
+            Assert.Empty(commands);
         }
         finally
         {
@@ -171,7 +182,7 @@ public class DiscoverTests
     [Fact]
     public void 扫描_内建命令来自exe旁目录()
     {
-        var (commands, _) = Discover.Scan(TestDir);
+        var commands = ScanDirs(TestDir);
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
 
@@ -193,8 +204,10 @@ public class DiscoverTests
         {
             // 部署目录按 libs/apps 分子目录放 dll:递归扫,不是只看根这一层
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "apps", "aix.dll"));
-            var (commands, _) = Discover.Scan(dir);
-            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            var commands = ScanDirs(dir);
+            Assert.Contains(commands.Values, c =>
+                c.TypeName == "Aix.Cli.Commands.Help"
+                && c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
@@ -203,17 +216,18 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_同名dll两份拷贝时引用解析不崩()
+    public void 扫描_同名dll两份拷贝时扫描不崩()
     {
         // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用),exe 旁还有一份;
-        // 本目录的测试 dll 引用 aix,解析时撞 名字→路径 表的键会崩整个扫描——pool 必须按文件名去重
+        // 候选按程序集名只认先见的那份, 同名第二份不进 Files, 扫描照常出全命令
         var sub = Path.Combine(TestDir, "dup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sub);
         try
         {
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(sub, "aix.dll"));
-            var (commands, _) = Discover.Scan(TestDir);
+            var commands = ScanDirs(TestDir);
             Assert.Contains(commands.Values, c => c.Name == "start-demo");
+            Assert.Single(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -228,10 +242,10 @@ public class DiscoverTests
         Directory.CreateDirectory(dir);
         try
         {
-            // 部署目录里也放着一份 aix.dll:exe 旁已扫过同名同类,第二份拷贝该跳过而不是报重名
+            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 候选只认一份, 命令不重报
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
-            var (commands, _) = Discover.Scan(dir);
-            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            var commands = ScanDirs(TestDir, dir);
+            Assert.Single(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -240,20 +254,19 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_读不出元数据的dll跳过并进报告单()
+    public void 扫描_损坏dll报错并带文件清单()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            // 业务侧常带原生库进部署树,坏文件同理:MLC 对它们抛 BadImageFormatException(实测),
-            // 整个扫描不能因此报废——跳过、记进返回的坏 dll 清单给调用方报告
+            // 连合法 PE 都不是(拷一半/文本改名): 扫描期就报错并带上文件清单——
+            // 坏文件在 Setup 门口暴露, 不拖到扫描命令/装载时才炸(原生库不在此列, 静默跳过)
             var native = Path.Combine(dir, "native.dll");
             File.WriteAllText(native, "not a managed dll");
-            var (commands, bad) = Discover.Scan(dir);
-            Assert.Contains(native, bad);
-            // 树里没有别的命令 dll,exe 旁内建命令照常在
-            Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            var e = Assert.Throws<Exception>(() => ScanDirs(dir));
+            Assert.Contains("bad dll files", e.Message);
+            Assert.Contains(native, e.Message);
         }
         finally
         {
@@ -293,7 +306,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("duplicate command 'demo'", e.Message);
     }
 
@@ -304,7 +317,7 @@ public class DiscoverTests
         {
             ["Ns.A"] = Node("demo", "Ns.A", "Ns.Missing")
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("'Ns.Missing' is not a scanned command", e.Message);
     }
 
@@ -316,7 +329,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("a", "Ns.A", "Ns.B", new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("cycle", e.Message);
     }
 
@@ -329,7 +342,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("x", "Ns.A", "Ns.Group"),
             ["Ns.B"] = Node("x", "Ns.B", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("duplicate sub command 'x'", e.Message);
     }
 
@@ -342,7 +355,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("duplicate command 'Demo'", e.Message);
     }
 
@@ -355,7 +368,7 @@ public class DiscoverTests
             ["Ns.A"] = Node("case-a", "Ns.A", "Ns.Group"),
             ["Ns.B"] = Node("CASE-A", "Ns.B", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("duplicate sub command 'CASE-A'", e.Message);
     }
 
@@ -367,7 +380,7 @@ public class DiscoverTests
             ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("sys", "", [])),
             ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("conflicts with action 'sys'", e.Message);
     }
 
@@ -375,7 +388,7 @@ public class DiscoverTests
     public void 建树_既无动作又无子命令的空节点报错()
     {
         var nodes = new Dictionary<string, CommandInfo> { ["Ns.A"] = Node("demo", "Ns.A") };
-        var e = Assert.Throws<Exception>(() => CommandTable.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 

@@ -1,23 +1,31 @@
 namespace Aix.Alc;
 
 // 程序集依赖关系解析模块
+// 两种依赖关系:
+// 1. 下行依赖: A 依赖 B,C 称 B,C 为 A 的下行依赖
+// 2. 上行依赖: A 被 B,C依赖, 称 A 为 B,C 的上行依赖
 
-internal static class Dependencies
+public static partial class Registry
 {
-    // 从文件中解析程序集的元数据并分析依赖关系
-    // 这一步只读取元数据，不会真正做程序集加载
-    // 具体的加载会由每个程序集对应的 ALC 来完成，原因如下：
-    // 因为 Registry 是由 Default ALC 持有的
-    // 如果在 Resolve 的时候，是直接加载 Assembly, 则会导致这些程序集也会被 Default ALC 持有
-    // 从而导致热更时无法释放
-    internal static List<Meta> Resolve(IReadOnlyList<string> files)
+    // 下行依赖展开: 从 root 出发沿引用表把走得到的都收进来(含 root 自己), 拓扑排好(被依赖的在前)。
+    // 候选清单里没有的名字走不到: 那是环境件(Default 侧件/名册存量), 解析时各回各家, 不进装载单
+    private static List<Meta> ExpandDependency(Meta root)
     {
-        // 先整个清单读完再查重: 坏文件的报错不被重名挡道
-        var metas = files.Select(Meta.Read).ToList();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var info in metas.Where(info => !names.Add(info.Name)))
-            throw new Exception($"duplicate assembly name '{info.Name}', file '{info.File}'");
-        return Sort(metas);
+        var index = new Dictionary<string, Meta>(NoCase);
+        foreach (var meta in AssemblyMetas.Values) index.TryAdd(meta.Name, meta);
+
+        // root 自己的名字以 root 文件为准: 要装的就是这一份, 池子先见者是谁都盖不过它
+        index[root.Name] = root;
+
+        // 从 root 沿引用表收可达集
+        var reach = new Dictionary<string, Meta>(NoCase) { [root.Name] = root };
+        var queue = new Queue<Meta>([root]);
+        while (queue.Count > 0)
+            foreach (var name in queue.Dequeue().Refs)
+                if (index.TryGetValue(name, out var meta) && reach.TryAdd(meta.Name, meta))
+                    queue.Enqueue(meta);
+
+        return Sort([.. reach.Values]);
     }
 
     // 拓扑排序(被依赖的在前): 一轮轮挑"名单内依赖都已就位"的成员, 挑不动 = 有环
@@ -26,10 +34,9 @@ internal static class Dependencies
     // 每轮全量扫一遍(O(n^2)): 名单就几十个 dll 且只在装载时跑一次, 不值得上队列那套
     private static List<Meta> Sort(List<Meta> metas)
     {
-        var noCase = StringComparer.OrdinalIgnoreCase;
-        var inList = metas.Select(i => i.Name).ToHashSet(noCase);
+        var inList = metas.Select(i => i.Name).ToHashSet(NoCase);
 
-        var placed = new HashSet<string>(noCase);
+        var placed = new HashSet<string>(NoCase);
         var ordered = new List<Meta>(metas.Count);
         while (ordered.Count < metas.Count)
         {
