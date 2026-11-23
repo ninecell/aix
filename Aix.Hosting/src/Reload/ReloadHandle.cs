@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace Aix.Hosting.Assemblies;
+namespace Aix.Hosting.Reload;
 
 // 一场热更的装载侧句柄: 新程序集 + 提交/回滚
 // 由 AssemblyRegistry.Upgrade 造出, 协调者(Reloader)拿它广播 ReloadRequest:

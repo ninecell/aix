@@ -13,20 +13,11 @@ namespace Aix.Alc;
 // 找到就返回，找不到就报错
 public class AssemblyContext(Meta meta) : AssemblyLoadContext(meta.Name, true)
 {
-    private readonly Dictionary<string, Assembly> _refs = new();
-
-    // 向当前 LC 中注册本模块引用的其他模块的 assembly
-    // name: 目标模块的 assembly.Name
-    // asm: 目标模所在的 Assembly 对象
-    internal void AddRef(string name, Assembly asm)
-    {
-        _refs.Add(name, asm);
-    }
-
     // 从本 ALC 中查找程序集。查不到时, 返回 null 交默认 ALC
-    protected override Assembly? Load(AssemblyName assemblyName)
+    protected override Assembly? Load(AssemblyName name)
     {
-        return _refs.GetValueOrDefault(assemblyName.Name!);
+        var m = Registry.GetMeta(name.Name!);
+        return m is null ? null : Registry.Require(m, true);
     }
 
     // 退役时清快照: 卸载请求发出后这个 ALC 不该再解析任何东西

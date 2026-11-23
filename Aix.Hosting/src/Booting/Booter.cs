@@ -61,16 +61,14 @@ internal partial class Booter
     // (.NET 运行时第一次用到时自动装进去, 并不是 aix start 时一次全部装好)
     // Default ALC 卸载不了, 所以 aix 及底层框架程序集，是无法热更的
     // 清单里的件每个 dll 一个可卸载 ALC, 换版单位 = 被换 dll 的上行依赖
-    private List<Assembly> LoadAssemblies()
+    private IReadOnlyList<Assembly> LoadAssemblies()
     {
         var file = Path.Combine(Basedir, Node.Manifest());
         Log.Info($"loading assemblies for {NodeName} from {file}");
         var manifest = Manifest.Load(file);
-        if (!manifest.Apps.TryGetValue(Node.Type(), out var apps))
-            throw new Exception($"no assemblies found for node {NodeName} in manifest {file}");
-
-        Registry.Load([.. manifest.Libs.Values.SelectMany(v => v), .. apps]);
-        return Registry.Assemblies();
+        return !manifest.Apps.TryGetValue(Node.Type(), out var apps)
+            ? throw new Exception($"no assemblies found for node {NodeName} in manifest {file}")
+            : Assemblies.Require([.. manifest.Libs.Values.SelectMany(v => v), .. apps]);
     }
 
     // 获取需要单独启动的系统核心服务列表

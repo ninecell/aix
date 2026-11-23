@@ -2,7 +2,7 @@
 using Aix.Core;
 using Aix.Core.Reloading;
 using Aix.Core.Service;
-using Aix.Hosting.Assemblies;
+using Aix.Hosting.Reload;
 using Aix.Logging;
 using Microsoft.Extensions.Logging;
 using Meta = Aix.Core.Service.Meta;

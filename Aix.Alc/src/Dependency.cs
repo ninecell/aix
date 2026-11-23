@@ -1,24 +1,21 @@
-namespace Aix.Alc;
+﻿namespace Aix.Alc;
 
-// 程序集依赖关系解析模块
-// 两种依赖关系:
-// 1. 下行依赖: A 依赖 B,C 称 B,C 为 A 的下行依赖
-// 2. 上行依赖: A 被 B,C依赖, 称 A 为 B,C 的上行依赖
-
-public static partial class Registry
+internal static class Dependency
 {
-    // 下行依赖展开: 从 root 出发沿引用表把走得到的都收进来(含 root 自己), 拓扑排好(被依赖的在前)。
-    // 候选清单里没有的名字走不到: 那是环境件(Default 侧件/名册存量), 解析时各回各家, 不进装载单
-    private static List<Meta> ExpandDependency(Meta root)
+    private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
+
+    // 下行依赖展开: 从 root 出发沿引用表把走得到的都收进来, 拓扑排好(被依赖的在前)。
+    // metas: 当前已解析到的所有 meta 清单
+    internal static List<Meta> Expand(Meta root, IReadOnlyDictionary<string, Meta> metas)
     {
         var index = new Dictionary<string, Meta>(NoCase);
-        foreach (var meta in AssemblyMetas.Values) index.TryAdd(meta.Name, meta);
+        foreach (var meta in metas.Values) index.TryAdd(meta.Name, meta);
 
         // root 自己的名字以 root 文件为准: 要装的就是这一份, 池子先见者是谁都盖不过它
         index[root.Name] = root;
 
         // 从 root 沿引用表收可达集
-        var reach = new Dictionary<string, Meta>(NoCase) { [root.Name] = root };
+        var reach = new Dictionary<string, Meta>(NoCase);
         var queue = new Queue<Meta>([root]);
         while (queue.Count > 0)
             foreach (var name in queue.Dequeue().Refs)

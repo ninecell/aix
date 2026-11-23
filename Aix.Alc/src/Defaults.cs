@@ -1,28 +1,22 @@
 ﻿using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
 namespace Aix.Alc;
 
-// 默认 ALC 一侧的程序集名单: 已经装进去的 + 部署清单解析出来的 + aix 所在目录扫出来的
-// 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸
-internal static class Defaults
+// 默认 ALC 一侧的程序集名单
+public static class Defaults
 {
-    private static readonly AssemblyLoadContext DefaultAlc = AssemblyLoadContext.Default;
+    private static readonly Lock Gate = new();
+    private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
+    private static readonly AssemblyLoadContext Alc = AssemblyLoadContext.Default;
+    private static readonly List<string> FrameworkDllNames = [];
 
-    // 检查待加载的程序集，确保里面不会出现已经被 Default ALC 加载过的程序集
-    public static void Reject(IEnumerable<Meta> items)
-    {
-        var taken = Names();
-        foreach (var item in items)
-            if (taken.Contains(item.Name))
-                throw new Exception(
-                    $"assembly '{item.Name}' ({item.File}) is already taken by the default AssemblyLoadContext, remove it from the manifest");
-    }
 
     // 使用默认 ALC 加载程序集
     public static Assembly LoadAssembly(string file)
     {
-        return DefaultAlc.LoadFromAssemblyPath(file);
+        return Alc.LoadFromAssemblyPath(file);
     }
 
     // 名字是否被默认 ALC 一侧占用, 装载对账(Audit)用
@@ -31,34 +25,101 @@ internal static class Defaults
         return Names().Contains(name);
     }
 
-    // 默认 ALC 一侧的全体名字, 三个来源并起来(宁可多报: 只要名字撞上就挡)
+    // 默认 ALC 一侧的全体名字
     private static HashSet<string> Names()
     {
         // 来源一: 已经装进默认 ALC 的, 兜住运行期动态装载的漏网
-        var names = AssemblyLoadContext.Default.Assemblies
+        var names = Alc.Assemblies
             // AssemblyName.Name 对已装程序集不会为空
             .Select(a => a.GetName().Name!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // 来源二(主力): TPA(Trusted Platform Assemblies) = 这个进程的部署清单, host 启动时照
-        // deps.json 解析出的全体(自己 + 全部依赖 + 框架件, 含第三方包)。默认 ALC 按名解析就查这张单子;
-        // deps.json 不在场时 host 退化为把 aix 所在目录整个并进 TPA, 那时来源三就冗余了(无害);
-        // 框架件大多是首次用到才装, 只查来源一的快照会漏(比如 System.Text.Json)
-        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)
-            foreach (var file in tpa.Split(';'))
-            {
-                if (file.Length == 0) continue;
-                names.Add(Path.GetFileNameWithoutExtension(file));
-            }
+        lock (Gate)
+        {
+            if (FrameworkDllNames.Count != 0) return [.. names, .. FrameworkDllNames];
 
-        // 来源三: aix 所在目录第一层的 dll, 不递归——libs/、apps/ 子目录里的件不归它管
-        // deps.json 在场时 TPA 只含依赖图上的件, 目录里多出来的野 dll 它看不见;
-        // 名单名字跟野 dll 撞上 = 同一个件部署到了两处, 该报
-        // Windows 下 *.dll 会捎带匹配 .dllx 这类长扩展名, 得再核一遍扩展名, 不然会误拒
-        foreach (var file in Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
-            if (file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-                names.Add(Path.GetFileNameWithoutExtension(file));
+            foreach (var file in FrameworkDlls())
+                FrameworkDllNames.Add(Path.GetFileNameWithoutExtension(file));
 
-        return names;
+            return [.. names, .. FrameworkDllNames];
+        }
+    }
+
+
+    // .NET 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
+    // 框架文件"清单(挂 FrameworkReference 后 ASP.NET 框架件全在里面,实测 316 件)。
+    // 装在哪、装了几个版本、DOTNET_ROOT 指到哪,启动器都已按 runtimeconfig 算好,
+    // 比自己扫目录猜布局可靠。TPA 拿不到的宿主退回扫目录的老办法
+    public static IEnumerable<string> FrameworkDlls()
+    {
+        // .NET runtime 的 dll
+        // 如 C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.11
+        // 包含 System.Runtime、System.Console、System.Linq…… 整个基础运行时面，无 ASP.NET、无第三方
+        // 使用 dotnet --list-runtimes 可以查看所有 runtime 列表
+        // 但具体某个进程启动时只会使用一个 runtime 版本
+        var runtime = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
+
+        // .NET 运行时 shared 目录下所有框架
+        // (指官方的“共享框架”（shared framework）, 就是上面 runtimeconfig.json 里 framework.name 那个东西：
+        //  由 dotnet 安装器装到机器全局、有官方名字、有自己独立版本线的一整套程序集)
+        // 如: Microsoft.AspNetCore.App, Microsoft.NETCore.App
+        // 版本倒序排，撞名时先进池先见者留（新版本赢）
+        var shared = SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll"));
+        var framework = runtime.Concat(shared);
+
+        var result = UniqueByName(framework);
+
+        // TPA: TRUSTED_PLATFORM_ASSEMBLIES
+        // 是 .NET 启动器在进程启动时按 runtimeconfig + deps.json 算好的“本进程实际要用的全部框架文件”清单。
+        // 优先用它，是因为机器装了哪些框架、装了几个版本、DOTNET_ROOT 指到哪，启动器都已经替你算过一遍，
+        // 比自己扫目录猜布局可靠。
+        var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
+        if (tpa is not string tpas) return result;
+
+        var files = tpas.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return files.Length == 0 ? result : files;
+    }
+
+
+    private static List<string> UniqueByName(IEnumerable<string> files)
+    {
+        return [.. files.DistinctBy(Path.GetFileNameWithoutExtension, NoCase)];
+    }
+
+    // TPA 拿不到时的退路:收集机器上全部共享框架目录。GetRuntimeDirectory() 形如
+    // <dotnet 根>/shared/Microsoft.NETCore.App/<版本>/,同级还住着 Microsoft.AspNetCore.App
+    // 等别的框架(各自可有多个版本);版本倒序,同名 dll 新版本先进池先见者留。
+    // 布局不标准就当没有:顶多少喂别的框架的件,NETCore.App 自己那份由 Scan 单独喂着
+    private static IEnumerable<string> SharedFrameworkDirs()
+    {
+        // GetRuntimeDirectory() 与 BaseDirectory 都带尾分隔符(实测),比较前先归一化;
+        // TrimEnd 同时保证下面的两级上溯不吃亏(带尾分隔符时 GetDirectoryName 会剥浅一层)
+        var runtime = RuntimeEnvironment.GetRuntimeDirectory()
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var app = AppContext.BaseDirectory
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // 自包含/单文件部署:运行时就住在 app 目录里,机器上没有共享框架目录可扫。
+        // 判据用"运行时目录是否就是 app 目录"这个部署性质,不认目录名——
+        // 框架名(Microsoft.NETCore.App)是产品偶发事实,布局才是本质
+        if (string.Equals(runtime, app, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal))
+            yield break;
+
+        // 框架依赖部署:运行时目录形如 <dotnet 根>/shared/<框架名>/<版本>/,
+        // 再上两级就是 shared 根,里面住着各框架(AspNetCore 等)的各版本
+        var shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
+        if (shared is null) yield break;
+
+        var dirs = new List<(Version Ver, string Path)>();
+        var options = new EnumerationOptions { IgnoreInaccessible = true };
+        foreach (var framework in Directory.EnumerateDirectories(shared, "*", options))
+        foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
+            if (Version.TryParse(Path.GetFileName(version), out var ver))
+                dirs.Add((ver, version));
+
+        dirs.Sort((a, b) => b.Ver.CompareTo(a.Ver));
+        foreach (var (_, path) in dirs)
+            yield return path;
     }
 }

@@ -1,9 +1,10 @@
-using Xunit;
 using Aix.Alc;
+using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// Defaults.Reject: 名单里出现默认 ALC(AssemblyLoadContext) 一侧的名字就报错
+// Defaults.Taken: 名字归默认 ALC 一侧(已装进 Default 的 + TPA/框架目录解析的)就占用,
+// 这些名字不许再进热更 ALC: 同名装两份, 同一个类型会变成两套, 跨界传参直接炸
 public class DefaultsTests
 {
     public DefaultsTests()
@@ -11,65 +12,28 @@ public class DefaultsTests
         Samples.RequireAll();
     }
 
-    // 造一个条目, 只有名字参与判断(版本/Mvid 两个佐证字段不进 Reject 的判断)
-    private static Meta Item(string name)
+    [Fact]
+    public void 占用_名字撞已装进默认ALC的()
     {
-        return new Meta(name, new Version(1, 0), Guid.Empty, $"D:/apps/{name}.dll", []);
+        // 来源一: 测试程序集自己就装在默认 ALC 里
+        Assert.True(Defaults.Taken("Aix.Alc.Tests"));
     }
 
     [Fact]
-    public void 拒收_名字撞已装进默认ALC的()
+    public void 占用_名字撞TPA里的框架件()
     {
-        // 测试程序集自己就装在默认 ALC 里(它同时也进了部署清单, 那条来源单独有测试钉)
-        var e = Assert.ThrowsAny<Exception>(() =>
-            Defaults.Reject([Item("Aix.Alc.Tests")]));
-        Assert.Contains("already taken", e.Message);
+        // 来源二: TPA(Trusted Platform Assemblies)/框架目录名单。
+        // 挑件有讲究: System.Runtime/System.Linq 这类早被测试框架装进 Default, 撞的是
+        // 来源一分不出来; 得挑本进程不会去用的框架件, 前置断言它确实没装,
+        // Taken 为真就只能来自框架名单这条来源
+        var name = "System.IO.Pipes.AccessControl";
+        Assert.DoesNotContain(name, AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name));
+        Assert.True(Defaults.Taken(name));
     }
 
     [Fact]
-    public void 拒收_名字撞测试目录下的dll()
+    public void 不占用_两侧来源都不认识的名字()
     {
-        // 得现拷一个"不在依赖清单里"的 dll 进测试目录, 才钉得住"目录扫描"这条来源:
-        // 现成的 xunit.core 也在依赖清单里, 拿它测不出这条来源干没干活。
-        // TPA 是进程启动时定死的, 后拷的文件只影响扫描, 试完删掉
-        var copy = Path.Combine(AppContext.BaseDirectory, "SampleC.dll");
-        File.Copy(Samples.C, copy, true);
-        try
-        {
-            var e = Assert.ThrowsAny<Exception>(() =>
-                Defaults.Reject([Item("SampleC")]));
-            Assert.Contains("already taken", e.Message);
-        }
-        finally
-        {
-            File.Delete(copy);
-        }
-    }
-
-    [Fact]
-    public void 拒收_名字撞框架自带的()
-    {
-        // TPA(Trusted Platform Assemblies, 部署清单解析出的名单) 是进程级数据,
-        // 塞个假名单进去试, 试完还原
-        const string key = "TRUSTED_PLATFORM_ASSEMBLIES";
-        var old = AppContext.GetData(key);
-        try
-        {
-            AppContext.SetData(key, "/usr/framework/System.NotExistsAnywhere.dll");
-            var e = Assert.Throws<Exception>(() =>
-                Defaults.Reject([Item("System.NotExistsAnywhere")]));
-            Assert.Contains("already taken", e.Message);
-        }
-        finally
-        {
-            AppContext.SetData(key, old);
-        }
-    }
-
-    [Fact]
-    public void 通过_三个来源都不认识的名字()
-    {
-        // 不抛就是通过
-        Defaults.Reject([Item("NoSuchAssemblyAnywhere")]);
+        Assert.False(Defaults.Taken("NoSuchAssemblyAnywhere"));
     }
 }

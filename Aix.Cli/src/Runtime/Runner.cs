@@ -61,7 +61,7 @@ public static partial class Runner
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
-        var asm = Registry.Require(cmd.Dll);
+        var asm = Assemblies.Require(cmd.Dll);
         var type = asm.GetType(cmd.TypeName) ??
                    throw new Exception($"command class '{cmd.TypeName}' not found in {cmd.Dll}");
         return Activator.CreateInstance(type, ctx) as Command

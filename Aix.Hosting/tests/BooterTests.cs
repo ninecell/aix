@@ -4,7 +4,6 @@ using Aix.Core;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
-using Aix.Hosting.Assemblies;
 
 namespace Aix.Hosting.Tests;
 
@@ -56,7 +55,7 @@ public class BooterTests
         var code = await run;
 
         Assert.Equal(0, code);
-        Assert.True(Registry.TryGet("SampleBoot", out _));
+        Assert.NotNull(Assemblies.Get("SampleBoot"));
 
         // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被依赖补全拉起,且排在它前面。
         // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)
@@ -67,8 +66,10 @@ public class BooterTests
     // 样例的启动顺序表:装载完成前拿不到,返回 null 让轮询等下一拍
     private static List<string>? TryOrder()
     {
-        var asm = Registry.Assemblies().FirstOrDefault(a => a.GetName().Name == "SampleBoot");
-        return (List<string>?)asm?.GetType("SampleBoot.BootOrder")?.GetProperty("Order")?.GetValue(null);
+        return (List<string>?)Assemblies.Get("SampleBoot")
+            ?.GetType("SampleBoot.BootOrder")
+            ?.GetProperty("Order")
+            ?.GetValue(null);
     }
 
     private static async Task WaitFor(Func<bool> done)

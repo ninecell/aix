@@ -14,13 +14,13 @@ public class DiscoverTests
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
-    // 扫描候选住在 Registry(进程级): 先清场再 Setup 目标目录, 每个测试各自独立。
-    // 清的是全进程状态——AixTests(不清场, Run 里增量 Setup)与本类同进程串行跑,
-    // 本类收尾后留在 Registry 里的是最后一次扫描的目录, Aix.Run 的 Setup 会把它盖回加法
+    // 扫描候选住在 Registry(进程级): 先清场再扫目标目录, 每个测试各自独立。
+    // 清的是全进程状态——AixTests(不清场, Run 里增量扫描)与本类同进程串行跑,
+    // 本类收尾后留在 Registry 里的是最后一次扫描的目录, Aix.Run 的扫描会把它盖回加法
     private static Dictionary<string, CommandInfo> ScanDirs(params string[] dirs)
     {
         Registry.Clear();
-        Registry.Setup(dirs);
+        Assemblies.Scan(dirs);
         return Discover.Scan();
     }
 

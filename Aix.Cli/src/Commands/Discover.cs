@@ -11,7 +11,7 @@ public static partial class Discover
     // 从 files 列表中获取 [Command] 列表
     public static Dictionary<string, CommandInfo> Scan()
     {
-        var files = Registry.Files;
+        var files = Assemblies.Files();
         // 使用 MetadataLoadContext 的原因在于:
         // [Command] 是开放给业务系统自行扩展的命令接口
         // 在扫描所有 [Command] 时为了避免业务侧的 dll 也被 Default ALC 加载从而导致在热更时无法释放
@@ -22,7 +22,7 @@ public static partial class Discover
         // 不落盘搜索、不借 Default ALC 里已加载的东西，名字不在 resolver 的字典里 = 解析直接失败
         // 当我们业务系统中使用了 .NET 框架中的模块(几乎是必然的)，MLC 要获取这些模块的信息时
         // 就必须知道去哪里加载这些模块，所以必须传完整的路径清单
-        var pool = files.Concat(Registry.DotnetFrameworkDlls());
+        var pool = files.Concat(Defaults.FrameworkDlls());
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
 
         var commands = new Dictionary<string, CommandInfo>();

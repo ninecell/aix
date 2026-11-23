@@ -5,13 +5,15 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// AssemblyContext: 一个 dll 一个 ALC, 依赖解析查 AddRef 注册进来的实例
+// AssemblyContext: 一个 dll 一个 ALC, 依赖解析经 Load 回调懒路由(查名册, 没有交默认 ALC)
 public class AssemblyContextTests
 {
     public AssemblyContextTests()
     {
         Samples.RequireAll();
     }
+
+    private static string DirA => Path.GetDirectoryName(Samples.A)!;
 
     // 反射调 SampleA.Alpha.UseBeta: 它用到 SampleB 的类型,
     // 只有走到这一步运行时才会解析 SampleB, 也就是唯一能触发 Load 路由的时机。
@@ -23,33 +25,51 @@ public class AssemblyContextTests
     }
 
     [Fact]
-    public void 路由_AddRef里有的_用注册那份不重装()
+    public void 路由_名册里有现役份_解析拿到它不重装()
     {
-        // SampleB 先装进它自己的 ALC; SampleA 的 ALC 用 AddRef 注册这份实例,
-        // 解析 SampleB 时拿到的是它, 不装第二份
-        var libAlc = new AssemblyContext(Meta.Read(Samples.B));
-        var asmB = libAlc.LoadFromAssemblyPath(Samples.B);
+        // 与 LoadTests 的分野: 那边走 Require 正门装根, 这里直接造 ALC 装载,
+        // 钉的是 Load 回调这条懒路由口——首次调用到 B 的代码时经名册把 B 带进来, 不装第二份
+        Registry.Clear();
+        try
+        {
+            Assemblies.Scan(DirA);
+            var alc = new AssemblyContext(Registry.GetMeta("SampleA")!);
+            var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
-        var alc = new AssemblyContext(Meta.Read(Samples.A));
-        alc.AddRef("SampleB", asmB);
-        var asmA = alc.LoadFromAssemblyPath(Samples.A);
+            Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
 
-        Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
-        // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, 还是 libs ALC 里那份
-        Assert.Single(alc.Assemblies);
-        Assert.Same(libAlc, AssemblyLoadContext.GetLoadContext(asmB));
+            // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, Load 回调给它另起了自己的 ALC
+            Assert.Single(alc.Assemblies);
+            var asmB = Registry.GetAssembly("SampleB");
+            var alcB = AssemblyLoadContext.GetLoadContext(asmB!)!;
+            Assert.NotSame(alc, alcB);
+            Assert.True(alcB.IsCollectible);
+            Assert.Single(alcB.Assemblies);
+        }
+        finally
+        {
+            Registry.Clear();
+        }
     }
 
     [Fact]
-    public void 路由_AddRef里没有的_交默认ALC去解析()
+    public void 路由_名册里没有的_交默认ALC去解析()
     {
-        // 没注册 SampleB: 路由返回 null 交给默认 ALC;
+        // 名册里没有 SampleB(不扫不装): Load 返回 null 交给默认 ALC;
         // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 以找不到告终
-        var alc = new AssemblyContext(Meta.Read(Samples.A));
-        var asmA = alc.LoadFromAssemblyPath(Samples.A);
+        Registry.Clear();
+        try
+        {
+            var alc = new AssemblyContext(Meta.Read(Samples.A));
+            var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
-        var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
-        Assert.IsType<FileNotFoundException>(e.InnerException);
-        Assert.Contains("SampleB", e.InnerException.Message);
+            var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
+            Assert.IsType<FileNotFoundException>(e.InnerException);
+            Assert.Contains("SampleB", e.InnerException!.Message);
+        }
+        finally
+        {
+            Registry.Clear();
+        }
     }
 }

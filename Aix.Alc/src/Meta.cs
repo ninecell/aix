@@ -23,9 +23,21 @@ public sealed record Meta(
     // 只能用来获取基本数据，不能用来做类型创建等事情
     // Assembly MetadataAssembly,
 
-    // assembly 的依赖(全)
+    // assembly 的直接依赖
     string[] Refs)
 {
+    public bool Equals(Meta? other)
+    {
+        return other is not null
+               && string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase)
+               && Mvid == other.Mvid;
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Name), Mvid);
+    }
+
     // 从给定的文件中读取程序集的基本信息
     // 利用 PEReader 从元数据中读，并不会真正加载 Assembly 程序集
     internal static Meta Read(string file)

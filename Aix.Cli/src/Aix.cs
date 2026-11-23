@@ -47,7 +47,7 @@ internal static partial class Aix
 
         try
         {
-            Registry.Setup(AppContext.BaseDirectory, basedir);
+            Assemblies.Scan(AppContext.BaseDirectory, basedir);
             var commands = Discover.Scan();
             var ctx = new Context(basedir, commands, words, options);
 

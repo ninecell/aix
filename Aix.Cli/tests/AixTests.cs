@@ -505,7 +505,7 @@ public class AixTests
         }
 
         // 装的是名册(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
-        Assert.True(Registry.TryGet("SampleHot", out _));
+        Assert.NotNull(Registry.GetAssembly("SampleHot"));
         Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies,
             a => a.GetName().Name == "SampleHot");
     }
