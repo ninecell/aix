@@ -11,6 +11,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Deterministic>true</Deterministic>
+    <!-- 将 pdb 信息打包在 dll 中, 可以支持 ALC.LoadFromStream() 时异常堆栈中显示行号 -->
+    <DebugType>embedded</DebugType>
     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
   </PropertyGroup>
 
@@ -37,8 +39,6 @@
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/ninecell/aix</PackageProjectUrl>
     <PackageTags>actor;game-server;aix</PackageTags>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- 闭源项目暂不向任何 NuGet 仓库发布。 -->
   </PropertyGroup>

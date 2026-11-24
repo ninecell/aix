@@ -38,7 +38,6 @@ dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
 # apps 只放 demo 自己的 dll——它的依赖全在 libs, 装载管线会把引用路由过去;
 # 多拷一个依赖 dll 进 apps, 扫描去重就分不清该用哪份了
 cp "$app/Aix.Demo.dll" "$out/apps/"
-cp "$app/Aix.Demo.pdb" "$out/apps/" 2>/dev/null || true
 
 # conf 下的 toml 全部跟走: demo.toml 之外还有编排器 .Config 桶附带的配置文件(如 agent.toml)
 cp "$here"/conf/*.toml "$out/conf/"
