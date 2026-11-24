@@ -6,17 +6,41 @@
   -->
 
   <PropertyGroup>
+    <!-- 目标框架：所有项目都按 .NET 10 编译、运行。个别项目要用别的版本，在自己的 .csproj 里覆盖。 -->
     <TargetFramework>net10.0</TargetFramework>
+    <!--
+      C# 语言版本：用当前 SDK 支持的最新正式版（不含预览特性）。
+      不写时按目标框架定（net10.0 是 C# 14）；写 latest 的区别是装了更新的 SDK 后能直接用上新语法。
+    -->
     <LangVersion>latest</LangVersion>
+    <!--
+      自动给每个源文件加上常用的 using，文件里不用再写：
+      System、System.IO、System.Linq、System.Collections.Generic、System.Net.Http、System.Threading、System.Threading.Tasks。
+    -->
     <ImplicitUsings>enable</ImplicitUsings>
+    <!--
+      可空引用类型检查：引用类型默认不允许为 null，可能为 null 的要写成 string? 这样；
+      编译器在可能拿到 null 的地方给警告（是警告，不是编译错误）。
+    -->
     <Nullable>enable</Nullable>
+    <!--
+      确定性编译：源码、依赖、编译所在目录都相同时，编出的 dll 每个字节都相同（不写编译时间，
+      模块编号 MVID 由内容算出而不是随机生成），所以 MVID 可以当 dll 内容的指纹用。SDK 项目默认就是 true，这里写明。
+    -->
     <Deterministic>true</Deterministic>
     <!-- 将 pdb 信息打包在 dll 中, 可以支持 ALC.LoadFromStream() 时异常堆栈中显示行号 -->
     <DebugType>embedded</DebugType>
+    <!--
+      只对 Visual Studio 生效：项目本身没变、只是引用的项目产物变了时，VS 直接复制文件，不再跑一遍 MSBuild。
+      dotnet 命令行构建不受影响。
+    -->
     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
   </PropertyGroup>
 
-  <!-- 每个项目提交 packages.lock.json，固定直接与间接依赖的版本；验证时使用 locked mode。 -->
+  <!--
+    还原 NuGet 包时生成 packages.lock.json，记下直接依赖和间接依赖的确切版本；每个项目都把它提交进仓库，
+    各台机器还原出的版本完全一样。验证时用锁定模式还原（dotnet restore 加 locked-mode 参数）：锁文件和项目依赖对不上就直接失败。
+  -->
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
@@ -31,14 +55,25 @@
 
   <!-- 可打包项目的公共元数据；打包不等于发布到 NuGet。 -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <!-- 包作者，写进 .nupkg 的元数据。 -->
     <Authors>ninecell</Authors>
+    <!-- 公司名，写进 dll 的文件属性。 -->
     <Company>ninecell</Company>
+    <!-- 产品名，写进 dll 的文件属性。 -->
     <Product>Aix</Product>
+    <!-- 版权声明，写进 dll 的文件属性和 .nupkg 的元数据。 -->
     <Copyright>Copyright © ninecell</Copyright>
+    <!-- 源码仓库的地址和类型，写进 .nupkg 的元数据。 -->
     <RepositoryUrl>https://github.com/ninecell/aix</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <!-- 项目主页地址，写进 .nupkg 的元数据。 -->
     <PackageProjectUrl>https://github.com/ninecell/aix</PackageProjectUrl>
+    <!-- 包的标签，用分号分隔，在 NuGet 上搜索时用。 -->
     <PackageTags>actor;game-server;aix</PackageTags>
+    <!--
+      配合 SourceLink：仓库里的源文件，调试器按 pdb 里记的地址去 GitHub 取；
+      git 没有跟踪的源文件（比如编译时生成的 .cs）取不到，就把它们的内容直接存进 pdb。
+    -->
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- 闭源项目暂不向任何 NuGet 仓库发布。 -->
   </PropertyGroup>
@@ -53,7 +88,9 @@
     <MinVerDefaultPreReleaseIdentifiers>aix.0</MinVerDefaultPreReleaseIdentifiers>
   </PropertyGroup>
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <!-- 按 git tag 自动算版本号，写进 dll 和包。PrivateAssets="all"：只在编译时用，不会变成引用方的依赖。 -->
     <PackageReference Include="MinVer" PrivateAssets="all"/>
+    <!-- 把源码在 GitHub 上的位置（仓库地址 + 提交号）写进 pdb，调试时能取到对应版本的源码。同样只在编译时用。 -->
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all"/>
   </ItemGroup>
 
