@@ -11,3 +11,23 @@
 - 与机器体检(doctor:dotnet 版本/manifest 完整性)可合并成同一条命令两个动作,一起设计。
 
 2026-11-02 记录,源自 demo 观察场的重复 dll 发现与打包一致性讨论。
+
+## `aix build / release / patch / watch` 内置编译、构建命令(研究必要性和做法)
+
+主要目的:编译、发版、打补丁、开发时监视都走 aix 自己的命令,先检查必要的编译属性有没有设对,再去调 dotnet。
+设错了往往不报错,要到运行时才露出来,比如:
+
+- `<DebugType>embedded</DebugType>`:业务 dll 读进内存装载时,异常堆栈要靠它才有行号;
+- 开发环境原地更新要求业务工程用 Debug 编译,进程启动前设好 `DOTNET_MODIFIABLE_ASSEMBLIES=debug`;
+- 写在 Directory.Build.props 里、带 `IsPackable` 条件的属性组不会生效(条件求值时 `IsPackable` 还没有默认值),
+  现在仓库里那组打包元数据就是这样,没有任何报错。
+
+要研究的:
+
+- **必要性**:哪些检查用 dotnet 自带的办法就够(Directory.Build.props 统一设、Directory.Build.targets 里加一个不满足就报错的检查),
+  哪些非得 aix 命令来做;
+- **读最终生效值的办法**:`dotnet msbuild <项目> -getProperty:<名字>` 只求值不编译,能拿到每个项目最终生效的属性值;
+- 四个命令各自做什么、和 `dotnet build/publish/watch` 是什么关系(包一层还是自己实现);patch 依赖热更工具链,见仓库根目录 TODO.md;
+- 和上面的 `aix check` 一起设计:一个检查编译设置,一个检查部署产物。
+
+2026-11-24 记录,源自热更方案探究与 Directory.Build.props 调整。
