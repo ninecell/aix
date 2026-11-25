@@ -36,6 +36,11 @@ internal static class Actions
                 if (arg.MemberName == "Desc")
                     desc = (string)arg.TypedValue.Value!;
 
+            // 泛型方法没有命令行形态:执行侧调用时定不了泛型参数,Invoke 直接炸,扫描期就拦
+            if (m.IsGenericMethodDefinition)
+                throw new Exception(
+                    $"{type.FullName}.{m.Name}: action must be a non-generic method");
+
             if (!Params.IsIntOrTaskInt(m.ReturnType))
                 throw new Exception(
                     $"{type.FullName}.{m.Name}: action must return int or Task<int>");
@@ -43,6 +48,15 @@ internal static class Actions
             actions.Add(new ActionInfo(m.Name, desc, Params.Resolve(type, m))
                 { Default = def });
         }
+
+        // 同名动作(重载、仅大小写不同)报错:动作名是命令行敲的词,命令行分不出它们;
+        // help 的参数表与执行时绑定的方法也会各挑各的重载,对不上。
+        // 两个拼写都报出来:大小写变体时另一个长什么样得让写的人看见
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in actions)
+            if (!seen.TryAdd(a.Name, a.Name))
+                throw new Exception(
+                    $"command '{name}' has duplicate action '{seen[a.Name]}' and '{a.Name}'");
 
         // 动作可以为空:分组节点只有子命令(BuildTree 那边查"既无动作又无子命令"的空节点)
         var defaults = actions.Where(a => a.Default).ToList();

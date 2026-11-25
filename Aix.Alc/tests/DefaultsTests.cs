@@ -17,6 +17,8 @@ public class DefaultsTests
     {
         // 来源一: 测试程序集自己就装在默认 ALC 里
         Assert.True(Defaults.Taken("Aix.Alc.Tests"));
+        // 名单比较器全库 NoCase, 大小写变体也要认(默认比较器的坑钉死)
+        Assert.True(Defaults.Taken("aix.alc.tests"));
     }
 
     [Fact]
@@ -29,6 +31,8 @@ public class DefaultsTests
         var name = "System.IO.Pipes.AccessControl";
         Assert.DoesNotContain(name, AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name));
         Assert.True(Defaults.Taken(name));
+        // 同上: 框架名单并进来后也走 NoCase
+        Assert.True(Defaults.Taken(name.ToLowerInvariant()));
     }
 
     [Fact]

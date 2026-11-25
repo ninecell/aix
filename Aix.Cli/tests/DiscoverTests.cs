@@ -52,8 +52,8 @@ public class DiscoverTests
         var names = ScanMine().Select(c => c.Name).ToHashSet();
         Assert.Equal(
             [
-                "bare", "group-demo", "inner", "leaf-a", "leaf-b", "mixed-demo",
-                "no-default", "parented", "start-demo", "types-demo", "words-demo"
+                "bare", "ctor-boom", "group-demo", "inner", "leaf-a", "leaf-b", "mixed-demo",
+                "no-default", "overload", "parented", "start-demo", "types-demo", "words-demo"
             ],
             names);
     }
@@ -63,7 +63,7 @@ public class DiscoverTests
     {
         var cmd = Find("start-demo");
         Assert.Equal("演示命令", cmd.Desc);
-        Assert.Equal("Aix.Cli.Tests.DiscoverTests+CmdFull", cmd.TypeName);
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+CmdFull", cmd.Classname);
         Assert.Equal(typeof(DiscoverTests).Assembly.Location, cmd.Dll,
             true);
     }
@@ -111,7 +111,7 @@ public class DiscoverTests
     {
         // static class 在 IL 里就是抽象的:不带动作的节点永不实例化,不需要构造函数,照常登记
         var cmd = Find("group-demo");
-        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group", cmd.TypeName);
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group", cmd.Classname);
         Assert.Empty(cmd.Actions);
     }
 
@@ -121,7 +121,7 @@ public class DiscoverTests
         var group = Find("group-demo");
         // 子命令按名字排序;嵌套来的与 Parent 来的混在同一棵子树里不分先后
         Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Subs.Select(s => s.Name));
-        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group+LeafA", group.Subs[0].TypeName);
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Group+LeafA", group.Subs[0].Classname);
         // 完整路径:根节点等于自己,子节点是"父路径 + 空格 + 自己"
         Assert.Equal("group-demo", group.Path);
         Assert.Equal("group-demo leaf-a", group.Subs[0].Path);
@@ -134,7 +134,7 @@ public class DiscoverTests
         var commands = ScanDirs(TestDir);
         Assert.DoesNotContain("parented", commands.Keys);
         var parented = Find("parented");
-        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Parented", parented.TypeName);
+        Assert.Equal("Aix.Cli.Tests.DiscoverTests+Parented", parented.Classname);
         Assert.Equal("group-demo parented", parented.Path);
     }
 
@@ -145,6 +145,18 @@ public class DiscoverTests
         Assert.Equal(["Run"], cmd.Actions.Select(a => a.Name));
         Assert.Equal(["inner"], cmd.Subs.Select(s => s.Name));
         Assert.Equal("mixed-demo inner", cmd.Subs[0].Path);
+    }
+
+    [Fact]
+    public void 扫描_同名重载只认带注解的方法()
+    {
+        // [Action] 只标在带参重载上:动作表只此一条,同名无参重载与静态同名方法都不是动作;
+        // 执行侧按同一口径挑方法(见 AixTests 运行_同名重载绑定带注解的方法)
+        var cmd = Find("overload");
+        var run = Assert.Single(cmd.Actions);
+        Assert.Equal(("Run", true), (run.Name, run.Default));
+        var arg = Assert.Single(run.Args);
+        Assert.Equal(("x", "int", true), (arg.Name, arg.Type, arg.Required));
     }
 
     [Fact]
@@ -183,12 +195,12 @@ public class DiscoverTests
     public void 扫描_内建命令来自exe旁目录()
     {
         var commands = ScanDirs(TestDir);
-        Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
-        Assert.Contains(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Version");
+        Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+        Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Version");
 
         // Help 的动作只有一个 string[] 参数:'aix help server' 的路径词由分发翻译成重复的
         // --commands 选项进来(直接敲 --commands=server 也一样);没给 = 空数组 = 根清单
-        var help = commands.Values.Single(c => c.TypeName == "Aix.Cli.Commands.Help");
+        var help = commands.Values.Single(c => c.Classname == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
         var arg = Assert.Single(action.Args);
         Assert.Equal(("commands", "command names", "string[]", false),
@@ -206,7 +218,7 @@ public class DiscoverTests
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "apps", "aix.dll"));
             var commands = ScanDirs(dir);
             Assert.Contains(commands.Values, c =>
-                c.TypeName == "Aix.Cli.Commands.Help"
+                c.Classname == "Aix.Cli.Commands.Help"
                 && c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
@@ -227,7 +239,7 @@ public class DiscoverTests
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(sub, "aix.dll"));
             var commands = ScanDirs(TestDir);
             Assert.Contains(commands.Values, c => c.Name == "start-demo");
-            Assert.Single(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -245,7 +257,7 @@ public class DiscoverTests
             // exe 旁与部署目录各放着一份 aix.dll(同名同类): 候选只认一份, 命令不重报
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
             var commands = ScanDirs(TestDir, dir);
-            Assert.Single(commands.Values, c => c.TypeName == "Aix.Cli.Commands.Help");
+            Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
         }
         finally
         {
@@ -392,6 +404,42 @@ public class DiscoverTests
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 
+    // ---------- 同名动作/同名参数:错误夹具不带 [Command](整份扫描看不见它),直接喂解析器 ----------
+
+    [Fact]
+    public void 解析_同名动作的重载报错()
+    {
+        // 动作名是命令行敲的词,命令行分不出重载;两个拼写都报出来(重载时两边同名)
+        var e = Assert.Throws<Exception>(() => Actions.Resolve(typeof(DupActions), "dup"));
+        Assert.Contains("duplicate action 'Run' and 'Run'", e.Message);
+    }
+
+    [Fact]
+    public void 解析_仅大小写不同的动作名报错()
+    {
+        // Run 与 RUN 在忽略大小写的命令行里是同一个词;消息里两个拼写都有
+        var e = Assert.Throws<Exception>(() => Actions.Resolve(typeof(DupCaseActions), "dup"));
+        Assert.Contains("duplicate action", e.Message);
+        Assert.Contains("RUN", e.Message);
+    }
+
+    [Fact]
+    public void 解析_仅大小写不同的参数名报错()
+    {
+        // 参数名是 --key,选项袋大小写不敏感,x 与 X 会抢同一个键
+        var m = typeof(DupParams).GetMethod("Run")!;
+        var e = Assert.Throws<Exception>(() => Params.Resolve(typeof(DupParams), m));
+        Assert.Contains("duplicate parameter 'x' and 'X'", e.Message);
+    }
+
+    [Fact]
+    public void 解析_泛型动作方法报错()
+    {
+        // 泛型方法执行侧定不了泛型参数,Invoke 直接炸;与开放泛型参数一样按扫描错拦
+        var e = Assert.Throws<Exception>(() => Actions.Resolve(typeof(GenericActions), "generic"));
+        Assert.Contains("must be a non-generic method", e.Message);
+    }
+
     // ---------- 夹具:只活在本测试 dll 里的样例命令(扫描+执行两用,须 public 可构造) ----------
 
     [Command("start-demo", Desc = "演示命令")]
@@ -518,6 +566,47 @@ public class DiscoverTests
         }
     }
 
+    // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
+    // 须拆开还原成业务自己的异常(与动作里的异常同一处理)(执行侧专用,扫描不碰构造)
+    [Command("ctor-boom")]
+    public sealed class CmdCtorBoom : Command
+    {
+        public CmdCtorBoom(Context ctx) : base(ctx)
+        {
+            throw new InvalidOperationException("ctor boom");
+        }
+
+        [Action(true)]
+        public int Run()
+        {
+            return 0;
+        }
+    }
+
+    // 同名重载夹具:[Action] 只标在带参重载上——同名无参重载与静态同名方法都不是动作,
+    // 扫描侧忽略它们,执行侧也按注解挑方法(扫描+执行两用)
+    [Command("overload")]
+    public sealed class CmdOverload(Context ctx) : Command(ctx)
+    {
+        public int Run()
+        {
+            WriteLine("plain run");
+            return 0;
+        }
+
+        public static int Run(string helper)
+        {
+            return 0;
+        }
+
+        [Action(true, Desc = "带参重载才是动作")]
+        public int Run(int x)
+        {
+            WriteLine($"run x={x}");
+            return 0;
+        }
+    }
+
     // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
     [Command("mixed-demo", Desc = "混合")]
     public sealed class Mixed(Context ctx) : Command(ctx)
@@ -538,6 +627,55 @@ public class DiscoverTests
                 WriteLine("inner run");
                 return 0;
             }
+        }
+    }
+
+    // ---------- 错误夹具:不带 [Command],扫描看不见,只喂给解析器(不然扫描测试全被毒死) ----------
+
+    public sealed class DupActions
+    {
+        [Action(true)]
+        public int Run()
+        {
+            return 0;
+        }
+
+        [Action(false)]
+        public int Run(int x)
+        {
+            return 0;
+        }
+    }
+
+    public sealed class DupCaseActions
+    {
+        [Action(true)]
+        public int Run()
+        {
+            return 0;
+        }
+
+        [Action(false)]
+        public int RUN()
+        {
+            return 0;
+        }
+    }
+
+    public sealed class DupParams
+    {
+        public int Run(int x, int X)
+        {
+            return 0;
+        }
+    }
+
+    public sealed class GenericActions
+    {
+        [Action(true)]
+        public int Run<T>(int x)
+        {
+            return 0;
         }
     }
 }

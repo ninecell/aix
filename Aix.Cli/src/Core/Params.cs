@@ -43,6 +43,13 @@ internal static class Params
                 select new ArgInfo(p.Name!, desc, alias, required, def, isArray))
             .ToList();
 
+        // 同名参数(仅大小写不同)报错:参数名是 --key,选项袋大小写不敏感,x 与 X 会抢同一个键
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in args)
+            if (!seen.TryAdd(a.Name, a.Name))
+                throw new Exception(
+                    $"{type.FullName}.{m.Name}: duplicate parameter '{seen[a.Name]}' and '{a.Name}'");
+
         // 参数按名字排好:将来无论谁显示,顺序都是定的
         args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return args;

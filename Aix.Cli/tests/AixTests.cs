@@ -116,6 +116,18 @@ public class AixTests
     }
 
     [Fact]
+    public async Task 运行_同名重载绑定带注解的方法()
+    {
+        // [Action] 只标在 Run(int x) 上:help 列 --x,执行也挑同一个方法绑——
+        // 同名无参重载、静态同名方法都不是动作,不参与绑定
+        //(修前:执行侧按名字拿第一个方法,绑到无参重载上,--x=5 报 unknown option)
+        var (exitCode, stdout, stderr) = await Run("overload", "--x=5");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("run x=5", stdout);
+    }
+
+    [Fact]
     public async Task 运行_缺必填选项报用法错()
     {
         var (exitCode, stdout, stderr) = await Run("start-demo", "kickoff");
@@ -152,6 +164,18 @@ public class AixTests
         // 一行 = 异常类型 + 消息,不带堆栈(堆栈帧以缩进的 at 开头)
         Assert.Contains("aix: InvalidOperationException: boom", stderr);
         Assert.DoesNotContain("   at ", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_构造函数抛异常报真实异常()
+    {
+        // 造实例也走反射,异常同样被裹进 TargetInvocationException:拆开还原,
+        // 报业务自己的类型与消息,不是"Exception has been thrown by ..."一句废话
+        var (exitCode, stdout, stderr) = await Run("ctor-boom");
+        Assert.Equal((int)Command.Error, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains("aix: InvalidOperationException: ctor boom", stderr);
+        Assert.DoesNotContain("TargetInvocationException", stderr);
     }
 
     [Fact]
@@ -209,7 +233,7 @@ public class AixTests
         var (exitCode, stdout, stderr) = await Run("help", "bogus");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("unknown command 'bogus'", stderr);
+        Assert.Contains("unknown command or action 'bogus'", stderr);
     }
 
     [Fact]
@@ -265,7 +289,9 @@ public class AixTests
         var (exitCode, stdout, stderr) = await Run("help", "--commands=words-demo");
         Assert.Equal((int)Command.Ok, exitCode);
         Assert.Empty(stderr);
-        Assert.Contains("Usage: aix words-demo <action> [options]", stdout);
+        Assert.Contains("Usage: aix words-demo [options]", stdout);
+        // 命令没写 Desc:sole 页拿动作的 Desc(回声)顶上
+        Assert.Contains("回声", stdout);
 
         // 混着来也行:手敲 --commands 在前、翻译的路径词在后追加(help 特例,顺序是追加不是排序)
         var (code2, out2, _) = await Run("help", "--commands=group-demo", "leaf-a");
@@ -284,6 +310,67 @@ public class AixTests
         var (code2, _, err2) = await Run("help", "--path=start-demo");
         Assert.Equal(2, code2);
         Assert.Contains("unknown option --path", err2);
+    }
+
+    [Fact]
+    public async Task 运行_help路径末段是动作给动作用法页()
+    {
+        // aix help server start 同款:路径最后一段落到动作,整页只说这一条动作
+        var (exitCode, stdout, stderr) = await Run("help", "start-demo", "kickoff");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix start-demo Kickoff [options]", stdout);
+        Assert.Contains("踢人下线", stdout);
+        Assert.Contains("--userid", stdout);
+        // 只含这一个动作的选项,没有 "Options for ..." 分段
+        Assert.DoesNotContain("Options for", stdout);
+
+        // 子命令下钻后再落动作也行;路径段与动作段都忽略大小写(页里用声明名)
+        var (code2, out2, err2) = await Run("help", "GROUP-DEMO", "leaf-a", "RUN");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("Usage: aix group-demo leaf-a Run [options]", out2);
+    }
+
+    [Fact]
+    public async Task 运行_help路径末段对不上子命令和动作报错()
+    {
+        var (exitCode, _, stderr) = await Run("help", "start-demo", "bogus");
+        Assert.Equal(2, exitCode);
+        Assert.Contains("unknown command or action 'start-demo bogus'", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_单默认动作命令的页不教敲动作词()
+    {
+        // 整条命令就是单个默认动作:动作词永远不用敲,页里不占位也不列动作(help 自己就长这样)
+        var (exitCode, stdout, stderr) = await Run("help", "help");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("Usage: aix help [options]", stdout);
+        Assert.Contains("print this usage", stdout);
+        Assert.Contains("Options:", stdout);
+        Assert.Contains("--commands", stdout);
+        Assert.DoesNotContain("ShowUsage", stdout);
+
+        // aix --help 的报错附的就是这页:同样不带 ShowUsage
+        var (code2, _, err2) = await Run("--help");
+        Assert.Equal((int)Command.Invalid, code2);
+        Assert.Contains("unknown option --help", err2);
+        Assert.Contains("Usage: aix help [options]", err2);
+        Assert.DoesNotContain("ShowUsage", err2);
+
+        // help 自己的动作词敲不出调用形态(aix help ShowUsage 跑不通):末段是它的
+        // 动作词时退回整命令页,不印教人敲错的 Usage 行;拼错的词不享受退回,照常报未知
+        var (code3, out3, err3) = await Run("help", "help", "ShowUsage");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("Usage: aix help [options]", out3);
+        Assert.DoesNotContain("Usage: aix help ShowUsage", out3);
+
+        var (code4, _, err4) = await Run("help", "help", "bogus");
+        Assert.Equal((int)Command.Invalid, code4);
+        Assert.Contains("unknown command or action 'help bogus'", err4);
     }
 
     // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
@@ -364,7 +451,7 @@ public class AixTests
         var (exitCode, stdout, stderr) = await Run("help", "group-demo", "leaf-a");
         Assert.Equal((int)Command.Ok, exitCode);
         Assert.Empty(stderr);
-        Assert.Contains("Usage: aix group-demo leaf-a <action> [options]", stdout);
+        Assert.Contains("Usage: aix group-demo leaf-a [options]", stdout);
     }
 
     [Fact]
@@ -385,9 +472,9 @@ public class AixTests
         Assert.Contains("  group-demo  分组 (subs: leaf-a, leaf-b, parented)", stdout);
         Assert.Contains("  no-default  无默认动作 (actions: Alpha, Beta)", stdout);
         Assert.Contains("  help        print this usage", stdout);
-        // 右列为空的行不垫尾随空格
+        // 右列为空的行不垫尾随空格;words-demo 命令没写 Desc,根清单拿 sole 动作的 Desc 顶上
         var lines = stdout.Split(Environment.NewLine);
-        Assert.Contains("  words-demo", lines);
+        Assert.Contains("  words-demo  回声", lines);
         Assert.Contains("  bare", lines);
 
         // 用法页:子命令与动作两节共用一列(inner 5 列/Run 3 列 → 列宽 7),描述起点上下对齐
@@ -449,6 +536,15 @@ public class AixTests
         var (code6, _, err6) = await Run("types-demo", "--mode=99999999999999999999");
         Assert.Equal(2, code6);
         Assert.Contains("(expected: Debug|Release)", err6);
+
+        // 在范围内的数字与逗号组合:Enum.Parse 认它们,命令行不认——只按名字绑
+        var (code7, _, err7) = await Run("types-demo", "--mode=99");
+        Assert.Equal(2, code7);
+        Assert.Contains("invalid value '99' for option --mode", err7);
+
+        var (code8, _, err8) = await Run("types-demo", "--mode=Debug,Release");
+        Assert.Equal(2, code8);
+        Assert.Contains("invalid value 'Debug,Release' for option --mode", err8);
     }
 
     [Fact]
@@ -518,5 +614,29 @@ public class AixTests
         var (exitCode, _, _) = await Run("help");
         Assert.Equal(0, exitCode);
         Assert.Equal(before, Registry.Assemblies().Count);
+    }
+
+    [Fact]
+    public async Task 运行_业务目录扫描失败降为一行警告内建命令照常()
+    {
+        // basedir 扫描出错不再整个报废:一行警告后 help/version(exe 旁目录已扫进)照常能用,
+        // 业务命令从缺
+        var dir = Path.Combine(Path.GetTempPath(), "aix-scanfail-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "bad.dll"), "not a managed dll");
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
+        Environment.SetEnvironmentVariable("BASEDIR", dir);
+        try
+        {
+            var (exitCode, stdout, stderr) = await Run("version");
+            Assert.Equal(0, exitCode);
+            Assert.Matches(SemVerStart, stdout.Trim());
+            Assert.Contains("command scan failed", stderr);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            Directory.Delete(dir, true);
+        }
     }
 }

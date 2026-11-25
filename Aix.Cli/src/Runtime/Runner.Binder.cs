@@ -34,15 +34,21 @@ public static partial class Runner
             else
             {
                 throw new UsageException(
-                    $"missing required option --{p.Name} for '{cmd.Path} {action.Name}'", cmd);
+                    $"missing required option --{p.Name} for '{Scope(cmd, action)}'", cmd);
             }
         }
 
         foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
-            throw new UsageException($"unknown option --{key} for '{cmd.Path} {action.Name}'", cmd);
+            throw new UsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
         return args;
     }
 
+    // 错误消息里的定位:多动作命令带上动作名消歧;单动作命令只有一份选项,
+    // 没有可消歧的对象,带动作名只是噪音
+    private static string Scope(CommandInfo cmd, ActionInfo action)
+    {
+        return cmd.Actions.Count == 1 ? cmd.Path : $"{cmd.Path} {action.Name}";
+    }
 
     // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错。
     // 数组:重复键逐个转换再装袋(元素走同一套标量规则),不做任何分隔符拆分;
@@ -66,20 +72,17 @@ public static partial class Runner
     private static object ConvertScalar(CommandInfo cmd, ParameterInfo p, Type t, string raw)
     {
         if (t == typeof(string)) return raw;
-        // 枚举按名字绑,大小写不敏感(与命令/动作/选项同一口径);敲错时把合法值报出来
+        // 枚举只按名字绑,大小写不敏感(与命令/动作/选项同一口径)。数字值与逗号组合
+        // (Enum.Parse 都吃)没有命令行形态,一律按敲错值报出合法值
         if (t.IsEnum)
-            try
-            {
-                return Enum.Parse(t, raw, true);
-            }
-            // 名字对不上/空串 = ArgumentException;数字值超出底子类型范围 = OverflowException
-            // (Enum.Parse 不抛 FormatException)——都是敲错值,按用法错报合法值
-            catch (Exception e) when (e is ArgumentException or OverflowException)
-            {
+        {
+            var names = Enum.GetNames(t);
+            var hit = names.FirstOrDefault(n => string.Equals(n, raw, StringComparison.OrdinalIgnoreCase));
+            if (hit is null)
                 throw new UsageException(
-                    $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", Enum.GetNames(t))})",
-                    cmd);
-            }
+                    $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", names)})", cmd);
+            return Enum.Parse(t, hit);
+        }
 
         if (t == typeof(int)
             && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;

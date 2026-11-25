@@ -27,8 +27,7 @@ public static partial class Discover
 
         // 命令路径按空格分段(入口下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
         if (name.Any(char.IsWhiteSpace))
-            throw new Exception(
-                $"command name '{name}' ({type.FullName}) must not contain whitespace");
+            throw new Exception($"command name '{name}' ({type.FullName}) must not contain whitespace");
 
         var actions = Actions.Resolve(type, name);
 

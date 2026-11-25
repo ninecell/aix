@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 开发件：开发阶段的工具集——项目编译、项目模板等。 -->
+
+  <PropertyGroup>
+    <Description>Aix 开发阶段的工具集：项目编译、项目模板等</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Dev.Tests"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 编译用、不拷贝：和 Aix.Hosting 同款理由——aix.exe 进程里 aix.dll 已在加载表，
+         输出目录里的副本是死文件，部署树里多一份就多一分"哪份生效/该更哪份"的歧义 -->
+    <ProjectReference Include="..\..\Aix.Cli\src\Aix.Cli.csproj" Private="false"/>
+  </ItemGroup>
+
+</Project>

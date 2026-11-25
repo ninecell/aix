@@ -9,14 +9,23 @@ internal static class Usage
 {
     public static string Build(CommandInfo cmd)
     {
+        // 整条命令就是单个默认动作(Sole):动作词永远不用敲,不占 Usage 行的位、
+        // 不列动作节(没有可挑的,列了只有噪音);
+        // 命令没写 Desc 时拿动作的 Desc 顶上——单动作命令的说明通常写在动作上
+        var sole = cmd.Sole;
+
         // Usage 行的下一个词:叶子命令是动作;分组节点可能是子命令也可能是动作,两边都写
-        var next = cmd.Subs.Count == 0
-            ? "<action>"
-            : cmd.Actions.Count > 0
-                ? "<sub command or action>"
-                : "<sub command>";
-        var lines = new List<string?> { $"Usage: aix {cmd.Path} {next} [options]" };
-        if (cmd.Desc != "") lines.Add(cmd.Desc);
+        var next = "";
+        if (cmd.Subs.Count > 0)
+            next = cmd.Actions.Count > 0 ? "<sub command or action>" : "<sub command>";
+        else if (!sole)
+            next = "<action>";
+        var lines = new List<string?>
+            { next == "" ? $"Usage: aix {cmd.Path} [options]" : $"Usage: aix {cmd.Path} {next} [options]" };
+
+        var desc = cmd.Desc;
+        if (desc == "" && sole) desc = cmd.Actions[0].Desc;
+        if (desc != "") lines.Add(desc);
 
         // 子命令与动作两节共用一列宽(描述起点上下对齐):全表最宽 + 两格空隙,
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
@@ -33,7 +42,7 @@ internal static class Usage
                 lines.Add(Row(s.Name, s.Desc, nameWidth));
         }
 
-        if (cmd.Actions.Count > 0)
+        if (cmd.Actions.Count > 0 && !sole)
         {
             lines.Add(null);
             lines.Add("Actions:");
@@ -41,12 +50,32 @@ internal static class Usage
                 lines.Add(Row(a.Name, a.Desc, nameWidth));
         }
 
-        // 选项挂在动作身上(方法参数),有参数的动作各给一段
+        // 选项挂在动作身上(方法参数),有参数的动作各给一段;
+        // 单动作命令没有"哪个动作的选项"可消歧,节头直接 Options:
         foreach (var a in cmd.Actions.Where(a => a.Args.Count > 0))
         {
             lines.Add(null);
-            lines.Add($"Options for 'aix {cmd.Path} {a.Name}':");
+            lines.Add(cmd.Actions.Count == 1
+                ? "Options:"
+                : $"Options for 'aix {cmd.Path} {a.Name}':");
             foreach (var line in OptionLines(a)) lines.Add(line);
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    // 一条动作的用法页:aix help server start 的产出。整页只说这一个动作:
+    // Usage 行直接落到动作,选项节不带 "for ..." 前缀
+    public static string Build(CommandInfo cmd, ActionInfo action)
+    {
+        var lines = new List<string?> { $"Usage: aix {cmd.Path} {action.Name} [options]" };
+        if (action.Desc != "") lines.Add(action.Desc);
+
+        if (action.Args.Count > 0)
+        {
+            lines.Add(null);
+            lines.Add("Options:");
+            foreach (var line in OptionLines(action)) lines.Add(line);
         }
 
         return string.Join(Environment.NewLine, lines);

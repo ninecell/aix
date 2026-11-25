@@ -6,6 +6,8 @@ namespace Aix.Hosting.Configs;
 
 internal class Manifest
 {
+    private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
+
     // libs 程序集
     public required Dictionary<string, List<string>> Libs { get; init; }
 
@@ -25,8 +27,8 @@ internal class Manifest
 
         return new Manifest
         {
-            Libs = new Dictionary<string, List<string>>(libs ?? [], StringComparer.OrdinalIgnoreCase),
-            Apps = new Dictionary<string, List<string>>(apps, StringComparer.OrdinalIgnoreCase)
+            Libs = new Dictionary<string, List<string>>(libs ?? [], NoCase),
+            Apps = new Dictionary<string, List<string>>(apps, NoCase)
         };
     }
 }

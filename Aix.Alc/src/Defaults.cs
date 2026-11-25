@@ -13,7 +13,11 @@ public static class Defaults
     private static readonly List<string> FrameworkDllNames = [];
 
 
-    // 使用默认 ALC 加载程序集
+    // 使用默认 ALC 加载程序集, 路径交出去之后 Default 自己有三条规矩(实测):
+    // 名字在 TPA 里的一律装 TPA 那份, 给的路径形同虚设、MVID 也不核
+    //  (名字被 TPA 那份顶掉时, Registry 的装载后对账会以 MVID 对不上报出来);
+    // 名字不在 TPA 但已装进 Default 的, 返回已装那份, MVID 不同直接抛 FileLoadException;
+    // 全新的名字才真按路径装。不用读进内存的方式: 清单里的名字只认清单文件, 给它流也不会用
     public static Assembly LoadAssembly(string file)
     {
         return Alc.LoadFromAssemblyPath(file);
@@ -32,26 +36,36 @@ public static class Defaults
         var names = Alc.Assemblies
             // AssemblyName.Name 对已装程序集不会为空
             .Select(a => a.GetName().Name!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToHashSet(NoCase);
 
         lock (Gate)
         {
-            if (FrameworkDllNames.Count != 0) return [.. names, .. FrameworkDllNames];
+            if (FrameworkDllNames.Count == 0)
+                foreach (var file in FrameworkDlls())
+                    FrameworkDllNames.Add(Path.GetFileNameWithoutExtension(file));
 
-            foreach (var file in FrameworkDlls())
-                FrameworkDllNames.Add(Path.GetFileNameWithoutExtension(file));
-
-            return [.. names, .. FrameworkDllNames];
+            // 往 NoCase 集合里并, 比较器跟着 names 走——[..a, ..b] 新建的集合用默认
+            // 比较器, 大小写就分家了(实测 Taken("system.runtime") 曾为 false)
+            names.UnionWith(FrameworkDllNames);
+            return names;
         }
     }
 
 
-    // .NET 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器算好的"本进程实际要用的
-    // 框架文件"清单(挂 FrameworkReference 后 ASP.NET 框架件全在里面,实测 316 件)。
-    // 装在哪、装了几个版本、DOTNET_ROOT 指到哪,启动器都已按 runtimeconfig 算好,
-    // 比自己扫目录猜布局可靠。TPA 拿不到的宿主退回扫目录的老办法
+    // .NET 框架侧的解析清单:优先用 TPA——进程启动时 .NET 启动器按 runtimeconfig + deps.json
+    // 算好的"本进程实际要用的框架文件"清单(挂 FrameworkReference 后 ASP.NET 框架件全在
+    // 里面,实测 316 件)。装在哪、装了几个版本、DOTNET_ROOT 指到哪,启动器都已算好,
+    // 比自己扫目录猜布局可靠。先问 TPA 再动目录: 共享框架目录全扫一遍 5~12ms, 名册每条
+    // 命令都要过一遍, 拿得到 TPA 却先扫目录就是白付(实测)。TPA 拿不到的宿主退回扫目录
     public static IEnumerable<string> FrameworkDlls()
     {
+        var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
+        if (tpa is string tpas)
+        {
+            var files = tpas.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (files.Length != 0) return files;
+        }
+
         // .NET runtime 的 dll
         // 如 C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.11
         // 包含 System.Runtime、System.Console、System.Linq…… 整个基础运行时面，无 ASP.NET、无第三方
@@ -64,20 +78,10 @@ public static class Defaults
         //  由 dotnet 安装器装到机器全局、有官方名字、有自己独立版本线的一整套程序集)
         // 如: Microsoft.AspNetCore.App, Microsoft.NETCore.App
         // 版本倒序排，撞名时先进池先见者留（新版本赢）
-        var shared = SharedFrameworkDirs().SelectMany(d => Directory.GetFiles(d, "*.dll"));
-        var framework = runtime.Concat(shared);
+        var shared = SharedFrameworkDirs()
+            .SelectMany(d => Directory.GetFiles(d, "*.dll"));
 
-        var result = UniqueByName(framework);
-
-        // TPA: TRUSTED_PLATFORM_ASSEMBLIES
-        // 是 .NET 启动器在进程启动时按 runtimeconfig + deps.json 算好的“本进程实际要用的全部框架文件”清单。
-        // 优先用它，是因为机器装了哪些框架、装了几个版本、DOTNET_ROOT 指到哪，启动器都已经替你算过一遍，
-        // 比自己扫目录猜布局可靠。
-        var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
-        if (tpa is not string tpas) return result;
-
-        var files = tpas.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return files.Length == 0 ? result : files;
+        return UniqueByName(runtime.Concat(shared));
     }
 
 

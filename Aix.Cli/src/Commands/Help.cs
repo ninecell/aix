@@ -9,6 +9,7 @@ public class Help(Context ctx) : Command(ctx)
 {
     // 'aix help server start' 的 [server, start]:分发把路径裸词翻译成重复的 --commands 选项进来
     // (见 Aix.Run),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
+    // 路径逐级是命令/子命令,最后一段也可以是动作(aix help server start = start 动作的用法页)
     // 参数名不用 path:命令行面上 path 太容易读成文件系统路径,而值只是逐级命令名
     [Action(true)]
     public Task<int> ShowUsage([Desc("command names")] string[] commands)
@@ -36,7 +37,9 @@ public class Help(Context ctx) : Command(ctx)
             var actions = cmd.Actions.Count > 1
                 ? $" (actions: {string.Join(", ", cmd.Actions.Select(a => a.Name))})"
                 : "";
-            var rest = $"{cmd.Desc}{subs}{actions}";
+            // 命令没写 Desc 时,单默认动作命令拿动作的 Desc 顶上(与用法页同一规则)
+            var desc = cmd.Desc != "" ? cmd.Desc : cmd.Sole ? cmd.Actions[0].Desc : "";
+            var rest = $"{desc}{subs}{actions}";
             WriteLine(Usage.Row(cmd.Name, rest, width));
         }
 
@@ -45,29 +48,51 @@ public class Help(Context ctx) : Command(ctx)
 
     private Task<int> ShowOne(string[] commands)
     {
-        var cmd = Find(commands);
-        if (cmd is null)
+        var found = Find(commands);
+        if (found is null)
         {
-            WriteError($"aix: unknown command '{string.Join(' ', commands)}', try 'aix help'");
+            WriteError($"aix: unknown command or action '{string.Join(' ', commands)}', try 'aix help'");
             return Task.FromResult(2);
         }
 
-        WriteLine(Usage.Build(cmd));
+        var (cmd, action) = found.Value;
+        // 末段落到动作 = 问这一条动作的用法,给动作自己的页;否则给整条命令的页
+        WriteLine(action is null ? Usage.Build(cmd) : Usage.Build(cmd, action));
         return Task.FromResult(0);
     }
 
-    // 按路径段找命令节点:[admin, sys] = 根 admin 下的 sys;任何一段对不上返回 null。
-    // 每段都忽略大小写:根表本身是 NoCase 字典,子命令段跟着同一口径
-    private CommandInfo? Find(string[] commands)
+    // 按路径段找节点:[admin, sys] = 根 admin 下的 sys;最后一段也认动作,
+    // [server, start] = server 命令的 start 动作(返回动作非 null)。
+    // 每段都忽略大小写:根表本身是 NoCase 字典,子命令段/动作段跟着同一口径;
+    // 子命令与动作名不许同名(建树时已拦),同一段是子命令还是动作没有歧义
+    private (CommandInfo Cmd, ActionInfo? Action)? Find(string[] commands)
     {
         if (!Context.Commands.TryGetValue(commands[0], out var cmd)) return null;
-        foreach (var name in commands[1..])
+        for (var i = 1; i < commands.Length; i++)
         {
-            cmd = cmd.Subs.FirstOrDefault(s =>
-                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (cmd is null) return null;
+            var sub = cmd.Subs.FirstOrDefault(s =>
+                string.Equals(s.Name, commands[i], StringComparison.OrdinalIgnoreCase));
+            if (sub is not null)
+            {
+                cmd = sub;
+                continue;
+            }
+
+            // 不是子命令:只有最后一段才可能是动作,中间段对不上就是敲错。
+            // help 命令自己除外:它的裸词全是路径数据(分发已翻译成 --commands 进来),
+            // 动作词重启不了根表,动作页的 Usage 行只会教人敲一个敲不出来的调用形态
+            //(aix help ShowUsage 实际敲不通)——退回整命令页;拼错的词照常按未知报
+            if (i == commands.Length - 1
+                && cmd.Actions.FirstOrDefault(a =>
+                    string.Equals(a.Name, commands[i], StringComparison.OrdinalIgnoreCase)) is { } action)
+                return ReferenceEquals(cmd, Self) ? (cmd, null) : (cmd, action);
+
+            return null;
         }
 
-        return cmd;
+        return (cmd, null);
     }
+
+    // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
+    private CommandInfo Self => Context.Commands["help"];
 }

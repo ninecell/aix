@@ -1,3 +1,4 @@
+using System.IO;
 using Aix.Cli;
 using Xunit;
 
@@ -5,6 +6,26 @@ namespace Aix.Cli.Tests;
 
 public class LogoTests
 {
+    // stdout 被重定向时不打 logo:管道/文件/命令替换拿走的是数据,九行字符画混进去就脏了。
+    // Logger 每次现取 Console.Out,SetOut 换流截得住输出——早退若被撤掉,字符画会落进 writer 变红
+    [Fact]
+    public void 打印_stdout重定向时不输出()
+    {
+        var writer = new StringWriter();
+        var old = Console.Out;
+        Console.SetOut(writer);
+        try
+        {
+            Logo.Print();
+        }
+        finally
+        {
+            Console.SetOut(old);
+        }
+
+        Assert.Empty(writer.ToString());
+    }
+
     // 上色只允许碰 ▄ 和 █:把两种序列删掉后必须一字不差还原
     [Fact]
     public void 上色_删除颜色序列后与原文一字不差()

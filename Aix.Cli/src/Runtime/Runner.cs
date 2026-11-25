@@ -9,6 +9,8 @@ namespace Aix.Cli.Runtime;
 // 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
 public static partial class Runner
 {
+    private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
+
     // ctx 带本次执行的全部状态:命令词/子命令词在分发已吃完,这里吃动作词(PeekWord/PopWord);
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
     public static async Task<int> Execute(CommandInfo cmd, Context ctx)
@@ -27,7 +29,7 @@ public static partial class Runner
 
     // 挑动作:头词对上动作名就吃头返回;零词走默认动作(没有默认动作 = 纯分组节点,报缺动作);
     // 有词但对不上任何动作名 = 敲错。命令词/子命令词在分发(Aix.Run)已下钻完,
-    // 如 aix admin server info: admin/Server 是 [Command],info 在这里按 [Action] 挑
+    // 如 aix server start: server 是 [Command],start 在这里按 [Action] 挑
     private static ActionInfo PickAction(CommandInfo cmd, Context ctx)
     {
         var head = ctx.PeekWord();
@@ -35,7 +37,7 @@ public static partial class Runner
         // 头词对上动作名:挑中并吃头(忽略大小写,与命令/子命令同一口径)
         if (head is not null
             && cmd.Actions.FirstOrDefault(a =>
-                string.Equals(a.Name, head, StringComparison.OrdinalIgnoreCase)) is { } named)
+                string.Equals(a.Name, head, NoCase)) is { } named)
         {
             ctx.PopWord();
             return named;
@@ -62,38 +64,32 @@ public static partial class Runner
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
         var asm = Assemblies.Require(cmd.Dll);
-        var type = asm.GetType(cmd.TypeName) ??
-                   throw new Exception($"command class '{cmd.TypeName}' not found in {cmd.Dll}");
-        return Activator.CreateInstance(type, ctx) as Command
-               ?? throw new Exception($"class '{cmd.TypeName}' is not a Command");
+        var type = asm.GetType(cmd.Classname) ??
+                   throw new Exception($"command class '{cmd.Classname}' not found in {cmd.Dll}");
+        return Unwrap(() => Activator.CreateInstance(type, ctx)) as Command
+               ?? throw new Exception($"class '{cmd.Classname}' is not a Command");
     }
 
-    // 扫描侧只记了方法名,执行侧拿实例的真类型换回可调用的 MethodInfo(仍按忽略大小写匹配)
+    // 执行侧按扫描侧同一口径换回方法:public 实例、声明在本类、带 [Action] 注解、名字精确相等
+    //(名字与 ActionInfo 来自同一份 dll,不须忽略大小写)。没标 [Action] 的同名重载、静态同名
+    // 方法、基类同名方法都不领——help 的参数表按注解方法生成,绑定的必须是同一个方法。
+    // 注解查找显式 inherit: false 钉死:[Action] 不继承,基类标的不会落到派生类方法上
     private static MethodInfo ResolveMethod(Command instance, ActionInfo action)
     {
-        return instance.GetType().GetMethods()
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        return instance.GetType()
+                   .GetMethods(flags)
                    .FirstOrDefault(m =>
-                       string.Equals(m.Name, action.Name, StringComparison.OrdinalIgnoreCase))
+                       m.Name == action.Name
+                       && m.GetCustomAttribute<ActionAttribute>(false) is not null)
                ?? throw new Exception(
                    $"action method '{action.Name}' not found on '{instance.GetType().FullName}'");
     }
 
-
     // 调用并收退出码:动作声明的是 int 或 Task<int>(扫描侧已校验),异步动作在这里等完
     private static async Task<int> Invoke(Command instance, MethodInfo method, object?[] args)
     {
-        object? result;
-        try
-        {
-            result = method.Invoke(instance, args);
-        }
-        catch (TargetInvocationException e) when (e.InnerException is not null)
-        {
-            // 反射调用会把动作抛的异常裹进 TargetInvocationException,这里拆掉包装还原原异常,
-            // 堆栈也用 ExceptionDispatchInfo 接回——上层(Aix.Run)看到的就是动作自己的异常
-            ExceptionDispatchInfo.Capture(e.InnerException).Throw();
-            throw; // 不会执行到
-        }
+        var result = Unwrap(() => method.Invoke(instance, args));
 
         return result switch
         {
@@ -102,5 +98,21 @@ public static partial class Runner
             _ => throw new Exception(
                 $"action '{method.Name}' must return int or Task<int>")
         };
+    }
+
+    // 反射调用(造实例/调动作)会把业务代码抛的异常裹进 TargetInvocationException,
+    // 这里拆掉包装还原原异常,堆栈也用 ExceptionDispatchInfo 接回——
+    // 上层(Aix.Run)看到的就是业务自己的异常
+    private static T Unwrap<T>(Func<T> call)
+    {
+        try
+        {
+            return call();
+        }
+        catch (TargetInvocationException e) when (e.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+            throw; // 不会执行到
+        }
     }
 }

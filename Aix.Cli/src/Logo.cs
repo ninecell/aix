@@ -49,14 +49,18 @@ d88P     888 8888888 d88P   Y88b
     private const string Reset = "\e[0m";
 
     /// <summary>
-    /// 把 logo 打到控制台。环境能显示彩色时,只有 ▄ 和 █ 着色,其余字符保持终端默认色;
-    /// 不能显示彩色时(输出被重定向、设置了 NO_COLOR 环境变量)原样输出。
+    /// 把 logo 打到控制台。stdout 被重定向时不输出(管道/文件/命令替换拿走的是数据,
+    /// 九行字符画混进去就脏了);环境能显示彩色时,只有 ▄ 和 █ 着色,其余字符保持终端默认色;
+    /// 不能显示彩色时(设置了 NO_COLOR 环境变量)原样输出。
     /// </summary>
     /// <param name="r">红色分量,0-255。</param>
     /// <param name="g">绿色分量,0-255。</param>
     /// <param name="b">蓝色分量,0-255。</param>
     public static void Print(int r = 0x17, int g = 0x5E, int b = 0x43)
     {
+        // 重定向时不打:logo 是给人看的装饰,重定向出去的 stdout 是给脚本读的数据
+        if (Console.IsOutputRedirected) return;
+
         PrepareConsole();
         Logger.WriteLine();
         Logger.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);

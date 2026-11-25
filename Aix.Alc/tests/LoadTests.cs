@@ -216,6 +216,168 @@ public class LoadTests
         }
     }
 
+    [Fact]
+    public async Task 登记_同名不同MVID并发_恰好一方不报错()
+    {
+        // 两份同名不同 MVID 的 meta 并发抢登记: 恰好一方不报错(入册的就是它),
+        // 另一方拿到赢家那份报撞名。
+        // 先查再插的两步走会被交错绕过(千轮实测 10~24 轮两边都"无声成功"),
+        // 这里每轮钉的都是不变式: 成功至多一份, 名册里就是成功那份——两步走的版本会间歇性红
+        for (var round = 0; round < 300; round++)
+        {
+            Registry.Clear();
+            try
+            {
+                var a = FakeMeta("RaceDll", Guid.NewGuid());
+                var b = FakeMeta("RaceDll", Guid.NewGuid());
+
+                var winners = (await Task.WhenAll(
+                    Task.Run(() => TryAdd(a)),
+                    Task.Run(() => TryAdd(b)))).Where(w => w is not null).ToList();
+
+                Assert.Single(winners);
+                Assert.Same(winners[0], Registry.GetMeta("RaceDll"));
+            }
+            finally
+            {
+                Registry.Clear();
+            }
+        }
+    }
+
+    [Fact]
+    public void 登记_同名同MVID重复登记_不报错留先见()
+    {
+        // 同名同 MVID 的两个不同实例(二次 Scan 同一目录/路径写法不合重读, 都是这个形状):
+        // 内容等价即同一份, 先见者留, 不许报 ambiguous。Equals 有意不看 File/Version/Refs,
+        // 这条不变式被 Scan 的二次调用和 GetMetaByFile 依赖着, 钉住防止有人把 File 塞回 Equals
+        Registry.Clear();
+        try
+        {
+            var mvid = Guid.NewGuid();
+            var first = FakeMeta("SameDll", mvid);
+            var second = FakeMeta("SameDll", mvid);
+
+            Registry.AddMeta(first, second);
+
+            Assert.Same(first, Registry.GetMeta("SameDll"));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 登记_批内有撞名_整批不入册()
+    {
+        // 同批两份同名不同 MVID: 一条都不进(全有或全无), 不是"冲突项之前的先留下"
+        Registry.Clear();
+        try
+        {
+            var ok = FakeMeta("OkDll", Guid.NewGuid());
+            var bad1 = FakeMeta("ClashDll", Guid.NewGuid());
+            var bad2 = FakeMeta("ClashDll", Guid.NewGuid());
+
+            var e = Assert.ThrowsAny<Exception>(() => Registry.AddMeta(ok, bad1, bad2));
+            Assert.Contains("found ambiguous assembly: ClashDll", e.Message);
+
+            Assert.Null(Registry.GetMeta("OkDll"));
+            Assert.Null(Registry.GetMeta("ClashDll"));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 登记_与名册撞名_整批不入册()
+    {
+        // 扫描降级路径的形状: 名册已有 exe 侧的份, basedir 批里来了不同内容的同名 +
+        // 无辜的其他 dll——批整体被拒, 不留"冲突项之前的已入册"的半可用状态
+        Registry.Clear();
+        try
+        {
+            var mine = FakeMeta("Shared", Guid.NewGuid());
+            Registry.AddMeta(mine);
+
+            var other = FakeMeta("OtherDll", Guid.NewGuid());
+            var clash = FakeMeta("Shared", Guid.NewGuid());
+
+            Assert.ThrowsAny<Exception>(() => Registry.AddMeta(other, clash));
+
+            Assert.Null(Registry.GetMeta("OtherDll"));
+            Assert.Same(mine, Registry.GetMeta("Shared"));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_装进来的字节与名册对不上_报错()
+    {
+        // 扫描之后文件被换(名册记旧 MVID, 磁盘是新字节) = 新旧两版混进同一进程的口子。
+        // 不真动共享的样例产物: 拿真 meta 涂改 MVID 复现同一错位, 装载后对账必须拦下
+        Registry.Clear();
+        try
+        {
+            Assemblies.Scan(DirB);
+            var tampered = Registry.GetMeta("SampleB")! with { Guid = Guid.NewGuid() };
+
+            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(tampered));
+            Assert.Contains("changed since scan", e.Message);
+            // 拦下后不进现役名册
+            Assert.Null(Registry.GetAssembly("SampleB"));
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_默认侧返回的与名册对不上_报错()
+    {
+        // Default 侧同样对账: 名字归 Default(已装那份)时返回的是它已装的实例,
+        // 与名册记的 MVID 对不上(扫描后文件被换/同名两处不同内容)一样要拦
+        Registry.Clear();
+        try
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "xunit.core.dll");
+            var tampered = Meta.Read(file) with { Mvid = Guid.NewGuid() };
+
+            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(tampered));
+            Assert.Contains("changed since scan", e.Message);
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    // 造一份不落盘的 meta: 登记只看名字+MVID, 文件路径只出现在报错文案里不会被碰
+    private static Meta FakeMeta(string name, Guid mvid)
+    {
+        return new(name, new Version(1, 0), mvid, Path.Combine(Path.GetTempPath(), $"{name}.dll"), []);
+    }
+
+    // 抢登记: 成功返回那份 meta, 撞名抛错返回 null(抛的内容不重要, 谁抛了才重要)
+    private static Meta? TryAdd(Meta meta)
+    {
+        try
+        {
+            Registry.AddMeta(meta);
+            return meta;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     // 反射调 SampleA.Alpha.UseBeta: 它用到 SampleB 的类型,
     // 只有走到这一步运行时才会解析 SampleB, 也就是唯一能触发"懒路由"的时机。
     // 类型/方法是样例里写死的, 反射找不到等于测试自身写错了, null 抹平即可

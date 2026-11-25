@@ -15,7 +15,14 @@ internal static partial class Aix
 {
     private const string BasedirEnv = "BASEDIR";
     private const string DebugEnv = "AIX_DEBUG";
+
     private const string HelpCommand = "help";
+
+    // 环境变量 DOTNET_MODIFIABLE_ASSEMBLIES 的 key
+    // 在开发环境中设置 DOTNET_MODIFIABLE_ASSEMBLIES=debug
+    // 可以使用 dotnet watch + .NET 官方的原地更新(MetadataUpdater.ApplyUpdate)
+    // 手段让服务器自动加载修改后的程序
+    private const string EnvModifiableAssembly = "DOTNET_MODIFIABLE_ASSEMBLIES";
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
 
     // basedir:环境变量 BASEDIR(设了就按当前目录补全成绝对路径),没设就是脚下目录;
@@ -29,8 +36,8 @@ internal static partial class Aix
     // option: 使用 -- 前缀, 同键可重复, 重复即数组 (如 --items=a --items=b)
     // command: 无前缀的单词
     // 例子:
-    // aix server --node=game start
-    // aix help server start (help 的路径词由分发翻译成 --commands 选项)
+    // aix server --name=game start
+    // aix help server start (help 的路径词由分发翻译成 --commands 选项,最后一段可以是动作)
     public static Task<int> Main(string[] args)
     {
         Logo.Print();
@@ -39,16 +46,15 @@ internal static partial class Aix
 
     internal static async Task<int> Run(string[] args)
     {
-        var basedir = Basedir;
-
         // AppContext.BaseDirectory: aix.exe 所在目录
         // basedir: aix.exe 运行时所在目录(一般来说是应用所在目录)
-        var (words, options) = ParseArgs(args);
-
+        var basedir = Basedir;
         try
         {
             Assemblies.Scan(AppContext.BaseDirectory, basedir);
-            var commands = Discover.Scan();
+
+            var (words, options) = ParseArgs(args);
+            var commands = Discover.Scan(basedir);
             var ctx = new Context(basedir, commands, words, options);
 
             // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单

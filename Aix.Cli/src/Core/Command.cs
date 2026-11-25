@@ -12,7 +12,7 @@ public sealed class CommandInfo(
     // 命令的名字
     string name,
     // 命令所在模块的类名
-    string typeName,
+    string classname,
     // 命令所在模块文件名
     string dll,
     // 命令描述
@@ -22,7 +22,7 @@ public sealed class CommandInfo(
 {
     public string Name { get; } = name;
 
-    public string TypeName { get; } = typeName;
+    public string Classname { get; } = classname;
 
     public string Dll { get; } = dll;
 
@@ -39,12 +39,15 @@ public sealed class CommandInfo(
     // 子命令:空 = 叶子命令,走原来的单命令执行路径
     public List<CommandInfo> Subs { get; } = [];
 
+    // 整条命令就是单个默认动作:裸敲即跑,动作词永远不用敲。help/version 自己就长这样
+    public bool Sole => Subs.Count == 0 && Actions.Count == 1 && Actions[0].Default;
+
     // 从根到本节点的完整路径(如 "admin sys"):help 查找与错误提示都用它,根节点等于 Name
     public string Path { get; internal set; } = "";
 
     public override string ToString()
     {
-        return $"{{Name:{Name}, Type:{TypeName}, Dll:{Dll}, Desc:{Desc}}}";
+        return $"{{Name:{Name}, Type:{Classname}, Dll:{Dll}, Desc:{Desc}}}";
     }
 }
 

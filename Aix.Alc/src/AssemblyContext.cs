@@ -11,13 +11,16 @@ namespace Aix.Alc;
 // 会从 A.dll 所属的 ALC 中去查找是否有模块 B，如果找到就返回模块 B
 // 如果没找到(返回 null) 则在 Default ALC 中去找
 // 找到就返回，找不到就报错
-public class AssemblyContext(Meta meta) : AssemblyLoadContext(meta.Name, true)
+public class AssemblyContext(Metadata meta) : AssemblyLoadContext(meta.Name, true)
 {
     // 从本 ALC 中查找程序集。查不到时, 返回 null 交默认 ALC
     protected override Assembly? Load(AssemblyName name)
     {
         var m = Registry.GetMeta(name.Name!);
-        return m is null ? null : Registry.Require(m, true);
+        // 在 aix 启动时就会为给定目录下所有程序集建立 metadata 信息
+        // 如果在这里没找到 metadata 则说明要加载的程序集不在当前目录中
+        // 交给 default ALC 处理
+        return m is null ? null : Registry.Require(m.File);
     }
 
     // 退役时清快照: 卸载请求发出后这个 ALC 不该再解析任何东西
