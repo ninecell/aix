@@ -55,7 +55,8 @@ internal static class Scanner
         foreach (var file in files)
             try
             {
-                if (Metadata.Read(file, false) is { } meta) metas.Add(meta);
+                // 卫星件跟着主程序集的声明定位, 不把每个语种当成同名业务库登记
+                if (Metadata.Read(file, false) is { Culture.Length: 0 } meta) metas.Add(meta);
             }
             catch (Exception e)
             {
@@ -90,7 +91,9 @@ internal static class Scanner
 
             try
             {
-                Registry.AddMeta(group.First());
+                var meta = group.First();
+                if (!Defaults.Taken(meta.Name)) DefaultResources.Check(meta);
+                Registry.AddMeta(meta);
             }
             catch (Exception e)
             {
