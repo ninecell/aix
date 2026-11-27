@@ -109,9 +109,12 @@ internal static class StartupOrder
             var (kind, by) = queue.Dequeue();
             if (deps.ContainsKey(kind)) continue;
 
+            // 登记表只收 manifest 里列出的程序集里的服务:依赖库被懒装进来只为它的代码,
+            // 里面的服务要用就得把程序集列进 manifest,提示里点出这条最常见的原因
             if (!registry.TryGetValue(kind, out var meta))
                 throw new Exception(
-                    $"service kind not registered: {kind} (referenced by {by}), fix the orchestration or the [Service] kinds");
+                    $"service kind not registered: {kind} (referenced by {by}), " +
+                    $"fix the orchestration or the [Service] kinds, or list the assembly that defines '{kind}' in the manifest");
 
             var depends = listed.TryGetValue(kind, out var entry) && entry.Depends is not null
                 ? entry.Depends
@@ -124,7 +127,9 @@ internal static class StartupOrder
             foreach (var dep in depends)
             {
                 if (!registry.TryGetValue(dep, out var depMeta))
-                    throw new Exception($"service {kind} depends on {dep}, which is not registered");
+                    throw new Exception(
+                        $"service {kind} depends on {dep}, which is not registered: " +
+                        $"fix the dependency list, or list the assembly that defines '{dep}' in the manifest");
                 if (!depMeta.IsSingleton())
                     throw new Exception(
                         $"service {kind} depends on {dep}, which is not a singleton: [Service(Depends)] only supports singletons");
