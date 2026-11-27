@@ -1,5 +1,7 @@
+using System.Text;
 using Tomlyn;
 using Tomlyn.Model;
+using Tomlyn.Parsing;
 
 namespace Aix.Conf;
 
@@ -24,23 +26,23 @@ public static class Config
     /// <param name="path">TOML 文件路径。</param>
     /// <param name="options">装载设置，见 <see cref="LoadOptions" />。</param>
     /// <returns>装载出来的临时容器。</returns>
-    /// <exception cref="ConfigException">语法错误或存在未定义变量。</exception>
+    /// <exception cref="ConfigException">不是合法 UTF-8、语法错误（含重复定义）、存在未定义变量，或同一层有只差大小写的键。</exception>
     public static Space Load(string path, LoadOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         var full = Path.GetFullPath(path);
         using var stream = File.OpenRead(full);
-        return new Space(TransientSpace, Parse(stream, options), full);
+        return new Space(TransientSpace, Parse(stream, options, full), full);
     }
 
     /// <summary>从流装载一个临时配置容器（没有来源文件）。</summary>
     /// <param name="stream">TOML 内容流。</param>
     /// <param name="options">装载设置，见 <see cref="LoadOptions" />。</param>
     /// <returns>装载出来的临时容器。</returns>
-    /// <exception cref="ConfigException">语法错误或存在未定义变量。</exception>
+    /// <exception cref="ConfigException">不是合法 UTF-8、语法错误（含重复定义）、存在未定义变量，或同一层有只差大小写的键。</exception>
     public static Space Load(Stream stream, LoadOptions? options = null)
     {
-        return new Space(TransientSpace, Parse(stream, options));
+        return new Space(TransientSpace, Parse(stream, options, null));
     }
 
     /// <summary>
@@ -52,7 +54,7 @@ public static class Config
     /// <param name="path">TOML 文件路径。</param>
     /// <param name="options">装载设置，见 <see cref="LoadOptions" />。</param>
     /// <returns>该空间的配置容器。</returns>
-    /// <exception cref="ConfigException">语法错误、存在未定义变量，或同一文件重复装载。</exception>
+    /// <exception cref="ConfigException">不是合法 UTF-8、语法错误（含重复定义）、存在未定义变量、同一层有只差大小写的键，或同一文件重复装载。</exception>
     public static Space Load(string space, string path, LoadOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(space);
@@ -60,7 +62,7 @@ public static class Config
 
         var full = Path.GetFullPath(path);
         using var stream = File.OpenRead(full);
-        var root = Parse(stream, options);
+        var root = Parse(stream, options, full);
 
         lock (RegistryLock)
         {
@@ -99,17 +101,27 @@ public static class Config
 
     // ---- 解析 ----
 
-    // 把 TOML 流变成配置树：解析、把字符串里的 ${VAR} 换成变量值、逐层装进字典
-    private static Dictionary<string, object> Parse(Stream stream, LoadOptions? options)
+    // 把 TOML 流变成配置树：先过语法校验、再解析、把字符串里的 ${VAR} 换成变量值、逐层装进字典。
+    // source：报错里标出处用的文件路径，从流装载时没有
+    private static Dictionary<string, object> Parse(Stream stream, LoadOptions? options, string? source)
     {
+        var text = ReadText(stream, source);
         TomlTable? table;
         try
         {
-            table = TomlSerializer.Deserialize<TomlTable>(stream);
+            // TOML 规范不许的重复定义（同一个键写两遍、同一个 [段] 写两遍等），直接读成 TomlTable 时
+            // Tomlyn 不报错、只留后写的（TomlSerializerOptions.DuplicateKeyHandling 管不到这种读法，实测），
+            // 先过一遍语法校验拦下，报错带行列
+            var syntax = SyntaxParser.Parse(text, source ?? "<stream>", true);
+            if (syntax.HasErrors)
+                throw new ConfigException($"Failed to parse TOML: {FirstError(syntax.Diagnostics)}");
+            table = TomlSerializer.Deserialize<TomlTable>(text);
         }
-        catch (TomlException e)
+        // 解析器自己也会直接抛：嵌套过深抛 TomlException；字符串里的反斜杠正好落在文件末尾时
+        // Tomlyn 有 bug，抛 ArgumentOutOfRangeException。一并包成 ConfigException（上面主动抛的不在此列）
+        catch (Exception e) when (e is TomlException or ArgumentException)
         {
-            throw new ConfigException($"Failed to parse TOML: {e.Message}", innerException: e);
+            throw new ConfigException($"Failed to parse TOML{At(source)}: {e.Message}", innerException: e);
         }
 
         if (table is null)
@@ -120,12 +132,54 @@ public static class Config
         return root;
     }
 
+    // 读出全文：TOML 规范要求文件是 UTF-8，只认 UTF-8（可以带 BOM，读的时候去掉）、严格解码。
+    // 不是合法 UTF-8 的（比如存成了 GBK、带 BOM 的 UTF-16）当场说清楚，不让替换字符流进解析器，再报一串看不出原因的错
+    //（不带 BOM 的 UTF-16 字节上恰好是合法 UTF-8，拦不住，交给后面的语法校验报错）。
+    // 编码带上 BOM 标识、不让 StreamReader 自己认 BOM：否则它见到 UTF-8 的 BOM 会换成宽松的解码，坏字节又被悄悄替换
+    private static string ReadText(Stream stream, string? source)
+    {
+        try
+        {
+            var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+            using var reader = new StreamReader(stream, utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException e)
+        {
+            throw new ConfigException($"Failed to read TOML{At(source)}: not valid UTF-8 text", innerException: e);
+        }
+    }
+
+    // 只报第一条：校验器遇到错误后还会接着往下报，一处笔误常常连带出好几条，后面的只报个数
+    private static string FirstError(IEnumerable<object> diagnostics)
+    {
+        var all = diagnostics.Select(d => d.ToString()).ToList();
+        return all.Count > 1 ? $"{all[0]} (and {all.Count - 1} more)" : all[0]!;
+    }
+
+    // 报错里的出处：从文件装载时带上文件路径
+    private static string At(string? source)
+    {
+        return source is null ? "" : $" in '{source}'";
+    }
+
+    // 配置树按键查不分大小写：同一层里只差大小写的两个键在 TOML 里是两个合法的键，装进树会合成一个
+    //（后写的赢），在这拦下，两种写法都报出来。完全相同的键已被语法校验拦过，撞上的只会是这种
+    private static void RejectCaseVariant(Dictionary<string, object> target, string key, string prefix, string path)
+    {
+        if (!target.ContainsKey(key)) return;
+        var other = target.Keys.First(k => StringComparer.OrdinalIgnoreCase.Equals(k, key));
+        var otherPath = prefix.Length == 0 ? other : $"{prefix}.{other}";
+        throw new ConfigException($"Config key \"{path}\" differs only in case from \"{otherPath}\"", path);
+    }
+
     private static void CopyTable(TomlTable source, Dictionary<string, object> target, string prefix,
         Variables vars)
     {
         foreach (var (key, value) in source)
         {
             var path = prefix.Length == 0 ? key : $"{prefix}.{key}";
+            RejectCaseVariant(target, key, prefix, path);
             switch (value)
             {
                 case TomlTable nested:

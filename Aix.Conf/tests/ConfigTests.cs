@@ -575,6 +575,89 @@ public class ConfigTests
         Assert.Throws<ConfigException>(() => LoadTOML("[node\nname = 1\n"));
     }
 
+    [Fact]
+    public void 装载_同一个键写两遍_报错带出处行列()
+    {
+        // TOML 规范不许同一个键定义两次；直接读成表时 Tomlyn 只留后写的那个，语法校验这一关要拦下
+        var file = WriteTemp("dup.toml", "[apps]\ngame = [\"a.dll\"]\ngame = [\"b.dll\"]\n");
+
+        var e = Assert.Throws<ConfigException>(() => Config.Load(file));
+        Assert.Contains("already defined", e.Message);
+        Assert.Contains("dup.toml(3,1)", e.Message);
+    }
+
+    [Fact]
+    public void 装载_同一层只差大小写的两个键_报错()
+    {
+        // TOML 里是两个合法的键，配置树按键查不分大小写会合成一个（后写的赢），装载时拦下
+        var e = Assert.Throws<ConfigException>(() => LoadTOML("[apps]\ngame = [\"a.dll\"]\nGame = [\"b.dll\"]\n"));
+        // 两种写法都报出来，改哪一个一眼看得到
+        Assert.Contains("\"apps.Game\" differs only in case from \"apps.game\"", e.Message);
+    }
+
+    [Fact]
+    public void 装载_不同层里大小写写法不同的键_照常装载()
+    {
+        // 只拦同一层：不同段里的同名键各住各的，互不相干
+        var config = LoadTOML("[a]\nport = 1\n[b]\nPort = 2\n");
+        Assert.Equal(1, config.Get<int>("a.port"));
+        Assert.Equal(2, config.Get<int>("b.port"));
+    }
+
+    [Fact]
+    public void 装载_一处错误连带多条_只报第一条加条数()
+    {
+        // 校验器遇到错误后还会接着往下报，报错只留第一条，后面的给个数
+        var e = Assert.Throws<ConfigException>(() => LoadTOML("[node\nname = 1\n"));
+        Assert.Matches(@"\(and \d+ more\)$", e.Message);
+    }
+
+    [Theory]
+    // 嵌套超过解析器上限（64 层）：解析器直接抛 TomlException
+    [InlineData("deep")]
+    // 字符串里的反斜杠正好落在文件末尾：Tomlyn 的 bug，抛 ArgumentOutOfRangeException
+    [InlineData("tail")]
+    public void 装载_解析器自己抛的错_也包成ConfigException(string kind)
+    {
+        var toml = kind == "deep"
+            ? "a = " + new string('[', 100) + new string(']', 100) + "\n"
+            : "[node]\nname = 1\nbad line\npath = \"D:\\logs\\";
+        Assert.Throws<ConfigException>(() => LoadTOML(toml));
+    }
+
+    [Theory]
+    // 存成 GBK 的配置文件：中文字节不是合法 UTF-8，直接说清楚，不让替换字符流进解析器
+    [InlineData(false)]
+    // 同上，开头还带着 UTF-8 的 BOM：BOM 不能让严格解码失效
+    [InlineData(true)]
+    public void 装载_不是UTF8的文件_报错说清楚(bool bom)
+    {
+        byte[] gbk = [.. Encoding.UTF8.GetBytes("[node]\nname = \""), 0xD6, 0xD0, .. Encoding.UTF8.GetBytes("\"\n")];
+        using var stream = new MemoryStream(bom ? [0xEF, 0xBB, 0xBF, .. gbk] : gbk);
+
+        var e = Assert.Throws<ConfigException>(() => Config.Load(stream));
+        Assert.Contains("not valid UTF-8", e.Message);
+    }
+
+    [Fact]
+    public void 装载_UTF16的文件_报错说清楚()
+    {
+        // TOML 规范要求 UTF-8：存成 UTF-16（带 BOM）的不认，说清楚
+        byte[] utf16 = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("[node]\nname = 1\n")];
+        using var stream = new MemoryStream(utf16);
+
+        var e = Assert.Throws<ConfigException>(() => Config.Load(stream));
+        Assert.Contains("not valid UTF-8", e.Message);
+    }
+
+    [Fact]
+    public void 装载_带BOM的UTF8文件_照常装载()
+    {
+        // Windows 记事本等存出来的 UTF-8 常带 BOM：读的时候去掉，内容照常
+        using var stream = new MemoryStream([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("[node]\nname = \"中文\"\n")]);
+        Assert.Equal("中文", Config.Load(stream).Get<string>("node.name"));
+    }
+
     // ---- 端到端 ----
 
     [Fact]
