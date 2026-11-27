@@ -1,4 +1,8 @@
 <Solution>
+    <Folder Name="/Aix.Utils/">
+        <Project Path="Aix.Utils/src/Aix.Utils.csproj"/>
+        <Project Path="Aix.Utils/tests/Aix.Utils.Tests.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Conf/">
         <Project Path="Aix.Conf/src/Aix.Conf.csproj"/>
         <Project Path="Aix.Conf/tests/Aix.Conf.Tests.csproj"/>
