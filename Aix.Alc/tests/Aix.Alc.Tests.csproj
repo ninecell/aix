@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\src\Aix.Alc.csproj"/>
+    <Compile Remove="samples\**\*.cs"/>
+    <EmbeddedResource Remove="samples\**\*.resx"/>
   </ItemGroup>
 
   <!-- 样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:
@@ -21,6 +23,12 @@
     <ProjectReference Include="samples\SampleA\SampleA.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleB\SampleB.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleC\SampleC.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceNoAttribute\ResourceNoAttribute.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceOneArgument\ResourceOneArgument.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceMainAssembly\ResourceMainAssembly.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceSatelliteEn\ResourceSatelliteEn.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceSatelliteFr\ResourceSatelliteFr.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\ResourceSatelliteEnVariant\ResourceSatelliteEnVariant.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

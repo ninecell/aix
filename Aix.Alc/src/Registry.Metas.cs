@@ -4,10 +4,11 @@ namespace Aix.Alc;
 
 internal static partial class Registry
 {
-    private static readonly ConcurrentDictionary<string, Metadata> MetaCache = new();
+    // 按程序集名查, 不区分大小写: 与 AssemblyCache、运行时按名解析同一个口径。
+    // 比较器直接写, 不借 Registry.cs 的 NoCase: 分部类跨文件的静态字段谁先初始化没有保证,
+    // 这里先跑的话 NoCase 还是 null, 字典会悄悄退回区分大小写
+    private static readonly ConcurrentDictionary<string, Metadata> MetaCache = new(StringComparer.OrdinalIgnoreCase);
 
-    // 整批入册: 先整批验、后整批入。撞名(与名册已入册的份、或同批里的另一份)时一条都不进,
-    // 调用方拿到的名册全有或全无——扫描降级路径(Aix.Cli 两段扫描)靠这条不留半可用
     internal static void AddMeta(Metadata meta)
     {
         lock (Gate)
@@ -17,7 +18,6 @@ internal static partial class Registry
             MetaCache.TryAdd(meta.Name, meta);
         }
     }
-
 
     internal static Metadata? GetMeta(string name)
     {

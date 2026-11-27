@@ -15,7 +15,7 @@ public static class Defaults
 
     // 使用默认 ALC 加载程序集, 路径交出去之后 Default 自己有三条规矩(实测):
     // 名字在 TPA 里的一律装 TPA 那份, 给的路径形同虚设、MVID 也不核
-    //  (名字被 TPA 那份顶掉时, Registry 的装载后对账会以 MVID 对不上报出来);
+    //  (Registry 目前不核对: 名字被 TPA 那份顶掉时不报错, 拿到的就是 TPA 那份);
     // 名字不在 TPA 但已装进 Default 的, 返回已装那份, MVID 不同直接抛 FileLoadException;
     // 全新的名字才真按路径装。不用读进内存的方式: 清单里的名字只认清单文件, 给它流也不会用
     public static Assembly LoadAssembly(string file)
@@ -62,7 +62,9 @@ public static class Defaults
         var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
         if (tpa is string tpas)
         {
-            var files = tpas.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // 启动器按平台的路径分隔符拼这张清单: Windows 上是分号, Linux/macOS 上是冒号
+            var files = tpas.Split(Path.PathSeparator,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (files.Length != 0) return files;
         }
 

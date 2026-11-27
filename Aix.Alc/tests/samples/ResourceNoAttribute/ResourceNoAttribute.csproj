@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\ResourceShared\Messages.cs" Link="Messages.cs"/>
+    <EmbeddedResource Include="..\ResourceShared\Strings.resx" Link="Strings.resx"/>
+    <EmbeddedResource Include="..\ResourceShared\Strings.de.resx" Link="Strings.de.resx"/>
+  </ItemGroup>
+</Project>

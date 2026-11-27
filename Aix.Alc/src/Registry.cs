@@ -14,46 +14,59 @@ internal static partial class Registry
     // 正在运行中的程序集
     private static readonly ConcurrentDictionary<string, Assembly> AssemblyCache = new(NoCase);
 
-    // 根据 dll 文件加载程序集
-    // cache: 是否缓存加载的程序集对象
-    // 常规情况下是需要缓存的，只有再试图加载不同版本的程序集(比如: 热更)时，才主动选择先不缓存
-    // 否则会出现多程序集版本并存的情况
-    internal static Assembly Require(string file, bool? cache = true)
+    // 加载程序集并保存到缓存中
+    // 加载期间会进行新旧版本检查，也会检查缓存中是否存在
+    // 如果存在且不冲突，则返回已有版本
+    internal static Assembly Require(string file)
     {
+        var path = GetAbsolutePath(file);
         lock (Gate)
         {
+            using var fs = File.OpenRead(path);
             // TODO: 因为加载程序集的操作也不会太频繁，这里就直接读 metadata 了
             //       如果后续需要优化性能，可以考虑建立一个 file -> name 的映射
-            var meta = Metadata.Read(file);
+            var meta = Metadata.Read(path, fs);
+            if (meta == null) throw new Exception($"failed to load assembly '{path}'");
+            RejectSatellite(meta);
+
             AssemblyCache.TryGetValue(meta.Name, out var old);
             if (old != null)
             {
-                VerifyGuid(meta, old);
-                return old;
+                var oldGuid = old.ManifestModule.ModuleVersionId;
+                var newGuid = meta.Guid;
+                return oldGuid != newGuid
+                    ? throw new Exception($"ambiguous assembly: {path}, new:{newGuid}, old:{oldGuid}")
+                    : old;
             }
 
-            // 名字归 Default 侧(Default 已装/TPA): 交给 Default 装载。
-            if (Defaults.Taken(meta.Name)) return Defaults.LoadAssembly(file);
+            AddMeta(meta);
+            if (Defaults.Taken(meta.Name)) return Defaults.LoadAssembly(path);
 
-            // 业务侧的程序集，由可卸载 ALC 加载
-            var asm = LoadAssemblyByCustomAlc(meta);
-            if (cache != true) return asm;
-
+            var asm = Load(meta, fs);
             AssemblyCache.TryAdd(meta.Name, asm);
             return asm;
         }
     }
 
-
-    // 撞名报错: 带两份的文件路径, 报的是"谁跟谁撞"
-    private static Exception Ambiguous(Metadata meta, Metadata old)
+    // 临时加载一个程序集，不保存到缓存，也不做冲突检查
+    // 适用于 热更第一步: 加载新程序集等场景
+    internal static Assembly Load(string file)
     {
-        return new Exception($"found ambiguous assembly: {meta.Name}, in files: {meta.File},{old.File}");
+        var path = GetAbsolutePath(file);
+        using var stream = File.OpenRead(path);
+        var meta = Metadata.Read(path, stream);
+        if (meta == null) throw new Exception($"failed to load assembly '{path}'");
+        RejectSatellite(meta);
+        return Defaults.Taken(meta.Name) ? Defaults.LoadAssembly(meta.File) : Load(meta, stream);
     }
 
-    // 使用自定义、可卸载的 AssemblyContext 加载程序集
-    // 会一并将该程序集的依赖加载进来
-    private static Assembly LoadAssemblyByCustomAlc(Metadata meta)
+    private static void RejectSatellite(Metadata meta)
+    {
+        if (meta.Culture.Length != 0)
+            throw new Exception($"satellite assembly must be loaded through its owner: '{meta.File}', culture '{meta.Culture}'");
+    }
+
+    private static Assembly Load(Metadata meta, FileStream stream)
     {
         var alc = new AssemblyContext(meta);
         Assembly assembly;
@@ -62,7 +75,6 @@ internal static partial class Registry
             // 使用 stream 的方式加载 dll 可以让进程不持有文件引用
             // 在 windows 下可以不锁文件
             // 在 linux/windows 下可以读取到最新的文件
-            using var stream = File.OpenRead(meta.File);
             assembly = alc.LoadFromStream(stream);
         }
         catch (Exception e)
@@ -70,22 +82,26 @@ internal static partial class Registry
             throw new Exception($"failed to load '{meta.File}'", e);
         }
 
-        VerifyGuid(meta, assembly);
         return assembly;
     }
 
-    // 装载后对账: 懒装下一个 dll 从扫描到第一次装载可能隔很久, 期间文件可能已被换过,
-    // 装进来的字节与名册记的 MVID 对不上就报错, 不让名册的旧账与磁盘上的新版混进同一进程。
-    // 只多读一个元数据字段(ModuleVersionId), 与 Meta.Read 记的是同一个 MVID。
-    // 报错带 loaded from 供分辨成因: 空串=流装载的全新字节(文件真的换过),
-    // 有路径=名字被 TPA/已装份顶掉(文件没变, 见 Defaults.LoadAssembly 的三条规矩)
-    private static void VerifyGuid(Metadata meta, Assembly assembly)
+    private static string GetAbsolutePath(string file)
     {
-        var loaded = assembly.ManifestModule.ModuleVersionId;
-        if (loaded != meta.Guid)
-            throw new Exception(
-                $"assembly file changed since scan (or shadowed by a TPA/already-loaded copy): {meta.Name}, " +
-                $"registry {meta.Guid}, loaded {loaded}, file: '{meta.File}', loaded from: '{assembly.Location}'");
+        return !Path.IsPathFullyQualified(file)
+            ? throw new Exception($"assembly path is not absolute: '{file}'")
+            : Path.GetFullPath(file);
+    }
+
+
+    // 撞名报错: 带两份的文件路径, 报的是"谁跟谁撞"
+    private static Exception Ambiguous(Metadata meta, Metadata old)
+    {
+        // 路径比较口径跟文件系统走: Windows 不分大小写, 其余平台区分
+        var samePath = string.Equals(meta.File, old.File,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return samePath
+            ? new Exception($"assembly file changed since scan: '{meta.File}', registered {old.Guid}, now {meta.Guid}")
+            : new Exception($"found ambiguous assembly: {meta.Name}, in files: {meta.File},{old.File}");
     }
 
     // 根据程序集名称(非文件名) 获取 AssemblyInfo 实例
@@ -115,7 +131,7 @@ internal static partial class Registry
         lock (Gate)
         {
             AssemblyCache.Clear();
-            // MetaCache.Clear();
+            MetaCache.Clear();
         }
     }
 }
