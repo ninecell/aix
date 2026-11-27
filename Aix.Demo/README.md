@@ -32,5 +32,5 @@ cd artifacts/demo
 ## 规矩
 
 - Aix.Demo.dll 不被任何工程引用：一进引用链，它的名字就上了默认 ALC 一侧，manifest 再装它会被门禁拒掉（同 Aix.Hosting/tests/samples 的规矩）
-- manifest.toml 由 deploy.sh 生成，不进版本库：装载管线目前要求绝对路径、不展开变量
+- manifest.toml 由 deploy.sh 生成，不进版本库：条目写相对路径（按 manifest 文件所在目录补全），不展开变量
 - 运行树整体在 `artifacts/demo/` 下，属构建产物，不入库

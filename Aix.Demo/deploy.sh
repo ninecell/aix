@@ -52,11 +52,8 @@ cp "$here"/conf/*.toml "$out/conf/"
 
 # manifest 终形: [libs](可空, 冷件分捆) + [apps](键=节点类型)两顶层段, 见 Aix.Hosting/manifest.toml。
 # demo 只有业务 dll, 框架件宿主进程自己带着, [libs] 留空。
-# 路径要绝对路径, 装载管线不展开变量, 按实际部署位置现写。
-# TOML 字符串里反斜杠是转义符, 统一写成正斜杠(Windows 一样认); pwd -W 出 D:/ 型路径
-apppath="$(cd "$out/apps" && pwd -W 2>/dev/null || pwd)"
-apppath="${apppath//\\//}"
-printf '[apps]\ndemo = ["%s/Aix.Demo.dll"]\n' "$apppath" > "$out/manifest.toml"
+# 条目写相对路径, 按 manifest 文件所在目录补全(运行树整体搬走也不用改); 装载管线不展开变量
+printf '[apps]\ndemo = ["apps/Aix.Demo.dll"]\n' > "$out/manifest.toml"
 
 echo "deployed to: $out"
 echo "run: cd \"$out\" && ./aix server start --name=demo"
