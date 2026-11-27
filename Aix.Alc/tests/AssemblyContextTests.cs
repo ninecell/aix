@@ -60,7 +60,7 @@ public class AssemblyContextTests
         Registry.Clear();
         try
         {
-            var alc = new AssemblyContext(Meta.Read(Samples.A));
+            var alc = new AssemblyContext(Metadata.Read(Samples.A));
             var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
             var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));

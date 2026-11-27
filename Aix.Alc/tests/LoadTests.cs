@@ -7,7 +7,7 @@ namespace Aix.Alc.Tests;
 
 // Registry.Require: 按需把 dll 装进各自的 ALC, 依赖在首次使用时经 Load 回调懒路由进名册;
 // Default ALC 已占名字的件交给 Default 侧。热更(Reload)拆掉待重做, 相关测试回归时再写
-// 候选来自 Setup 的扫描: 先扫后装是生产姿势(Aix.Run/Booter 都这么走), 测试同样
+// 候选来自 Assemblies.Scan: 先扫后装是生产姿势(Aix.Run 这么走; Booter 走 manifest 清单), 测试同样
 public class LoadTests
 {
     public LoadTests()
@@ -126,15 +126,15 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_文件不存在_报读元数据失败()
+    public void 装载_文件不存在_打开即报错()
     {
         Registry.Clear();
         try
         {
-            // 用系统临时目录拼不存在的全路径, 不写死盘符, 换平台跑也不跑偏到"不是全路径"
+            // 用系统临时目录拼不存在的全路径, 不写死盘符, 换平台跑也不跑偏到"不是全路径"。
+            // 打不开(目录缺失/文件缺失)在 OpenRead 就炸, 原生异常直穿
             var missing = Path.Combine(Path.GetTempPath(), "aix-no-such", "NoSuch.dll");
-            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(missing));
-            Assert.Contains("failed to read assembly metadata", e.Message);
+            Assert.ThrowsAny<IOException>(() => Registry.Require(missing));
         }
         finally
         {
@@ -196,7 +196,8 @@ public class LoadTests
     {
         // 同一程序集复制成两个文件名进同一部署树: 身份键是程序集名, 只认一份,
         // 不报错也不装两份(文件改名装载照常是合法摆法; 同名不同版本要不要报还是悬案)。
-        // 认的是"先见者", 但目录枚举顺序没有契约谁先见不可控, 这里只钉得住"只认一份"
+        // 认的是"先见者", 但目录枚举顺序没有契约谁先见不可控, 这里只钉得住"只认一份";
+        // Assemblies.Scan 门面固定还会登记 exe 旁的件, 名册里只数本目录的
         var dir = Path.Combine(TempDir.Create(), "dup");
         Directory.CreateDirectory(dir);
         File.Copy(Samples.B, Path.Combine(dir, "SampleB.dll"), true);
@@ -205,10 +206,38 @@ public class LoadTests
         try
         {
             Assemblies.Scan(dir);
-            Assert.Single(Registry.Files());
+            var mine = Registry.Files()
+                .Where(f => f.StartsWith(dir, StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.Single(mine);
 
-            Registry.Require(Registry.Files().Single());
+            Registry.Require(mine[0]);
             Assert.Single(Registry.Assemblies());
+        }
+        finally
+        {
+            Registry.Clear();
+        }
+    }
+
+    [Fact]
+    public void 装载_子目录里的dll递归扫到()
+    {
+        // 部署目录按 libs/apps 分子目录放 dll: 递归扫, 不是只看根这一层。
+        // 与 Aix.Cli 侧的递归测试分头钉: 那边钉命令发现(Discover), 这里钉登记侧(Scanner);
+        // exe 旁同内容的拷贝在名册会被先见者吸收, 要外来样例才钉得出
+        var dir = Path.Combine(TempDir.Create(), "sub");
+        Directory.CreateDirectory(Path.Combine(dir, "apps"));
+        File.Copy(Samples.B, Path.Combine(dir, "apps", "SampleB.dll"), true);
+        Registry.Clear();
+        try
+        {
+            Assemblies.Scan(dir);
+            var mine = Registry.Files()
+                .Where(f => f.StartsWith(dir, StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.Single(mine);
+
+            Registry.Require(mine[0]);
+            Assert.NotNull(Registry.GetAssembly("SampleB"));
         }
         finally
         {
@@ -258,7 +287,8 @@ public class LoadTests
             var first = FakeMeta("SameDll", mvid);
             var second = FakeMeta("SameDll", mvid);
 
-            Registry.AddMeta(first, second);
+            Registry.AddMeta(first);
+            Registry.AddMeta(second);
 
             Assert.Same(first, Registry.GetMeta("SameDll"));
         }
@@ -269,45 +299,20 @@ public class LoadTests
     }
 
     [Fact]
-    public void 登记_批内有撞名_整批不入册()
+    public void 登记_与名册撞名_报错留原份()
     {
-        // 同批两份同名不同 MVID: 一条都不进(全有或全无), 不是"冲突项之前的先留下"
-        Registry.Clear();
-        try
-        {
-            var ok = FakeMeta("OkDll", Guid.NewGuid());
-            var bad1 = FakeMeta("ClashDll", Guid.NewGuid());
-            var bad2 = FakeMeta("ClashDll", Guid.NewGuid());
-
-            var e = Assert.ThrowsAny<Exception>(() => Registry.AddMeta(ok, bad1, bad2));
-            Assert.Contains("found ambiguous assembly: ClashDll", e.Message);
-
-            Assert.Null(Registry.GetMeta("OkDll"));
-            Assert.Null(Registry.GetMeta("ClashDll"));
-        }
-        finally
-        {
-            Registry.Clear();
-        }
-    }
-
-    [Fact]
-    public void 登记_与名册撞名_整批不入册()
-    {
-        // 扫描降级路径的形状: 名册已有 exe 侧的份, basedir 批里来了不同内容的同名 +
-        // 无辜的其他 dll——批整体被拒, 不留"冲突项之前的已入册"的半可用状态
+        // 名册已有 exe 侧的份, 再来一份不同内容的同名: 报撞名, 名册留原份。
+        // "整组不入册"(同名不同内容的几份一条都不进)在 Scanner 的分组处理里, 那里按文件成组;
+        // AddMeta 是单笔入册, 撞名即拒
         Registry.Clear();
         try
         {
             var mine = FakeMeta("Shared", Guid.NewGuid());
             Registry.AddMeta(mine);
 
-            var other = FakeMeta("OtherDll", Guid.NewGuid());
             var clash = FakeMeta("Shared", Guid.NewGuid());
+            Assert.ThrowsAny<Exception>(() => Registry.AddMeta(clash));
 
-            Assert.ThrowsAny<Exception>(() => Registry.AddMeta(other, clash));
-
-            Assert.Null(Registry.GetMeta("OtherDll"));
             Assert.Same(mine, Registry.GetMeta("Shared"));
         }
         finally
@@ -320,14 +325,17 @@ public class LoadTests
     public void 装载_装进来的字节与名册对不上_报错()
     {
         // 扫描之后文件被换(名册记旧 MVID, 磁盘是新字节) = 新旧两版混进同一进程的口子。
-        // 不真动共享的样例产物: 拿真 meta 涂改 MVID 复现同一错位, 装载后对账必须拦下
+        // 不真动共享的样例产物: 名册里换成假 Guid 复现"同路径不同内容",
+        // Require 重读磁盘对账, 必须拦下
         Registry.Clear();
         try
         {
             Assemblies.Scan(DirB);
-            var tampered = Registry.GetMeta("SampleB")! with { Guid = Guid.NewGuid() };
+            var real = Registry.GetMeta("SampleB")!;
+            Registry.Clear();
+            Registry.AddMeta(real with { Guid = Guid.NewGuid() });
 
-            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(tampered));
+            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(Samples.B));
             Assert.Contains("changed since scan", e.Message);
             // 拦下后不进现役名册
             Assert.Null(Registry.GetAssembly("SampleB"));
@@ -339,17 +347,18 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_默认侧返回的与名册对不上_报错()
+    public void 装载_默认侧名字也对账_报错()
     {
-        // Default 侧同样对账: 名字归 Default(已装那份)时返回的是它已装的实例,
-        // 与名册记的 MVID 对不上(扫描后文件被换/同名两处不同内容)一样要拦
+        // Default 侧同样对账: Require 重读磁盘后先过 AddMeta 这道门(名字归 Default 的也过),
+        // 名册记的与磁盘字节对不上(扫描后文件被换/同名两处不同内容)一样要拦
         Registry.Clear();
         try
         {
             var file = Path.Combine(AppContext.BaseDirectory, "xunit.core.dll");
-            var tampered = Meta.Read(file) with { Mvid = Guid.NewGuid() };
+            var tampered = Metadata.Read(file) with { Guid = Guid.NewGuid() };
+            Registry.AddMeta(tampered);
 
-            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(tampered));
+            var e = Assert.ThrowsAny<Exception>(() => Registry.Require(file));
             Assert.Contains("changed since scan", e.Message);
         }
         finally
@@ -359,13 +368,13 @@ public class LoadTests
     }
 
     // 造一份不落盘的 meta: 登记只看名字+MVID, 文件路径只出现在报错文案里不会被碰
-    private static Meta FakeMeta(string name, Guid mvid)
+    private static Metadata FakeMeta(string name, Guid mvid)
     {
-        return new(name, new Version(1, 0), mvid, Path.Combine(Path.GetTempPath(), $"{name}.dll"), []);
+        return new(Path.Combine(Path.GetTempPath(), $"{name}.dll"), name, new Version(1, 0), mvid, []);
     }
 
     // 抢登记: 成功返回那份 meta, 撞名抛错返回 null(抛的内容不重要, 谁抛了才重要)
-    private static Meta? TryAdd(Meta meta)
+    private static Metadata? TryAdd(Metadata meta)
     {
         try
         {

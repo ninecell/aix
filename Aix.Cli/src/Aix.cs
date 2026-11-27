@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Aix.Alc;
 using Aix.Cli.Commands;
 using Aix.Cli.Core;
@@ -8,10 +9,10 @@ namespace Aix.Cli;
 /// <summary>
 ///     aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 ///     按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-///     分发在 <see cref="Run" /> 里：切词（纯词法，见 <see cref="ParseArgs" />）→ 扫描命令 → 逐词吃头下钻 →
+///     分发在 <see cref="Run" /> 里：切词（纯词法，在 <see cref="Context" /> 里做）→ 扫描命令 → 逐词吃头下钻 →
 ///     交给 Runner 挑动作执行，输出经 Logger 写到控制台。
 /// </summary>
-internal static partial class Aix
+internal static class Aix
 {
     private const string BasedirEnv = "BASEDIR";
     private const string DebugEnv = "AIX_DEBUG";
@@ -55,36 +56,10 @@ internal static partial class Aix
             foreach (var problem in Assemblies.Scan(basedir))
                 Logger.WriteError($"aix: {problem}");
 
-            var (words, options) = ParseArgs(args);
-            var commands = Discover.Scan(basedir);
-            var ctx = new Context(basedir, commands, words, options);
+            var ctx = new Context(basedir, args);
+            if (!FindCommand(ctx, out var cmd)) return Command.Invalid;
 
-            // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
-            //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
-            var command = ctx.PopWord() ?? HelpCommand;
-
-            // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
-            if (ctx.FindCommand(command) is not { } cmd)
-            {
-                Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
-                return Command.Invalid;
-            }
-
-            // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行
-            // 用来支持: aix admin sys info 这种无限层级的命令风格
-            // 在上面例子中 admin, sys 都是 Command, info 是 action
-            while (
-                ctx.PeekWord() is { } head
-                && cmd.Subs.FirstOrDefault(s =>
-                    string.Equals(s.Name, head, NoCase)
-                ) is { } sub
-            )
-            {
-                ctx.PopWord();
-                cmd = sub;
-            }
-
-            if (!string.Equals(command, HelpCommand, NoCase))
+            if (!string.Equals(cmd.Name, HelpCommand, NoCase))
                 return await Runner.Execute(cmd, ctx);
 
             // help 命令参数封装
@@ -117,5 +92,37 @@ internal static partial class Aix
             Logger.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
             return Command.Error;
         }
+    }
+
+    private static bool FindCommand(Context ctx, [MaybeNullWhen(false)] out CommandInfo cmd)
+    {
+        // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
+        //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
+        var command = ctx.PopWord() ?? HelpCommand;
+
+        // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
+        if (ctx.FindCommand(command) is not { } c)
+        {
+            Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
+            cmd = null;
+            return false;
+        }
+
+        cmd = c;
+        // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行
+        // 用来支持: aix admin sys info 这种无限层级的命令风格
+        // 在上面例子中 admin, sys 都是 Command, info 是 action
+        while (
+            ctx.PeekWord() is { } head
+            && cmd.Subs.FirstOrDefault(s =>
+                string.Equals(s.Name, head, NoCase)
+            ) is { } sub
+        )
+        {
+            ctx.PopWord();
+            cmd = sub;
+        }
+
+        return true;
     }
 }

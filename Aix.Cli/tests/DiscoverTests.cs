@@ -14,14 +14,25 @@ public class DiscoverTests
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
-    // 扫描候选住在 Registry(进程级): 先清场再扫目标目录, 每个测试各自独立。
-    // 清的是全进程状态——AixTests(不清场, Run 里增量扫描)与本类同进程串行跑,
-    // 本类收尾后留在 Registry 里的是最后一次扫描的目录, Aix.Run 的扫描会把它盖回加法
+#if DEBUG
+    private const string Config = "debug";
+#else
+    private const string Config = "release";
+#endif
+
+    // 热侧样例产物: 不在测试工程的依赖清单里(名字不归 Default/TPA 一侧), 测试宿主里
+    // 唯一的外来业务 dll——exe 内容的拷贝会被发现侧的 TPA 名单滤掉, 递归只有它能钉
+    private static string HotDll =>
+        Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
+
+    // 名册是进程级状态: 登记前先清场, 每个测试各自独立;
+    // 命令发现(Discover.Scan)各自现扫现建, core 段永远来自 exe 旁, 业务命令来自给定目录。
+    // 本辅助方法多目录时只把最后一个目录交给发现(两份同名拷贝类测试的形状: exe 旁一份 + basedir 一份)
     private static Dictionary<string, CommandInfo> ScanDirs(params string[] dirs)
     {
         Registry.Clear();
         Assemblies.Scan(dirs);
-        return Discover.Scan();
+        return Discover.Scan(dirs[^1]);
     }
 
     // 全量节点 = 根命令 + 各级子命令(树摊平);子命令住父节点的 Subs 里,不在根表里
@@ -175,15 +186,17 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_空目录不报错也不产出命令()
+    public void 扫描_空目录不报错_没有来自该目录的命令()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aix-empty-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            // 空目录: 没扫到任何 dll, 也就没有任何命令
+            // 空目录: 业务侧没有命令; exe 旁的(测试进程里=测试目录,含夹具与内建)照常都在
             var commands = ScanDirs(dir);
-            Assert.Empty(commands);
+            Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+            Assert.DoesNotContain(commands.Values, c =>
+                c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
@@ -214,12 +227,13 @@ public class DiscoverTests
         Directory.CreateDirectory(Path.Combine(dir, "apps"));
         try
         {
-            // 部署目录按 libs/apps 分子目录放 dll:递归扫,不是只看根这一层
-            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "apps", "aix.dll"));
+            // 部署目录按 libs/apps 分子目录放 dll: 发现侧递归扫, 不是只看根这一层。
+            // 夹具用外来的 SampleHot: exe 内容的拷贝会被发现的 TPA 名单滤掉, 钉不出递归
+            File.Copy(HotDll, Path.Combine(dir, "apps", "SampleHot.dll"), true);
             var commands = ScanDirs(dir);
-            Assert.Contains(commands.Values, c =>
-                c.Classname == "Aix.Cli.Commands.Help"
-                && c.Dll.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
+
+            var hot = commands.Values.Single(c => c.Name == "hot-demo");
+            Assert.StartsWith(dir, hot.Dll, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -231,7 +245,7 @@ public class DiscoverTests
     public void 扫描_同名dll两份拷贝时扫描不崩()
     {
         // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用),exe 旁还有一份;
-        // 候选按程序集名只认先见的那份, 同名第二份不进 Files, 扫描照常出全命令
+        // 名册按程序集名只登记一份(同内容等价), 扫描不崩, 出的命令不重报
         var sub = Path.Combine(TestDir, "dup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sub);
         try
@@ -254,7 +268,8 @@ public class DiscoverTests
         Directory.CreateDirectory(dir);
         try
         {
-            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 候选只认一份, 命令不重报
+            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 名册只登记一份(同内容等价),
+            // 出的命令不多不少——Help 仍只有一条
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
             var commands = ScanDirs(TestDir, dir);
             Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
@@ -266,19 +281,33 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_损坏dll报错并带文件清单()
+    public void 扫描_坏文件逐个跳过_问题带文件名()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            // 连合法 PE 都不是(拷一半/文本改名): 扫描期就报错并带上文件清单——
-            // 坏文件在 Setup 门口暴露, 不拖到扫描命令/装载时才炸(原生库不在此列, 静默跳过)
+            // 连合法 PE 都不是(拷一半/文本改名): 登记侧把它当问题逐条报出来, 不炸扫描;
+            // 命令发现同样逐文件跳过, 同目录的好业务 dll 照常出命令(原生库静默跳过, 不算问题)
             var native = Path.Combine(dir, "native.dll");
             File.WriteAllText(native, "not a managed dll");
-            var e = Assert.Throws<Exception>(() => ScanDirs(dir));
-            Assert.Contains("bad dll files", e.Message);
-            Assert.Contains(native, e.Message);
+            File.Copy(HotDll, Path.Combine(dir, "SampleHot.dll"), true);
+
+            Registry.Clear();
+            try
+            {
+                var problems = Assemblies.Scan(dir);
+                Assert.Contains(problems, p => p.Contains(native));
+
+                var commands = Discover.Scan(dir);
+                Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+                var hot = commands.Values.Single(c => c.Name == "hot-demo");
+                Assert.StartsWith(dir, hot.Dll, StringComparison.OrdinalIgnoreCase);
+            }
+            finally
+            {
+                Registry.Clear();
+            }
         }
         finally
         {
