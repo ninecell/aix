@@ -25,6 +25,8 @@
        永远走不到可卸载 ALC。测试按路径直接读样例产物, 见 AixTests(Alc 侧 SampleA/B/C 同套路) -->
   <ItemGroup>
     <ProjectReference Include="samples\SampleHot\SampleHot.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="..\..\Aix.Alc\tests\samples\ResourceSatelliteEn\ResourceSatelliteEn.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="..\..\Aix.Alc\tests\samples\ResourceSatelliteFr\ResourceSatelliteFr.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

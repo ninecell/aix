@@ -51,7 +51,9 @@ internal static partial class Aix
         var basedir = Basedir;
         try
         {
-            Assemblies.Scan(AppContext.BaseDirectory, basedir);
+            // 业务目录里有问题的文件已逐个跳过, 原因逐条打出来, 不阻断 aix 自己的使用
+            foreach (var problem in Assemblies.Scan(basedir))
+                Logger.WriteError($"aix: {problem}");
 
             var (words, options) = ParseArgs(args);
             var commands = Discover.Scan(basedir);
