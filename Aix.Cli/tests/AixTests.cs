@@ -406,24 +406,28 @@ public class AixTests
     }
 
     [Fact]
-    public async Task 运行_裸敲分组命令提示需要子命令或动作()
+    public async Task 运行_裸敲纯分组命令提示需要子命令()
     {
         var (exitCode, stdout, stderr) = await Run("group-demo");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("command 'group-demo' requires a sub command or an action", stderr);
-        Assert.Contains("try 'aix help group-demo'", stderr);
+        Assert.StartsWith(
+            $"aix: command 'group-demo' requires a sub command, try 'aix help group-demo'{Environment.NewLine}",
+            stderr);
         // 用法页跟着错误一起出来:子命令清单直接列在眼前
         Assert.Contains("Sub Commands:", stderr);
     }
 
     [Fact]
-    public async Task 运行_分组命令上未知词两边都报()
+    public async Task 运行_纯分组命令上未知词报子命令错误()
     {
         var (exitCode, stdout, stderr) = await Run("group-demo", "bogus");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("unknown sub command or action 'bogus' for command 'group-demo'", stderr);
+        Assert.StartsWith(
+            $"aix: unknown sub command 'bogus' for command 'group-demo', try 'aix help group-demo'{Environment.NewLine}",
+            stderr);
+        Assert.Contains("Sub Commands:", stderr);
     }
 
     [Fact]

@@ -15,13 +15,13 @@ public static partial class Runner
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
     public static async Task<int> Execute(CommandInfo cmd, Context ctx)
     {
-        var action = PickAction(cmd, ctx);
+        var instance = CreateInstance(cmd, ctx);
 
+        var action = PickAction(cmd, ctx);
         // 动作词之后不许再有裸词:命令行只有路径段与选项,数组走重复键,裸词没有去处
         if (ctx.PeekWord() is { } extra)
             throw new UsageException($"unexpected argument '{extra}'", cmd);
 
-        var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
         var args = BindOptions(cmd, action, method, ctx.Options);
         return await Invoke(instance, method, args);

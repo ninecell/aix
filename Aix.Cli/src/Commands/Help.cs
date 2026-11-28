@@ -5,8 +5,19 @@ namespace Aix.Cli.Commands;
 
 // help 也是普通命令:走同一条扫描-分发管线,清单从 Context 的全量命令表现拼
 [Command("help", Desc = "print this usage")]
-public class Help(Context ctx) : Command(ctx)
+public class Help : Command
 {
+    public Help(Context ctx) : base(ctx)
+    {
+        // 将传入的参数封装到 option 中, 如:
+        // aix help server start
+        while (ctx.PopWord() is { } w)
+            ctx.AddOption("commands", w);
+    }
+
+    // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
+    private CommandInfo Self => Context.Commands["help"];
+
     // 'aix help server start' 的 [server, start]:分发把路径裸词翻译成重复的 --commands 选项进来
     // (见 Aix.Run),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
     // 路径逐级是命令/子命令,最后一段也可以是动作(aix help server start = start 动作的用法页)
@@ -92,7 +103,4 @@ public class Help(Context ctx) : Command(ctx)
 
         return (cmd, null);
     }
-
-    // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
-    private CommandInfo Self => Context.Commands["help"];
 }

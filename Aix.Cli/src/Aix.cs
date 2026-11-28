@@ -58,14 +58,6 @@ internal static class Aix
 
             var ctx = new Context(basedir, args);
             if (!FindCommand(ctx, out var cmd)) return Command.Invalid;
-
-            if (!string.Equals(cmd.Name, HelpCommand, NoCase))
-                return await Runner.Execute(cmd, ctx);
-
-            // help 命令参数封装
-            while (ctx.PopWord() is { } w)
-                ctx.AddOption("commands", w);
-
             return await Runner.Execute(cmd, ctx);
         }
         catch (UsageException e)
@@ -123,6 +115,15 @@ internal static class Aix
             cmd = sub;
         }
 
-        return true;
+        // 因为最终被执行的必须是 [Command] 类的某个具体 [Action] 方法
+        // 如果挑选出来的 [Command] 没有 [Action] 方法，则会无法执行
+        // 所以这里要判断挑选出来的 [Command] 的 Action 数量，进行前置判断
+        if (cmd.Actions.Count != 0) return true;
+
+        var message = ctx.PeekWord() is { } word
+            ? $"unknown sub command '{word}' for command '{cmd.Path}'"
+            : $"command '{cmd.Path}' requires a sub command";
+
+        throw new UsageException(message, cmd);
     }
 }
