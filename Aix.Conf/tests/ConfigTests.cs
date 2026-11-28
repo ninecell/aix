@@ -287,7 +287,7 @@ public class ConfigTests
             [tpl.cluster]
             "db.server" = "10.0.0.2"
             game = "10.0.0.1"
-            """, text);
+            """.Replace("\r\n", "\n"), text);
     }
 
     [Fact]
@@ -355,7 +355,7 @@ public class ConfigTests
             ratio = 1.5
             amount = 12.75
             big = 9000000000
-            """, text);
+            """.Replace("\r\n", "\n"), text);
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public class ConfigTests
         Assert.Equal("""
             [skip]
             tags = []
-            """, text); // Absent 是 null 没出，Nodes 元素是对象整键没出
+            """.Replace("\r\n", "\n"), text); // Absent 是 null 没出，Nodes 元素是对象整键没出
     }
 
     [Fact]
