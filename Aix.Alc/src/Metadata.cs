@@ -8,7 +8,7 @@ namespace Aix.Alc;
 
 public sealed record Metadata(
     // 文件路径
-    string File,
+    string Dll,
     // 程序集名
     string Name,
     // 程序集版本号(在 .csproj 中定义的版本号)
@@ -62,7 +62,7 @@ public sealed record Metadata(
             throw new Exception($"assembly path is not absolute: '{file}'");
         file = Path.GetFullPath(file);
 
-        using var fs = System.IO.File.OpenRead(file);
+        using var fs = File.OpenRead(file);
         return Read(file, fs, strict);
     }
 

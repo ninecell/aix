@@ -57,13 +57,14 @@ internal static partial class Registry
         var meta = Metadata.Read(path, stream);
         if (meta == null) throw new Exception($"failed to load assembly '{path}'");
         RejectSatellite(meta);
-        return Defaults.Taken(meta.Name) ? Defaults.LoadAssembly(meta.File) : Load(meta, stream);
+        return Defaults.Taken(meta.Name) ? Defaults.LoadAssembly(meta.Dll) : Load(meta, stream);
     }
 
     private static void RejectSatellite(Metadata meta)
     {
         if (meta.Culture.Length != 0)
-            throw new Exception($"satellite assembly must be loaded through its owner: '{meta.File}', culture '{meta.Culture}'");
+            throw new Exception(
+                $"satellite assembly must be loaded through its owner: '{meta.Dll}', culture '{meta.Culture}'");
     }
 
     private static Assembly Load(Metadata meta, FileStream stream)
@@ -79,7 +80,7 @@ internal static partial class Registry
         }
         catch (Exception e)
         {
-            throw new Exception($"failed to load '{meta.File}'", e);
+            throw new Exception($"failed to load '{meta.Dll}'", e);
         }
 
         return assembly;
@@ -97,11 +98,11 @@ internal static partial class Registry
     private static Exception Ambiguous(Metadata meta, Metadata old)
     {
         // 路径比较口径跟文件系统走: Windows 不分大小写, 其余平台区分
-        var samePath = string.Equals(meta.File, old.File,
+        var samePath = string.Equals(meta.Dll, old.Dll,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         return samePath
-            ? new Exception($"assembly file changed since scan: '{meta.File}', registered {old.Guid}, now {meta.Guid}")
-            : new Exception($"found ambiguous assembly: {meta.Name}, in files: {meta.File},{old.File}");
+            ? new Exception($"assembly file changed since scan: '{meta.Dll}', registered {old.Guid}, now {meta.Guid}")
+            : new Exception($"found ambiguous assembly: {meta.Name}, in files: {meta.Dll},{old.Dll}");
     }
 
     // 根据程序集名称(非文件名) 获取 AssemblyInfo 实例

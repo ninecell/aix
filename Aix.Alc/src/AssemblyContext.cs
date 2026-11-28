@@ -34,7 +34,7 @@ public class AssemblyContext : AssemblyLoadContext
         // 在 aix 启动时就会为给定目录下所有程序集建立 metadata 信息
         // 如果在这里没找到 metadata 则说明要加载的程序集不在当前目录中
         // 交给 default ALC 处理
-        return m is null ? null : Registry.Require(m.File);
+        return m is null ? null : Registry.Require(m.Dll);
     }
 
     // 退役时清快照: 卸载请求发出后这个 ALC 不该再解析任何东西

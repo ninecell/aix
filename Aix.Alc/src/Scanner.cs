@@ -1,24 +1,9 @@
-﻿namespace Aix.Alc;
+﻿using Aix.Utils;
+
+namespace Aix.Alc;
 
 internal static class Scanner
 {
-    // 递归扫部署目录:进不去的目录(权限)跳过而不是整个扫描报废;不限属性,隐藏的 dll 也算数
-    private static readonly EnumerationOptions Recurse = new()
-    {
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.None
-    };
-
-    // 只看顶层(aix 自身所在目录用):部署根就是 exe 目录时,往下递归会把 libs/apps 里的业务 dll 也算成 aix 自己的
-    private static readonly EnumerationOptions NoRecurse = new()
-    {
-        RecurseSubdirectories = false,
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.None
-    };
-
-
     // 扫描给定文件夹下的所有 dll (去重)，为每个程序集建立基本的 Meta 信息, 登记进名册。
     // 逐个文件处理: 读不出的文件、同名不同内容的几份都只跳过它们自己, 其余照常登记;
     // 跳过的原因以文字返回, 由调用方决定是报错退出还是只打一行
@@ -38,7 +23,7 @@ internal static class Scanner
         foreach (var dir in dirs)
             try
             {
-                found.UnionWith(Directory.GetFiles(Path.GetFullPath(dir), "*.dll", recurse ? Recurse : NoRecurse));
+                found.UnionWith(Dirs.AssemblyFiles(Path.GetFullPath(dir), recurse));
             }
             catch (Exception e)
             {
@@ -75,16 +60,16 @@ internal static class Scanner
         {
             if (Registry.GetMeta(group.Key) is { } kept)
             {
-                var differ = string.Join(", ", group.Where(m => m != kept).Select(m => m.File));
+                var differ = string.Join(", ", group.Where(m => m != kept).Select(m => m.Dll));
                 if (differ.Length > 0)
                     problems.Add($"found ambiguous assembly: {group.Key}, in files: {differ}, " +
-                                 $"differs from the registered '{kept.File}' (kept the registered one)");
+                                 $"differs from the registered '{kept.Dll}' (kept the registered one)");
                 continue;
             }
 
             if (group.Distinct().Count() > 1)
             {
-                var files = string.Join(", ", group.Select(m => m.File));
+                var files = string.Join(", ", group.Select(m => m.Dll));
                 problems.Add($"found ambiguous assembly: {group.Key}, in files: {files} (none registered)");
                 continue;
             }

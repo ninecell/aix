@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Aix.Alc;
@@ -10,11 +11,14 @@ namespace Aix.Cli.Runtime;
 public static partial class Runner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
+    private const string HelpCommand = "help";
 
     // ctx 带本次执行的全部状态:命令词/子命令词在分发已吃完,这里吃动作词(PeekWord/PopWord);
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
-    public static async Task<int> Execute(CommandInfo cmd, Context ctx)
+    public static async Task<int> Execute(Context ctx)
     {
+        if (!FindCommand(ctx, out var cmd)) return Command.Invalid;
+
         var instance = CreateInstance(cmd, ctx);
 
         var action = PickAction(cmd, ctx);
@@ -114,5 +118,47 @@ public static partial class Runner
             ExceptionDispatchInfo.Capture(e.InnerException).Throw();
             throw; // 不会执行到
         }
+    }
+
+
+    private static bool FindCommand(Context ctx, [MaybeNullWhen(false)] out CommandInfo cmd)
+    {
+        // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
+        //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
+        var command = ctx.PopWord() ?? HelpCommand;
+
+        // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
+        if (ctx.FindCommand(command) is not { } c)
+        {
+            Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
+            cmd = null;
+            return false;
+        }
+
+        cmd = c;
+        // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行
+        // 用来支持: aix admin sys info 这种无限层级的命令风格
+        // 在上面例子中 admin, sys 都是 Command, info 是 action
+        while (
+            ctx.PeekWord() is { } head
+            && cmd.Subs.FirstOrDefault(s =>
+                string.Equals(s.Name, head, NoCase)
+            ) is { } sub
+        )
+        {
+            ctx.PopWord();
+            cmd = sub;
+        }
+
+        // 因为最终被执行的必须是 [Command] 类的某个具体 [Action] 方法
+        // 如果挑选出来的 [Command] 没有 [Action] 方法，则会无法执行
+        // 所以这里要判断挑选出来的 [Command] 的 Action 数量，进行前置判断
+        if (cmd.Actions.Count != 0) return true;
+
+        var message = ctx.PeekWord() is { } word
+            ? $"unknown sub command '{word}' for command '{cmd.Path}'"
+            : $"command '{cmd.Path}' requires a sub command";
+
+        throw new UsageException(message, cmd);
     }
 }

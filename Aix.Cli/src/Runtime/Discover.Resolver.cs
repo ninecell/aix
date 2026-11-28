@@ -1,14 +1,13 @@
 ﻿using System.Reflection;
 using Aix.Cli.Core;
-using Aix.Cli.Runtime;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Runtime;
 
 // [Command] 类的解析模块:识别登记(Add)与建树(BuildTree)都在这
 public static partial class Discover
 {
     // 识别一个类型:不是命令直接跳过,是命令就读注解、记父命令、校验、登记。
-    private static CommandInfo? Resolve(Type type, string dll)
+    internal static CommandInfo? Resolve(Type type, string dll)
     {
         // 注解按编译期规矩只能挂类,这里按运行期形状再挡一道(手搓 IL 绕得过编译器)
         if (!type.IsClass) return null;

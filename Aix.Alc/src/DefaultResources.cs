@@ -44,7 +44,8 @@ internal sealed class DefaultResources(Metadata resource, Assembly assembly)
         catch (Exception e)
         {
             throw new Exception(
-                $"invalid default resources for '{owner.File}', culture '{owner.NeutralCulture}', file '{file}': {e.Message}", e);
+                $"invalid default resources for '{owner.Dll}', culture '{owner.NeutralCulture}', file '{file}': {e.Message}",
+                e);
         }
     }
 
@@ -53,7 +54,7 @@ internal sealed class DefaultResources(Metadata resource, Assembly assembly)
     private static string ResourcePath(Metadata owner)
     {
         // 主程序集是全路径文件, 一定有所在目录; 流装载后 Assembly.Location 为空, 不能用它找资源
-        var root = Path.GetDirectoryName(owner.File)!;
+        var root = Path.GetDirectoryName(owner.Dll)!;
         return Path.Combine(root, owner.NeutralCulture, $"{owner.Name}.resources.dll");
     }
 
@@ -103,7 +104,7 @@ internal sealed class DefaultResources(Metadata resource, Assembly assembly)
     // 新旧主程序集各持有自己的资源实例; 装载失败时请求释放刚创建的上下文
     private static Assembly Load(Metadata resource, FileStream stream)
     {
-        var context = new AssemblyLoadContext($"{resource.Name}/{resource.Culture}", isCollectible: true);
+        var context = new AssemblyLoadContext($"{resource.Name}/{resource.Culture}", true);
         try
         {
             return context.LoadFromStream(stream);

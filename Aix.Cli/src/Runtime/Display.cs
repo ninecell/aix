@@ -1,4 +1,4 @@
-namespace Aix.Cli.Core;
+namespace Aix.Cli.Runtime;
 
 // 终端排字按"显示列"算,不按字符数:CJK 汉字/全角标点占 2 列,ASCII 占 1 列。
 // 帮助页的表格靠垫空格对齐列,必须按显示宽度垫,否则中英文混排时列会错位。

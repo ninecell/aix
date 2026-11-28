@@ -32,6 +32,6 @@ internal static partial class Registry
 
     internal static IReadOnlyList<string> Files()
     {
-        return [.. MetaCache.Values.Select(m => m.File)];
+        return [.. MetaCache.Values.Select(m => m.Dll)];
     }
 }

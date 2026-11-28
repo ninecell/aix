@@ -15,4 +15,13 @@
     <PackageReference Include="System.Reflection.MetadataLoadContext"/>
   </ItemGroup>
 
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Utils\src\Aix.Utils.csproj"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Aix.Utils\src\Aix.Utils.csproj"/>
+  </ItemGroup>
+
 </Project>

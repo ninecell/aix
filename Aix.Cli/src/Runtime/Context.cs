@@ -19,6 +19,7 @@ public sealed class Context
     public string Basedir { get; init; }
 
     // 全量命令表:help 这类要列清单的命令从这儿读
+    // key: Command.Name, 一级命令不能重名
     public Dictionary<string, CommandInfo> Commands { get; }
 
     // -- 选项:同键可重复 = 数组(--items=a --items=b 逐个进袋),Runner 按动作方法的参数名
@@ -29,7 +30,18 @@ public sealed class Context
     {
         Basedir = basedir;
         (Words, Options) = ParseArgs(args);
-        Commands = Discover.Scan(basedir);
+        Commands = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal void AddCommands(params CommandInfo[] commands)
+    {
+        foreach (var command in commands)
+        {
+            if (Commands.TryGetValue(command.Name, out var old))
+                if (!old.Equals(command))
+                    throw new Exception($"duplicated command {command.Name} found in {command.Dll} and {old.Dll}");
+            Commands.Add(command.Name, command);
+        }
     }
 
     // 吃头:取走并移除剩余裸词的第一个;没有词给 null——零词意味着什么是 dispatch 的决策

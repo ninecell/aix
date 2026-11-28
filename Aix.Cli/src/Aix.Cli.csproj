@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Aix.Alc\src\Aix.Alc.csproj"/>
+    <ProjectReference Include="..\..\Aix.Utils\src\Aix.Utils.csproj"/>
   </ItemGroup>
 
 

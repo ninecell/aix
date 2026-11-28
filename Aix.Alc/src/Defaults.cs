@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using Aix.Utils;
 
 namespace Aix.Alc;
 
@@ -73,15 +74,14 @@ public static class Defaults
         // 包含 System.Runtime、System.Console、System.Linq…… 整个基础运行时面，无 ASP.NET、无第三方
         // 使用 dotnet --list-runtimes 可以查看所有 runtime 列表
         // 但具体某个进程启动时只会使用一个 runtime 版本
-        var runtime = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll");
+        var runtime = Dirs.AssemblyFiles(RuntimeEnvironment.GetRuntimeDirectory());
 
         // .NET 运行时 shared 目录下所有框架
         // (指官方的“共享框架”（shared framework）, 就是上面 runtimeconfig.json 里 framework.name 那个东西：
         //  由 dotnet 安装器装到机器全局、有官方名字、有自己独立版本线的一整套程序集)
         // 如: Microsoft.AspNetCore.App, Microsoft.NETCore.App
         // 版本倒序排，撞名时先进池先见者留（新版本赢）
-        var shared = SharedFrameworkDirs()
-            .SelectMany(d => Directory.GetFiles(d, "*.dll"));
+        var shared = SharedFrameworkDirs().SelectMany(d => Dirs.AssemblyFiles(d));
 
         return UniqueByName(runtime.Concat(shared));
     }
@@ -107,20 +107,16 @@ public static class Defaults
         // 自包含/单文件部署:运行时就住在 app 目录里,机器上没有共享框架目录可扫。
         // 判据用"运行时目录是否就是 app 目录"这个部署性质,不认目录名——
         // 框架名(Microsoft.NETCore.App)是产品偶发事实,布局才是本质
-        if (string.Equals(runtime, app, OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal))
-            yield break;
+        if (Equals(runtime, app)) yield break;
 
         // 框架依赖部署:运行时目录形如 <dotnet 根>/shared/<框架名>/<版本>/,
         // 再上两级就是 shared 根,里面住着各框架(AspNetCore 等)的各版本
-        var shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
+        var shared = Paths.Parent(Paths.Parent(runtime));
         if (shared is null) yield break;
 
         var dirs = new List<(Version Ver, string Path)>();
-        var options = new EnumerationOptions { IgnoreInaccessible = true };
-        foreach (var framework in Directory.EnumerateDirectories(shared, "*", options))
-        foreach (var version in Directory.EnumerateDirectories(framework, "*", options))
+        foreach (var framework in Dirs.Directories(shared))
+        foreach (var version in Dirs.Directories(framework))
             if (Version.TryParse(Path.GetFileName(version), out var ver))
                 dirs.Add((ver, version));
 

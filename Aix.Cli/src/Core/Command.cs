@@ -49,6 +49,21 @@ public sealed class CommandInfo(
     {
         return $"{{Name:{Name}, Type:{Classname}, Dll:{Dll}, Desc:{Desc}}}";
     }
+
+    private bool Equals(CommandInfo other)
+    {
+        return Name == other.Name && Classname == other.Classname && Dll == other.Dll;
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return ReferenceEquals(this, obj) || (obj is CommandInfo other && Equals(other));
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Name, Classname, Dll);
+    }
 }
 
 #endregion
