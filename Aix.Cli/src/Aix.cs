@@ -52,11 +52,9 @@ internal static class Aix
             // aix 自加载
             SelfLoad(ctx);
 
-            // 扫描 aix 安装目录及 aix 启动目录(一般是项目目录) 下所有程序集信息
-            foreach (var problem in Assemblies.Scan(AppContext.BaseDirectory, basedir))
-                Logger.WriteError($"aix: {problem}");
-
-            ctx.AddCommands([.. Discover.Scan(basedir).Values]);
+            // 扫描本次启动要加载的程序集，建立基本信息
+            Metadata.Scan([AppContext.BaseDirectory, basedir]);
+            Discover.Scan(ctx);
             return await Runner.Execute(ctx);
         }
         catch (UsageException e)
