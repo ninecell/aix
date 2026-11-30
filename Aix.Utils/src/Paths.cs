@@ -8,4 +8,11 @@ public static class Paths
     {
         return Dirs.Parent(dir);
     }
+
+    public static string Absolute(string file)
+    {
+        return !Path.IsPathFullyQualified(file)
+            ? throw new Exception($"path is not absolute: '{file}'")
+            : Path.GetFullPath(file);
+    }
 }
