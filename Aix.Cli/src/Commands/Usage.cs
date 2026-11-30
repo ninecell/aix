@@ -39,16 +39,14 @@ internal static class Usage
         {
             lines.Add(null);
             lines.Add("Sub Commands:");
-            foreach (var s in cmd.Subs)
-                lines.Add(Row(s.Name, s.Desc, nameWidth));
+            lines.AddRange(cmd.Subs.Select(s => Row(s.Name, s.Desc, nameWidth)));
         }
 
         if (cmd.Actions.Count > 0 && !sole)
         {
             lines.Add(null);
             lines.Add("Actions:");
-            foreach (var a in cmd.Actions)
-                lines.Add(Row(a.Name, a.Desc, nameWidth));
+            lines.AddRange(cmd.Actions.Select(a => Row(a.Name, a.Desc, nameWidth)));
         }
 
         // 选项挂在动作身上(方法参数),有参数的动作各给一段;
@@ -59,7 +57,7 @@ internal static class Usage
             lines.Add(cmd.Actions.Count == 1
                 ? "Options:"
                 : $"Options for 'aix {cmd.Path} {a.Name}':");
-            foreach (var line in OptionLines(a)) lines.Add(line);
+            lines.AddRange(OptionLines(a));
         }
 
         return string.Join(Environment.NewLine, lines);
@@ -72,12 +70,10 @@ internal static class Usage
         var lines = new List<string?> { $"Usage: aix {cmd.Path} {action.Name} [options]" };
         if (action.Desc != "") lines.Add(action.Desc);
 
-        if (action.Args.Count > 0)
-        {
-            lines.Add(null);
-            lines.Add("Options:");
-            foreach (var line in OptionLines(action)) lines.Add(line);
-        }
+        if (action.Args.Count <= 0) return string.Join(Environment.NewLine, lines);
+        lines.Add(null);
+        lines.Add("Options:");
+        lines.AddRange(OptionLines(action));
 
         return string.Join(Environment.NewLine, lines);
     }
@@ -97,7 +93,7 @@ internal static class Usage
             .ToList();
 
         var width = rows.Max(r => Display.Width(r.Left)) + 2;
-        return rows.Select(r => Row(r.Left, r.Right, width)).ToList();
+        return [.. rows.Select(r => Row(r.Left, r.Right, width))];
     }
 
     // 选项尾注:必填/可选/默认值;数组可重复给值(没给 = 空数组,天然可选)

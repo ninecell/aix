@@ -10,6 +10,7 @@ public static partial class Discover
     internal static Dictionary<string, CommandInfo> BuildTree(Dictionary<string, CommandInfo> commands)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
+
         // 根表按忽略大小写建键:命令名匹配全库一个口径(命令/子命令/动作/选项都不区分)。
         // 连带效果:仅大小写不同的两个名字在这里直接撞键报重名
         var roots = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
