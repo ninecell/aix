@@ -1,24 +1,33 @@
-﻿using Aix.Utils;
+﻿using System.Reflection;
+using Aix.Utils;
 
 namespace Aix.Alc;
 
-internal static class Scanner
+// metadata scanner
+
+public sealed partial record Metadata
 {
+    private static MetadataLoadContext _loader = null!;
+
     // 扫描给定文件夹下的所有 dll (去重)，为每个程序集建立基本的 Meta 信息, 登记进名册。
     // 逐个文件处理: 读不出的文件、同名不同内容的几份都只跳过它们自己, 其余照常登记;
     // 跳过的原因以文字返回, 由调用方决定是报错退出还是只打一行
-    public static List<string> Scan(string[] dirs, bool? recurse = true)
+    public static IReadOnlyList<Metadata> Scan(string[] dirs, bool? recurse = true)
     {
-        var problems = new List<string>();
-        var metas = Read(Files(dirs, recurse != false, problems), problems);
-        Register(metas, problems);
-        return problems;
+        // 排除卫星资源件: 标准名 <主名>.<culture>.resources.dll, 尾巴统一是 .resources.dll(注意 resources 有 s)
+        var files = Files(dirs, recurse != false)
+            .Where(f => !CultureResource.IsResource(f))
+            .ToArray();
+        var pool = files.Union(Defaults.FrameworkAssemblies());
+        _loader = new MetadataLoadContext(new PathAssemblyResolver(pool));
+        return Register(ReadAll(files));
     }
 
     // 列文件: 某个目录读不了(不存在/没权限)只记一条, 别的目录照扫。
     // 相对路径先补成全路径: 列出来的文件跟着是全路径, 读元数据只收全路径
-    private static HashSet<string> Files(string[] dirs, bool recurse, List<string> problems)
+    private static HashSet<string> Files(string[] dirs, bool recurse)
     {
+        var problems = new List<string>();
         var found = new HashSet<string>();
         foreach (var dir in dirs)
             try
@@ -30,35 +39,22 @@ internal static class Scanner
                 problems.Add($"cannot scan directory '{dir}': {e.Message}");
             }
 
-        return found;
+        return problems.Count > 0 ? throw new Exception($"{string.Join("\n", problems)}") : found;
     }
 
-    // 读元数据: 原生 dll(没有元数据)不算问题, 直接略过; 读不出的(坏文件/读不了)只跳过它自己
-    private static List<Metadata> Read(IEnumerable<string> files, List<string> problems)
-    {
-        var metas = new List<Metadata>();
-        foreach (var file in files)
-            try
-            {
-                // 卫星件跟着主程序集的声明定位, 不把每个语种当成同名业务库登记
-                if (Metadata.Read(file, false) is { Culture.Length: 0 } meta) metas.Add(meta);
-            }
-            catch (Exception e)
-            {
-                problems.Add($"cannot read assembly '{file}' (skipped): {(e.InnerException ?? e).Message}");
-            }
-
-        return metas;
-    }
 
     // 按名字分组登记, 同名同内容的几份只登记一份:
     // 名册里已有同名的(先前扫过的目录), 名册那份保留, 内容和它不同的几份报出来、不登记;
     // 名册里没有的, 同名不同内容的整组都不登记——留哪份都是猜
-    private static void Register(List<Metadata> metas, List<string> problems)
+    private static List<Metadata> Register(List<Metadata> metas)
     {
-        foreach (var group in metas.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
+        var problems = new List<string>();
+        // 将所有 metadata 按名字分组，用于检查是否存在同名的程序集
+        var groups = metas.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in groups)
         {
-            if (Registry.GetMeta(group.Key) is { } kept)
+            if (GetMeta(group.Key) is { } kept)
             {
                 var differ = string.Join(", ", group.Where(m => m != kept).Select(m => m.Dll));
                 if (differ.Length > 0)
@@ -76,14 +72,14 @@ internal static class Scanner
 
             try
             {
-                var meta = group.First();
-                if (!Defaults.Taken(meta.Name)) DefaultResources.Check(meta);
-                Registry.AddMeta(meta);
+                AddMeta(group.First());
             }
             catch (Exception e)
             {
                 problems.Add($"{e.Message} (not registered)");
             }
         }
+
+        return problems.Count > 0 ? throw new Exception($"{string.Join("\n", problems)}") : metas;
     }
 }
