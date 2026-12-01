@@ -13,22 +13,16 @@
   <ItemGroup>
     <ProjectReference Include="..\src\Aix.Alc.csproj"/>
     <Compile Remove="samples\**\*.cs"/>
-    <EmbeddedResource Remove="samples\**\*.resx"/>
   </ItemGroup>
 
   <!-- 样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:
-       一进引用链, 样例名就会进测试进程的依赖清单(TPA), 被"默认 ALC 一侧"的检查当成已占名字拒掉。
-       测试按路径直接读样例产物, 见 TestSetup.cs。 -->
+       一进引用链, 样例 dll 就会拷进测试输出目录、进测试进程的依赖清单(TPA), 默认 ALC 按名字就能解析到它,
+       测不出"业务 dll 只在名册里"的情形。测试按路径直接读样例产物, 见 TestSetup.cs。 -->
   <ItemGroup>
     <ProjectReference Include="samples\SampleA\SampleA.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleB\SampleB.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="samples\SampleC\SampleC.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceNoAttribute\ResourceNoAttribute.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceOneArgument\ResourceOneArgument.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceMainAssembly\ResourceMainAssembly.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceSatelliteEn\ResourceSatelliteEn.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceSatelliteFr\ResourceSatelliteFr.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\ResourceSatelliteEnVariant\ResourceSatelliteEnVariant.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="samples\SampleCv2\SampleCv2.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

@@ -19,10 +19,14 @@ public class BooterTests
     [Fact]
     public async Task 启动到喊停_装载编排起服务走通_依赖在前()
     {
-        // toml 里路径用正斜杠, 反斜杠会被当成转义
-        var boot = Samples.Boot.Replace('\\', '/');
-
-        var dir = TempDir.Create();
+        // 部署形状: 业务 dll 放在 basedir 的 apps/ 下, 框架件只有测试进程里(相当于 aix.exe 旁)那一份,
+        // 所以只拷 SampleBoot.dll, 它产物目录里带着的整套 Aix.*.dll 拷贝不拷(部署约定同一个 dll 不放多份)。
+        // 注意测试进程的 TPA 清单比生产大得多(测试工程的全部依赖都在里面), 名字在 TPA 里的副本扫描时一律被压住,
+        // 生产上 aix.exe 的 TPA 只有 aix 自己那几个: libs 层(Aix.Core/Hosting 等)的登记和撞名行为这里测不到。
+        // basedir 用共用临时目录下的子目录: 下面要递归扫它, 不把共用目录里别的东西扫进来
+        var dir = Path.Combine(TempDir.Create(), "boot");
+        Directory.CreateDirectory(Path.Combine(dir, "apps"));
+        File.Copy(Samples.Boot, Path.Combine(dir, "apps", "SampleBoot.dll"), true);
         Directory.CreateDirectory(Path.Combine(dir, "conf"));
         File.WriteAllText(Path.Combine(dir, "conf", "node.toml"), $"""
                                                                    [node]
@@ -34,10 +38,13 @@ public class BooterTests
                                                                    """);
         // SampleBoot 里有编排器(服务桶只报 sample.Agent)
         // 和一对服务(sample.Agent 依赖 sample.Counter)
-        File.WriteAllText(Path.Combine(dir, "manifest.toml"), $"""
-                                                               [apps]
-                                                               boot = ["{boot}"]
-                                                               """);
+        File.WriteAllText(Path.Combine(dir, "manifest.toml"), """
+                                                              [apps]
+                                                              boot = ["apps/SampleBoot.dll"]
+                                                              """);
+
+        // 正路是 aix 入口先扫描登记名册(Aix.Run), 再进 Booter 按清单装载; 这里直构 Booter, 扫描自己做
+        Metadata.Scan([dir]);
 
         Configure.Load(dir, "conf/node.toml");
         // 正路是 Server.Start 的 PrepareConfig:配好 Logger 再进 Booter;

@@ -52,9 +52,12 @@ internal static class Aix
             // aix 自加载
             SelfLoad(ctx);
 
-            // 扫描本次启动要加载的程序集，建立基本信息
-            Metadata.Scan([AppContext.BaseDirectory, basedir]);
-            Discover.Scan(ctx);
+            // 扫描本次启动要加载的程序集，建立基本信息;不影响启动的提示(被压住的副本内容不同)每条打一行
+            var scan = Metadata.Scan([AppContext.BaseDirectory, basedir]);
+            foreach (var warning in scan.Warnings)
+                Logger.WriteError($"aix: warning: {warning}");
+            var commands = Discover.Scan(scan.Metas);
+            ctx.AddCommands([.. commands.Values]);
             return await Runner.Execute(ctx);
         }
         catch (UsageException e)

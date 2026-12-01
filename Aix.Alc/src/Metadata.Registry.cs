@@ -14,14 +14,28 @@ public sealed partial record Metadata
     // meta.Dll -> meta.Name 缓存
     private static readonly ConcurrentDictionary<string, string> File2NameCache = new(StringComparer.OrdinalIgnoreCase);
 
-    internal static void AddMeta(Metadata meta)
+    // 扫描时被压住的副本: 名字在 TPA 清单里(归 Default), 不进名册; 路径 -> 副本自己的 meta。
+    // 显式装载这个路径时照样交给 Default(见 Assemblies.RequireAndCache)
+    private static readonly ConcurrentDictionary<string, Metadata> ShadowCache = new(StringComparer.OrdinalIgnoreCase);
+
+    // 登记一份, 返回名册里实际登记的那份: 同名同内容的已经在册时是在册那份(这份的路径照样记下)
+    private static Metadata AddMeta(Metadata meta)
     {
         lock (Gate)
         {
-            if (MetaCache.TryGetValue(meta.Name, out var old) && old != meta)
+            if (MetaCache.TryGetValue(meta.Name.Name!, out var old) && old != meta)
                 throw Ambiguous(meta, old);
-            MetaCache.TryAdd(meta.Name, meta);
-            File2NameCache.TryAdd(meta.Dll, meta.Name);
+            MetaCache.TryAdd(meta.Name.Name!, meta);
+            File2NameCache.TryAdd(meta.Dll, meta.Name.Name!);
+            return old ?? meta;
+        }
+    }
+
+    private static void AddShadow(Metadata copy)
+    {
+        lock (Gate)
+        {
+            ShadowCache.TryAdd(copy.Dll, copy);
         }
     }
 
@@ -30,10 +44,17 @@ public sealed partial record Metadata
         return MetaCache.GetValueOrDefault(name);
     }
 
+    // 按文件查名册: 只认进了名册的那个文件
     internal static Metadata? GetByFile(string file)
     {
         var name = File2NameCache.GetValueOrDefault(file);
         return name == null ? null : GetMeta(name);
+    }
+
+    // 扫描时被压住的那份副本(见 ShadowCache); 不是被压住的给 null
+    internal static Metadata? GetShadow(string file)
+    {
+        return ShadowCache.GetValueOrDefault(file);
     }
 
     public static IReadOnlyDictionary<string, Metadata> Metas()
@@ -44,6 +65,18 @@ public sealed partial record Metadata
     internal static IReadOnlyList<string> Files()
     {
         return [.. MetaCache.Values.Select(m => m.Dll)];
+    }
+
+    // 清空名册: 只给 Assemblies.Clear 用(测试隔离), 现役表由它一起清; 清完可以重新扫描
+    internal static void Clear()
+    {
+        lock (Gate)
+        {
+            MetaCache.Clear();
+            File2NameCache.Clear();
+            ShadowCache.Clear();
+            _scanned = false;
+        }
     }
 
     // 撞名报错: 带两份的文件路径, 报的是"谁跟谁撞"

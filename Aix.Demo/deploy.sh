@@ -37,7 +37,7 @@ dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
 
 # publish 会把 Hosting 的依赖整串带进 libs, 其中与根上宿主重名的件(Aix.Alc 抽出独立工程后
 # 两边都依赖它)只留根上那份: 宿主启动靠 deps.json 在自己目录里解析依赖, 根那份动不得;
-# 而两份并存时 build 输出与 publish 输出的内容指纹(MVID)不同, 扫描阶段就报 ambiguous assembly
+# 而两份并存时 build 输出与 publish 输出的内容指纹(MVID)不同, 扫描时 libs 那份被压住(名字归默认 ALC), 每次启动打一行 warning
 for f in "$out"/*.dll; do
     [ -e "$f" ] || continue
     rm -f "$out/libs/$(basename "$f")"

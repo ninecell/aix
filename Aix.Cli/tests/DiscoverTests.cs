@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-public class DiscoverTests
+public class DiscoverTests : IDisposable
 {
     // 扫描目标 = 测试工程输出目录;夹具命令类(见本文件底部)就编译在测试 dll 里,
     // 所以断言先用 DllPath 过滤出"本 dll 里的命令",不受同目录其他 dll 影响
@@ -20,19 +20,41 @@ public class DiscoverTests
     private const string Config = "release";
 #endif
 
-    // 热侧样例产物: 不在测试工程的依赖清单里(名字不归 Default/TPA 一侧), 测试宿主里
-    // 唯一的外来业务 dll——exe 内容的拷贝会被发现侧的 TPA 名单滤掉, 递归只有它能钉
+    // 热侧样例产物: 不在测试工程的依赖清单里(文件不归 Default/TPA 一侧), 测试宿主里
+    // 唯一的外来业务 dll——拷 exe 旁已有的 dll 进去, 出的命令与原件那份分不出来, 递归只有它能钉
     private static string HotDll =>
         Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
 
-    // 名册是进程级状态: 登记前先清场, 每个测试各自独立;
-    // 命令发现(Discover.Scan)各自现扫现建, core 段永远来自 exe 旁, 业务命令来自给定目录。
-    // 本辅助方法多目录时只把最后一个目录交给发现(两份同名拷贝类测试的形状: exe 旁一份 + basedir 一份)
+    // 名册是进程级状态: 登记前先清场, 每个测试各自独立。
+    // 扫描范围照 Aix.Run: exe 旁目录(测试进程里=测试目录, 含夹具与内建命令) + 给定目录,
+    // 先扫描登记名册, 再从扫描结果里发现命令
     private static Dictionary<string, CommandInfo> ScanDirs(params string[] dirs)
     {
-        Registry.Clear();
-        Assemblies.Scan(dirs);
-        return Discover.Scan(dirs[^1]);
+        Assemblies.Clear();
+        return Discover.Scan(Metadata.Scan([AppContext.BaseDirectory, .. dirs]).Metas);
+    }
+
+    // 发现侧逐文件的问题经 Logger 打到 stderr(不抛, 命令照常返回): 要断言"没有误报"就得截住它
+    private static (Dictionary<string, CommandInfo> Commands, string Stderr) ScanDirsWithErrors(params string[] dirs)
+    {
+        var old = Console.Error;
+        var stderr = new StringWriter();
+        Console.SetError(stderr);
+        try
+        {
+            return (ScanDirs(dirs), stderr.ToString());
+        }
+        finally
+        {
+            Console.SetError(old);
+        }
+    }
+
+    // 每条测试结束清掉名册与现役表(xunit 每条测试新建一个实例, 跑完调 Dispose):
+    // 不把本类登记的东西留给别的测试类, 比如临时目录里登记过又删掉的样例路径
+    public void Dispose()
+    {
+        Assemblies.Clear();
     }
 
     // 全量节点 = 根命令 + 各级子命令(树摊平);子命令住父节点的 Subs 里,不在根表里
@@ -228,7 +250,7 @@ public class DiscoverTests
         try
         {
             // 部署目录按 libs/apps 分子目录放 dll: 发现侧递归扫, 不是只看根这一层。
-            // 夹具用外来的 SampleHot: exe 内容的拷贝会被发现的 TPA 名单滤掉, 钉不出递归
+            // 夹具用外来的 SampleHot: 拷 exe 旁已有的 dll, 出的命令与原件那份分不出来, 钉不出递归
             File.Copy(HotDll, Path.Combine(dir, "apps", "SampleHot.dll"), true);
             var commands = ScanDirs(dir);
 
@@ -244,20 +266,22 @@ public class DiscoverTests
     [Fact]
     public void 扫描_同名dll两份拷贝时扫描不崩()
     {
-        // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用),exe 旁还有一份;
-        // 名册按程序集名只登记一份(同内容等价), 扫描不崩, 出的命令不重报
-        var sub = Path.Combine(TestDir, "dup-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(sub);
+        // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用), exe 旁还有一份:
+        // 两份内容相同算同一份, 扫描不崩, 出的命令不重复, 也不把副本报成重名。
+        // 副本放临时目录不放测试输出目录: 进程中途被杀时留下的副本, 会让之后每次扫描 exe 旁目录都多扫到一份
+        var dir = Path.Combine(Path.GetTempPath(), "aix-dup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "libs"));
         try
         {
-            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(sub, "aix.dll"));
-            var commands = ScanDirs(TestDir);
+            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "libs", "aix.dll"));
+            var (commands, stderr) = ScanDirsWithErrors(dir);
             Assert.Contains(commands.Values, c => c.Name == "start-demo");
             Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+            Assert.DoesNotContain("command scan failed", stderr);
         }
         finally
         {
-            Directory.Delete(sub, true);
+            Directory.Delete(dir, true);
         }
     }
 
@@ -268,11 +292,12 @@ public class DiscoverTests
         Directory.CreateDirectory(dir);
         try
         {
-            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 名册只登记一份(同内容等价),
-            // 出的命令不多不少——Help 仍只有一条
+            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 内容相同算同一份,
+            // 出的命令不多不少——Help 仍只有一条, 副本也不报重名
             File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
-            var commands = ScanDirs(TestDir, dir);
+            var (commands, stderr) = ScanDirsWithErrors(TestDir, dir);
             Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+            Assert.DoesNotContain("command scan failed", stderr);
         }
         finally
         {
@@ -281,33 +306,23 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_坏文件逐个跳过_问题带文件名()
+    public void 扫描_坏文件逐个跳过_同目录好dll照常出命令()
     {
         var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            // 连合法 PE 都不是(拷一半/文本改名): 登记侧把它当问题逐条报出来, 不炸扫描;
-            // 命令发现同样逐文件跳过, 同目录的好业务 dll 照常出命令(原生库静默跳过, 不算问题)
-            var native = Path.Combine(dir, "native.dll");
-            File.WriteAllText(native, "not a managed dll");
+            // 连合法 PE 都不是(拷一半/文本改名): 登记侧只跳过它自己, 不炸扫描;
+            // 命令发现同样逐文件跳过, 同目录的好业务 dll 照常出命令(原生库静默跳过, 不算问题)。
+            // 扫描降级还没做(待定): 现在 Metadata.Scan 遇到坏文件整体抛错, 这条先红着;
+            // 跳过的问题文字从哪出(返回给调用方还是打到 stderr)跟降级一起定, 定了再补"问题带文件名"的断言
+            File.WriteAllText(Path.Combine(dir, "bad.dll"), "not a managed dll");
             File.Copy(HotDll, Path.Combine(dir, "SampleHot.dll"), true);
 
-            Registry.Clear();
-            try
-            {
-                var problems = Assemblies.Scan(dir);
-                Assert.Contains(problems, p => p.Contains(native));
-
-                var commands = Discover.Scan(dir);
-                Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
-                var hot = commands.Values.Single(c => c.Name == "hot-demo");
-                Assert.StartsWith(dir, hot.Dll, StringComparison.OrdinalIgnoreCase);
-            }
-            finally
-            {
-                Registry.Clear();
-            }
+            var commands = ScanDirs(dir);
+            Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
+            var hot = commands.Values.Single(c => c.Name == "hot-demo");
+            Assert.StartsWith(dir, hot.Dll, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -433,6 +448,74 @@ public class DiscoverTests
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 
+    // ParentAsm 程序集里的 parent 节点(按 extensible 开放或关闭扩展) + 挂在它下面、来自 childAsm 程序集的 child 节点
+    private static Dictionary<string, CommandInfo> Attach(bool extensible, string childAsm)
+    {
+        return new Dictionary<string, CommandInfo>
+        {
+            ["Ns.Parent"] =
+                new("parent", "Ns.Parent", "parent.dll", "", [new ActionInfo("Run", "", [])])
+                    { AsmName = "ParentAsm", Extensible = extensible },
+            ["Ns.Child"] =
+                new("child", "Ns.Child", "child.dll", "", [new ActionInfo("Run", "", [])])
+                    { ParentType = "Ns.Parent", AsmName = childAsm }
+        };
+    }
+
+    [Fact]
+    public void 建树_别的程序集往关了扩展的命令下挂子命令报错()
+    {
+        // 父命令写了 Extensible = false(如内建的 help/version):别的程序集用 Parent 挂到它下面,扫描期就报,不悄悄丢掉
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(Attach(false, "ChildAsm")));
+        Assert.Contains("cannot be attached under 'parent'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_别的程序集往开放扩展的命令下挂子命令照常()
+    {
+        var roots = Discover.BuildTree(Attach(true, "ChildAsm"));
+        Assert.Equal(["child"], roots["parent"].Subs.Select(s => s.Name));
+    }
+
+    [Fact]
+    public void 建树_同一程序集往关了扩展的命令下挂子命令照常()
+    {
+        // Extensible 只管别的程序集:同一个程序集里的嵌套/Parent 不受限
+        var roots = Discover.BuildTree(Attach(false, "ParentAsm"));
+        Assert.Equal(["child"], roots["parent"].Subs.Select(s => s.Name));
+    }
+
+    [Fact]
+    public void 扫描_Extensible读自注解_默认开放_内建命令关了()
+    {
+        // 没写 = 默认开放;夹具 group-demo 写了 Extensible = false(同 dll 的 parented 照样挂得上)
+        Assert.True(Find("start-demo").Extensible);
+        Assert.False(Find("group-demo").Extensible);
+        Assert.Equal(["leaf-a", "leaf-b", "parented"], Find("group-demo").Subs.Select(s => s.Name));
+
+        // aix 自己的命令(help/version)都得关扩展:Context.AddCommands 留的是 SelfLoad 那份,开放了的话
+        // 别的 dll 挂上来的子命令会被悄悄丢掉(见那里的注释);以后新增内建命令忘了写 Extensible = false,这里就红
+        var builtin = typeof(Discover).Assembly.GetName().Name;
+        var commands = ScanDirs(TestDir).Values.SelectMany(SelfAndSubs).Where(c => c.AsmName == builtin).ToList();
+        Assert.Contains(commands, c => c.Name == "help");
+        Assert.Contains(commands, c => c.Name == "version");
+        Assert.All(commands, c => Assert.False(c.Extensible));
+    }
+
+    [Fact]
+    public void 命令身份_同一程序集换个路径写法仍是同一条()
+    {
+        // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:短路径、大小写不同、放了副本都还是同一条
+        var a = new CommandInfo("demo", "Ns.A", @"C:\aix\aix.dll", "", []) { AsmName = "aix" };
+        var b = new CommandInfo("demo", "Ns.A", @"C:\AIX~1\AIX.DLL", "", []) { AsmName = "aix" };
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+
+        // 别的程序集里同名同类的是另一条(收集侧按撞名报错)
+        var other = new CommandInfo("demo", "Ns.A", @"C:\aix\other.dll", "", []) { AsmName = "other" };
+        Assert.NotEqual(a, other);
+    }
+
     // ---------- 同名动作/同名参数:错误夹具不带 [Command](整份扫描看不见它),直接喂解析器 ----------
 
     [Fact]
@@ -556,8 +639,10 @@ public class DiscoverTests
         }
     }
 
-    // 静态容器:纯分组节点,不带动作、永不实例化、没有构造函数
-    [Command("group-demo", Desc = "分组")]
+    // 静态容器:纯分组节点,不带动作、永不实例化、没有构造函数。
+    // 关了扩展(Extensible = false):只拦别的 dll 往它下面直接挂,同 dll 的 Parented 照样挂得上;
+    // 不往下继承,它的子命令 leaf-a/leaf-b 仍是开放的
+    [Command("group-demo", Desc = "分组", Extensible = false)]
     public static class Group
     {
         [Command("leaf-a", Desc = "叶子甲")]

@@ -21,12 +21,10 @@
   </ItemGroup>
 
   <!-- 热侧样例只借构建顺序(保证测试跑之前产物已编译), 不引用它的程序集:
-       一进引用链, 样例名就会进测试进程的依赖清单(TPA), 被"默认 ALC 一侧"的检查当成已占名字,
-       永远走不到可卸载 ALC。测试按路径直接读样例产物, 见 AixTests(Alc 侧 SampleA/B/C 同套路) -->
+       一进引用链, 样例 dll 就会拷进测试输出目录、进测试进程的依赖清单(TPA): 扫描 exe 旁目录先登记到的是这份,
+       它在 TPA 清单里归默认 ALC, 永远走不到可卸载 ALC。测试按路径直接读样例产物, 见 AixTests(Alc 侧 SampleA/B/C 同套路) -->
   <ItemGroup>
     <ProjectReference Include="samples\SampleHot\SampleHot.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="..\..\Aix.Alc\tests\samples\ResourceSatelliteEn\ResourceSatelliteEn.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="..\..\Aix.Alc\tests\samples\ResourceSatelliteFr\ResourceSatelliteFr.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

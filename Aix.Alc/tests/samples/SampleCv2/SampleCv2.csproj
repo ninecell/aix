@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 给装载测试当输入的样例工程: SampleC 的另一版, 程序集名同为 SampleC、内容不同(MVID 不同),
+       测"同名不同内容"的登记冲突与"扫描后文件被换" -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>SampleC</AssemblyName>
+  </PropertyGroup>
+
+</Project>

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Aix.Alc;
@@ -6,13 +8,13 @@ using Aix.Cli.Core;
 using Aix.Cli.Runtime;
 using Xunit;
 
-// 这些测试共享进程级的状态(Registry 名册/BASEDIR·AIX_DEBUG 环境变量/控制台流),
+// 这些测试共享进程级的状态(Metadata 名册·Assemblies 现役表/BASEDIR·AIX_DEBUG 环境变量/控制台流),
 // 没法隔离, 关掉 xunit 的并行, 串行跑(Alc 侧测试同一理由)
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Cli.Tests;
 
-public class AixTests
+public class AixTests : IDisposable
 {
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
@@ -23,11 +25,24 @@ public class AixTests
     private const string Config = "release";
 #endif
 
+    // 热侧样例产物: SampleHot 不在测试进程的依赖清单里, 文件不归 Default 侧
+    private static string HotDll =>
+        Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
+
+    // Aix.Run 每次都往进程级名册里登记、执行命令时往现役表里装: 每条测试结束清掉
+    //(xunit 每条测试新建一个实例, 跑完调 Dispose), 不留给后面的测试
+    public void Dispose()
+    {
+        Assemblies.Clear();
+    }
+
     // 命令输出经 Logger 现取 Console.Out/Error 写终端:
     // 跑之前把控制台换成内存写入器,跑完换回来。测试里所有终端输出都发生在 Run 期间
-    //(夹具动作也在 Run 里执行),不会漏出捕获窗口
+    //(夹具动作也在 Run 里执行),不会漏出捕获窗口。
+    // 扫描一个进程只许做一次(启动时): 每次跑之前清场, 相当于一次新的启动
     private static async Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args)
     {
+        Assemblies.Clear();
         var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -583,16 +598,17 @@ public class AixTests
     // ---------- 热侧装载:业务命令 dll 按需装进可卸载 ALC,不再钉进 Default ----------
 
     [Fact]
-    public async Task 运行_业务命令dll按需装进名册不进Default()
+    public async Task 运行_业务命令dll按需装载不进Default()
     {
         // BASEDIR 指到热侧样例的产物目录: SampleHot 不在测试进程的依赖清单里,
-        // 名字不归 Default 侧, 执行它时才走第三步(增量装载进名册)
-        var hot = Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
+        // 文件不归 Default 侧, 执行它时才装进自己的可卸载 ALC
+        var hot = HotDll;
         Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
         var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
         Environment.SetEnvironmentVariable("BASEDIR", Path.GetDirectoryName(Path.GetFullPath(hot))!);
         try
         {
+            // Run 先清场, 下面的"装上了"就是这次执行装的
             var (exitCode, stdout, stderr) = await Run("hot-demo");
             Assert.Equal(0, exitCode);
             Assert.Empty(stderr);
@@ -604,8 +620,8 @@ public class AixTests
             Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
         }
 
-        // 装的是名册(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
-        Assert.NotNull(Registry.GetAssembly("SampleHot"));
+        // 装进现役表(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
+        Assert.NotNull(Assemblies.Get("SampleHot"));
         Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies,
             a => a.GetName().Name == "SampleHot");
     }
@@ -613,11 +629,28 @@ public class AixTests
     [Fact]
     public async Task 运行_help零装载()
     {
-        // 按需装载: help 只读元数据(MLC 扫描), 一根业务 dll 都不真装
-        var before = Registry.Assemblies().Count;
-        var (exitCode, _, _) = await Run("help");
-        Assert.Equal(0, exitCode);
-        Assert.Equal(before, Registry.Assemblies().Count);
+        // 按需装载: help 只读元数据(扫描登记名册 + MLC 发现命令), 业务 dll 一个都不真装。
+        // BASEDIR 指到热侧样例的产物目录, 让业务 dll 也进扫描范围
+        var hot = HotDll;
+        Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
+        Environment.SetEnvironmentVariable("BASEDIR", Path.GetDirectoryName(Path.GetFullPath(hot))!);
+        try
+        {
+            var (exitCode, stdout, _) = await Run("help");
+            Assert.Equal(0, exitCode);
+
+            // 前提: 业务 dll 确实扫描登记了、命令也发现了, 下面的"没装"才有意义
+            Assert.NotNull(Metadata.GetMeta("SampleHot"));
+            Assert.Contains("hot-demo", stdout);
+            // 名册里登记的一个都没进现役表, 默认 ALC 里也没有
+            Assert.All(Metadata.Metas().Keys, name => Assert.Null(Assemblies.Get(name)));
+            Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+        }
     }
 
     [Fact]
@@ -636,6 +669,36 @@ public class AixTests
             Assert.Equal(0, exitCode);
             Assert.Matches(SemVerStart, stdout.Trim());
             Assert.Contains("command scan failed", stderr);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task 运行_业务目录带内容不同的框架同名件_打一行警告照常执行()
+    {
+        // 名字在 TPA 清单里的程序集一律用默认 ALC 那份, 业务目录里同名的副本被压住:
+        // 内容不同(MVID 不同)的打一行警告, 带上副本路径; 命令照常执行
+        var dir = Path.Combine(Path.GetTempPath(), "aix-shadow-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        // 现造一份同名不同内容的: 程序集名 Aix.Utils(在测试进程的 TPA 清单里), 里面是空的
+        var copy = Path.Combine(dir, "Aix.Utils.dll");
+        var fake = new PersistedAssemblyBuilder(new AssemblyName("Aix.Utils") { Version = new Version(9, 9, 9, 9) },
+            typeof(object).Assembly);
+        fake.DefineDynamicModule("Aix.Utils");
+        fake.Save(copy);
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
+        Environment.SetEnvironmentVariable("BASEDIR", dir);
+        try
+        {
+            var (exitCode, stdout, stderr) = await Run("version");
+            Assert.Equal(0, exitCode);
+            Assert.Matches(SemVerStart, stdout.Trim());
+            Assert.Contains("aix: warning:", stderr);
+            Assert.Contains(copy, stderr);
         }
         finally
         {

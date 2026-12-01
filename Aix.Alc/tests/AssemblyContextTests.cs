@@ -25,22 +25,22 @@ public class AssemblyContextTests
     }
 
     [Fact]
-    public void 路由_名册里有现役份_解析拿到它不重装()
+    public void 路由_名册里有的_经Require进它自己的ALC()
     {
         // 与 LoadTests 的分野: 那边走 Require 正门装根, 这里直接造 ALC 装载,
         // 钉的是 Load 回调这条懒路由口——首次调用到 B 的代码时经名册把 B 带进来, 不装第二份
-        Registry.Clear();
+        Assemblies.Clear();
         try
         {
-            Assemblies.Scan(DirA);
-            var alc = new AssemblyContext(Registry.GetMeta("SampleA")!);
+            Metadata.Scan([DirA]);
+            var alc = new AssemblyContext(Metadata.GetMeta("SampleA")!);
             var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
             Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
 
             // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, Load 回调给它另起了自己的 ALC
             Assert.Single(alc.Assemblies);
-            var asmB = Registry.GetAssembly("SampleB");
+            var asmB = Assemblies.Get("SampleB");
             var alcB = AssemblyLoadContext.GetLoadContext(asmB!)!;
             Assert.NotSame(alc, alcB);
             Assert.True(alcB.IsCollectible);
@@ -48,19 +48,19 @@ public class AssemblyContextTests
         }
         finally
         {
-            Registry.Clear();
+            Assemblies.Clear();
         }
     }
 
     [Fact]
     public void 路由_名册里没有的_交默认ALC去解析()
     {
-        // 名册里没有 SampleB(不扫不装): Load 返回 null 交给默认 ALC;
+        // 名册里没有 SampleB(不扫不装, SampleA 的元数据也只读不登记): Load 返回 null 交给默认 ALC;
         // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 以找不到告终
-        Registry.Clear();
+        Assemblies.Clear();
         try
         {
-            var alc = new AssemblyContext(Metadata.Read(Samples.A));
+            var alc = new AssemblyContext(Metadata.Read(Samples.A, false));
             var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
             var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
@@ -69,7 +69,30 @@ public class AssemblyContextTests
         }
         finally
         {
-            Registry.Clear();
+            Assemblies.Clear();
+        }
+    }
+
+    [Fact]
+    public void 路由_名字在TPA清单里的_不查名册直接交默认ALC_版本由它核()
+    {
+        // 名字在 TPA 清单里的, Load 回调不查名册, 直接交给默认 ALC 按名字解析, 版本够不够由运行时判。
+        // 名册里登记了 TPA 那个文件也一样: 经名册按路径装回来的程序集运行时不再核版本, 要 99 版也会拿回 10 版
+        Assemblies.Clear();
+        try
+        {
+            Metadata.Read(Defaults.FrameworkFile("System.Net.Ping")!);
+            var alc = new AssemblyContext(Metadata.Read(Samples.C, false));
+
+            Assert.Throws<FileNotFoundException>(() =>
+                alc.LoadFromAssemblyName(new AssemblyName("System.Net.Ping, Version=99.0.0.0")));
+            // 版本够的照常拿到默认 ALC 里 TPA 那份
+            var asm = alc.LoadFromAssemblyName(new AssemblyName("System.Net.Ping"));
+            Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
+        }
+        finally
+        {
+            Assemblies.Clear();
         }
     }
 }

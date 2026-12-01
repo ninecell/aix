@@ -2,14 +2,14 @@ using Aix.Hosting.Configs;
 using Aix.Logging;
 using Xunit;
 
-// 这些测试共享进程级的状态(Registry 名册/Configure 缓存/AppContext 全局数据),
+// 这些测试共享进程级的状态(Metadata 名册·Assemblies 现役表/Configure 缓存/AppContext 全局数据),
 // 没法隔离, 关掉 xunit 的并行, 串行跑
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Hosting.Tests;
 
-// 样例 dll 的位置。样例工程不被测试工程引用(一引用就进测试进程的依赖清单,
-// 样例名会被"默认 ALC 一侧"的检查当成已占名字拒掉), 产物在 artifacts 里, 按相对路径拿
+// 样例 dll 的位置。样例工程不被测试工程引用(一引用, 样例 dll 就拷进测试输出目录、进测试进程的依赖清单 TPA,
+// 默认 ALC 按名字就能解析到它, 测不出"业务 dll 只在名册里"的情形), 产物在 artifacts 里, 按相对路径拿
 internal static class Samples
 {
 #if DEBUG

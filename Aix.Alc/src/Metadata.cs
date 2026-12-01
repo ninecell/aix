@@ -1,5 +1,4 @@
 ﻿using System.Reflection;
-using System.Resources;
 
 namespace Aix.Alc;
 
@@ -9,44 +8,47 @@ namespace Aix.Alc;
 // 将程序集加载的阶段放到具体节点的启动流程中，从而为热更提供最底层的支持
 // 注意: metadata 中的 Assembly 对象是一个影子对象
 //      不能用它里面包含的类来进行创建实例等操作，会报错
-public sealed partial record Metadata(string Dll, Assembly Assembly)
+public sealed partial record Metadata(
+    // 程序集路径
+    string Dll,
+    // 程序集名称(包含了 Name, Version 等信息)
+    AssemblyName Name,
+    // 程序集唯一标志，每次打包都不一样
+    Guid Guid
+)
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
 
-    // 程序集名
-    public string Name => Assembly.GetName().Name ?? throw new Exception($"Assembly name is null:{Dll}");
-
-    // 程序集版本号(在 .csproj 中定义的版本号)
-    public Version? Version => Assembly.GetName().Version;
-
-    // 程序集唯一标志，每次打包都不一样
-    public Guid Guid => Assembly.ManifestModule.ModuleVersionId;
 
     // 程序集引用的其他程序集
-    public string?[] Refs => [.. Assembly.GetReferencedAssemblies().Select(r => r.Name)];
+    internal IReadOnlyList<AssemblyName> Refs { get; private init; } = [];
 
-    // 程序集的语言包信息
-    internal CultureResource CultureResource { get; private init; } = null!;
-
-
+    // 登记相等 = 同一个程序集身份 + 同一次编译(MVID)。
+    // AssemblyName 没有按内容比较的 Equals(只比引用), 身份按全名比较: 含简单名、版本、语种、公钥令牌,
+    // 不区分大小写(与名册查名同口径)
     public bool Equals(Metadata? other)
     {
         return other is not null
-               && string.Equals(Name, other.Name, NoCase)
+               && string.Equals(Name.FullName, other.Name.FullName, NoCase)
                && Guid == other.Guid;
     }
 
-    // 按标准卫星件布局定位:主 DLL 所在目录/声明语种/程序集名.resources.dll。
-    // 名字取程序集内部名称, 不取主 DLL 文件名, 因此主 DLL 改文件名不影响资源归属
-    internal string ResourcePath()
-    {
-        // 主程序集是全路径文件, 一定有所在目录; 流装载后 Assembly.Location 为空, 不能用它找资源
-        var root = Path.GetDirectoryName(Dll)!;
-        return Path.Combine(root, CultureResource.Culture, $"{Name}.resources.dll");
-    }
-
+    // 与 Equals 同一口径: 全名不区分大小写 + MVID
     public override int GetHashCode()
     {
-        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Name), Guid);
+        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Name.FullName), Guid);
     }
+}
+
+public sealed class NoMetadataException(string file) : Exception($"No metadata found in assembly: '{file}'.")
+{
+    public string FilePath { get; } = file;
+}
+
+// 卫星资源件不能当普通程序集单独读取、登记或装载: aix 运行在全球化固定模式下, 不使用按语种区分的资源
+public sealed class SatelliteAssemblyException(string file, string culture)
+    : Exception($"Satellite assembly (culture '{culture}') cannot be used on its own: '{file}'.")
+{
+    public string FilePath { get; } = file;
+    public string Culture { get; } = culture;
 }

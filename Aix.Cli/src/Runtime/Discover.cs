@@ -1,4 +1,5 @@
-﻿using Aix.Alc;
+﻿using System.Reflection;
+using Aix.Alc;
 using Aix.Cli.Core;
 
 namespace Aix.Cli.Runtime;
@@ -8,14 +9,20 @@ namespace Aix.Cli.Runtime;
 public static partial class Discover
 {
     // 从给定 dir 中扫描所有 dll 并获取 [Command] 列表
-    public static void Scan(Context ctx)
+    public static Dictionary<string, CommandInfo> Scan(IReadOnlyList<Metadata> metas)
     {
+        var files = metas.Select(m => m.Dll).ToArray();
+        var pool = files.Concat(Defaults.FrameworkAssemblies());
+        using var loader = new MetadataLoadContext(new PathAssemblyResolver(pool));
+
         var commands = new Dictionary<string, CommandInfo>();
-        foreach (var meta in Metadata.Metas().Values)
+        foreach (var file in files)
             try
             {
-                foreach (var type in meta.Assembly.GetTypes())
-                    if (Resolve(type, meta.Dll) is { } cmd)
+                using var stream = File.OpenRead(file);
+                var asm = loader.LoadFromStream(stream);
+                foreach (var type in asm.GetTypes())
+                    if (Resolve(type, file) is { } cmd)
                     {
                         // ParentType 记录的是父类型全名, 收集表必须按同一口径查找。
                         // 命令名可以在不同父节点下重复, 留给 BuildTree 按层级检查
@@ -31,10 +38,9 @@ public static partial class Discover
             }
             catch (Exception e)
             {
-                Logger.WriteError($"aix: command scan failed in '{meta}': {e.Message}");
+                Logger.WriteError($"aix: command scan failed in '{file}': {e.Message}");
             }
 
-        var tree = BuildTree(commands);
-        ctx.AddCommands([.. tree.Values]);
+        return BuildTree(commands);
     }
 }

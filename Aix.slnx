@@ -22,6 +22,7 @@
         <Project Path="Aix.Alc/tests/samples/SampleA/SampleA.csproj"/>
         <Project Path="Aix.Alc/tests/samples/SampleB/SampleB.csproj"/>
         <Project Path="Aix.Alc/tests/samples/SampleC/SampleC.csproj"/>
+        <Project Path="Aix.Alc/tests/samples/SampleCv2/SampleCv2.csproj"/>
     </Folder>
     <Folder Name="/Aix.Hosting/">
         <Project Path="Aix.Hosting/src/Aix.Hosting.csproj"/>
