@@ -10,7 +10,7 @@ public static class Dirs
         AttributesToSkip = FileAttributes.None
     };
 
-    // 只看顶层(exe 旁目录用):部署根就是 exe 目录时,往下递归会把 libs/apps 里的业务 dll 也算成 aix 自己的
+    // 只看顶层,不往子目录走(recursive 不为 true 时用)
     private static readonly EnumerationOptions NoRecurse = new()
     {
         RecurseSubdirectories = false,
@@ -18,7 +18,8 @@ public static class Dirs
         AttributesToSkip = FileAttributes.None
     };
 
-    private static readonly bool CaseSensitive = OperatingSystem.IsWindows();
+    // 路径大小写口径:Windows 不分大小写,其余平台按区分处理(部署在 Linux;macOS 默认不区分,没有专门处理)
+    private static readonly bool CaseSensitive = !OperatingSystem.IsWindows();
 
 
     public static string? Parent(string? dir)
