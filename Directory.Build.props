@@ -53,6 +53,22 @@
     <UseArtifactsOutput>true</UseArtifactsOutput>
   </PropertyGroup>
 
+  <!--
+    全球化固定模式：运行时不加载 ICU（各语言的日期、数字格式和排序规则数据库），格式化、大小写转换按不变语种处理，
+    字符串比较和排序按字符编码进行（大写排在小写前）；Windows 开发机和 Linux 服务器结果一致，Linux 也不再依赖 libicu。
+    aix 是服务端程序，不按语种区分行为，也不使用按语种区分的资源（扫描时跳过卫星件）。
+    写进各可执行项目的 runtimeconfig.json：aix 进程由 aix 自己的配置决定，业务 dll 跟随进程；测试项目同样生效，结果与生产一致。
+    注意：这个模式下 Windows 只认 Windows 时区名、Linux 只认 IANA 时区名，跨平台按固定时刻结算请用固定的 UTC 偏移。
+  -->
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!--
+      允许创建 zh-CN 等语种对象（这个模式默认会直接抛异常），创建出来的对象行为仍按不变语种：
+      第三方库写死创建某个语种时不会因此报错。
+    -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+  </PropertyGroup>
+
   <!-- 可打包项目的公共元数据；打包不等于发布到 NuGet。 -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <!-- 包作者，写进 .nupkg 的元数据。 -->
