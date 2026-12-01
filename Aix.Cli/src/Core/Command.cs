@@ -33,8 +33,11 @@ public sealed class CommandInfo(
     // 父命令类的 FullName,建树用(嵌套=最近带 [Command] 的外层类,Parent=另一条来路);null = 根命令
     internal string? ParentType { get; set; }
 
-    // 所在程序集的简单名:收集期分辨"同一程序集的再一份拷贝"与"不同程序集撞类名"用
-    internal string AsmName { get; set; } = "";
+    // 所在程序集的简单名:收集期分辨"同一程序集的再一份拷贝"与"不同程序集撞类名"用(命令身份的一部分,见 Equals)
+    internal string AsmName { get; init; } = "";
+
+    // 别的程序集能否往它下面挂子命令(来自 [Command] 的 Extensible,默认开放)
+    internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
 
     // 子命令:空 = 叶子命令,走原来的单命令执行路径
     public List<CommandInfo> Subs { get; } = [];
@@ -50,9 +53,11 @@ public sealed class CommandInfo(
         return $"{{Name:{Name}, Type:{Classname}, Dll:{Dll}, Desc:{Desc}}}";
     }
 
+    // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:
+    // 同一个程序集换个路径写法(短路径、大小写)或放了副本,仍是同一条命令
     private bool Equals(CommandInfo other)
     {
-        return Name == other.Name && Classname == other.Classname && Dll == other.Dll;
+        return Name == other.Name && Classname == other.Classname && AsmName == other.AsmName;
     }
 
     public override bool Equals(object? obj)
@@ -62,7 +67,7 @@ public sealed class CommandInfo(
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(Name, Classname, Dll);
+        return HashCode.Combine(Name, Classname, AsmName);
     }
 }
 

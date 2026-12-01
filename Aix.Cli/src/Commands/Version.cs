@@ -4,7 +4,7 @@ using Aix.Cli.Runtime;
 
 namespace Aix.Cli.Commands;
 
-[Command("version", Desc = "print the tool version")]
+[Command("version", Desc = "print the tool version", Extensible = false)]
 public class Version(Context ctx) : Command(ctx)
 {
     [Action(true)]

@@ -29,6 +29,13 @@ public static partial class Discover
                 throw new Exception(
                     $"command '{node.Name}' ({node.Classname}): parent type '{parentType}' is not a scanned command");
 
+            // 别的程序集往它下面挂子命令,要它开放扩展(Extensible,默认开放;help/version 主动关了);
+            // 同一个程序集里的嵌套/Parent 不受限
+            if (node.AsmName != parent.AsmName && !parent.Extensible)
+                throw new Exception(
+                    $"command '{node.Name}' ({node.Classname}) cannot be attached under '{parent.Name}' ({parent.Classname}): " +
+                    "it does not accept sub commands from other assemblies");
+
             if (parent.Subs.Any(s => string.Equals(s.Name, node.Name, noCase)))
                 throw new Exception(
                     $"duplicate sub command '{node.Name}' under '{parent.Name}' ({node.Classname})");

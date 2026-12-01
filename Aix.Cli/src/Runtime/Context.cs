@@ -37,9 +37,17 @@ public sealed class Context
     {
         foreach (var command in commands)
         {
+            // 同一条命令(Equals:名字+类名+所在程序集)再登记一次跳过,留先登记的那份;不同的才算重名。
+            // 内建命令会先由 SelfLoad 登记,扫描时又从 aix.dll 收到一次。
+            // 已知限制:留下的是 SelfLoad 那份(树里只有 aix.dll 自己的命令)。内建命令现在都关了扩展(Extensible = false),
+            // 以后若有开放扩展的内建命令,扫描树上别的程序集挂过来的子命令会随扫描那份一起被丢,到时改成以扫描树为准
             if (Commands.TryGetValue(command.Name, out var old))
+            {
                 if (!old.Equals(command))
                     throw new Exception($"duplicated command {command.Name} found in {command.Dll} and {old.Dll}");
+                continue;
+            }
+
             Commands.Add(command.Name, command);
         }
     }

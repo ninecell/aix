@@ -17,12 +17,21 @@ public static partial class Discover
             .FirstOrDefault(a => a.AttributeType.FullName == typeof(CommandAttribute).FullName);
         if (cmd is null) return null;
 
-        // name 走构造参数([Command("start")]),在 ConstructorArguments 里;Desc 在命名参数表里
+        // name 走构造参数([Command("start")]),在 ConstructorArguments 里;Desc/Extensible 在命名参数表里,
+        // 只有显式写了的才在表里,没写的按注解的默认值算
         var name = (string)cmd.ConstructorArguments[0].Value!;
         var desc = "";
+        var extensible = CommandAttribute.DefaultExtensible;
         foreach (var arg in cmd.NamedArguments)
-            if (arg.MemberName == "Desc")
-                desc = (string)arg.TypedValue.Value!;
+            switch (arg.MemberName)
+            {
+                case "Desc":
+                    desc = (string)arg.TypedValue.Value!;
+                    break;
+                case "Extensible":
+                    extensible = (bool)arg.TypedValue.Value!;
+                    break;
+            }
 
         // 命令路径按空格分段(入口下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
         if (name.Any(char.IsWhiteSpace))
@@ -37,7 +46,8 @@ public static partial class Discover
         return new CommandInfo(name, type.FullName!, dll, desc, actions)
         {
             ParentType = ParentName(type, cmd),
-            AsmName = type.Assembly.GetName().Name ?? ""
+            AsmName = type.Assembly.GetName().Name ?? "",
+            Extensible = extensible
         };
     }
 

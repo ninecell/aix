@@ -4,7 +4,7 @@ using Aix.Cli.Runtime;
 namespace Aix.Cli.Commands;
 
 // help 也是普通命令:走同一条扫描-分发管线,清单从 Context 的全量命令表现拼
-[Command("help", Desc = "print this usage")]
+[Command("help", Desc = "print this usage", Extensible = false)]
 public class Help : Command
 {
     public Help(Context ctx) : base(ctx)

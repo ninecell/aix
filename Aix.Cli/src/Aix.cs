@@ -86,10 +86,16 @@ internal static class Aix
     private static void SelfLoad(Context ctx)
     {
         var assembly = typeof(Aix).Assembly;
-        var file = assembly.Location;
+        // 宿主给的 Location 保留启动时的写法(经短路径启动就是短路径),先统一成全路径(短名展开、斜杠统一)
+        var file = Path.GetFullPath(assembly.Location);
 
+        // 用扫描侧同一个 BuildTree 给 aix.dll 自己的命令另建一棵树,完整路径(Path)在建树时回填。
+        // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径
+        var commands = new Dictionary<string, CommandInfo>();
         foreach (var type in assembly.GetTypes())
             if (Discover.Resolve(type, file) is { } cmd)
-                ctx.AddCommands(cmd);
+                commands.Add(cmd.Classname, cmd);
+
+        ctx.AddCommands([.. Discover.BuildTree(commands).Values]);
     }
 }
