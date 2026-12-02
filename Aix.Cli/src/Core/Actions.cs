@@ -8,11 +8,11 @@ public sealed record ActionInfo(
     string Name,
     // action 描述
     string Desc,
-    // action 方法的参数
-    List<ArgInfo> Args)
+    // action 方法的参数(对外只读)
+    IReadOnlyList<ArgInfo> Args)
 {
     // 是否是默认 action
-    public bool Default { get; internal set; }
+    public bool Default { get; internal init; }
 }
 
 // [Action] 方法的发现模块:命令类的动作表(Resolve)在这

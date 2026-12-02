@@ -14,13 +14,16 @@ public sealed class Context
 {
     private const string OptionPrefix = "--";
 
+    // 全量命令表(根命令):只经 AddCommands 登记,对外只给只读的 Commands
+    private readonly Dictionary<string, CommandInfo> _commands = new(StringComparer.OrdinalIgnoreCase);
+
     // 命令行裸词(-- 之外的全部,顺序保留)
     private List<string> Words { get; }
     public string Basedir { get; init; }
 
     // 全量命令表:help 这类要列清单的命令从这儿读
     // key: Command.Name, 一级命令不能重名
-    public Dictionary<string, CommandInfo> Commands { get; }
+    public IReadOnlyDictionary<string, CommandInfo> Commands => _commands;
 
     // -- 选项:同键可重复 = 数组(--items=a --items=b 逐个进袋),Runner 按动作方法的参数名
     // 绑定,绑完即弃;未认领的键报 unknown option
@@ -30,7 +33,6 @@ public sealed class Context
     {
         Basedir = basedir;
         (Words, Options) = ParseArgs(args);
-        Commands = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
     }
 
     internal void AddCommands(params CommandInfo[] commands)
@@ -41,14 +43,14 @@ public sealed class Context
             // 内建命令会先由 SelfLoad 登记,扫描时又从 aix.dll 收到一次。
             // 已知限制:留下的是 SelfLoad 那份(树里只有 aix.dll 自己的命令)。内建命令现在都关了扩展(Extensible = false),
             // 以后若有开放扩展的内建命令,扫描树上别的程序集挂过来的子命令会随扫描那份一起被丢,到时改成以扫描树为准
-            if (Commands.TryGetValue(command.Name, out var old))
+            if (_commands.TryGetValue(command.Name, out var old))
             {
                 if (!old.Equals(command))
                     throw new Exception($"duplicated command {command.Name} found in {command.Dll} and {old.Dll}");
                 continue;
             }
 
-            Commands.Add(command.Name, command);
+            _commands.Add(command.Name, command);
         }
     }
 
@@ -69,7 +71,7 @@ public sealed class Context
     // 按名字查命令表(比较器已忽略大小写,与下钻/动作名同一口径)
     internal CommandInfo? FindCommand(string name)
     {
-        return Commands.GetValueOrDefault(name);
+        return _commands.GetValueOrDefault(name);
     }
 
     // 往选项袋里补值:help 在构造里把路径裸词转成 --commands(见 Commands/Help.cs)

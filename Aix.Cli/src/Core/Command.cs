@@ -18,8 +18,11 @@ public sealed class CommandInfo(
     // 命令描述
     string desc,
     // 命令包含的 action 列表
-    List<ActionInfo> actions)
+    IReadOnlyList<ActionInfo> actions)
 {
+    // 子命令表:建树时经 AddSub/SortSubs 在内部改,对外只给只读的 Subs
+    private readonly List<CommandInfo> _subs = [];
+
     public string Name { get; } = name;
 
     public string Classname { get; } = classname;
@@ -28,10 +31,11 @@ public sealed class CommandInfo(
 
     public string Desc { get; } = desc;
 
-    public List<ActionInfo> Actions { get; } = actions;
+    // 动作表:扫描时排好序就不再变,对外只读
+    public IReadOnlyList<ActionInfo> Actions { get; } = actions;
 
     // 父命令类的 FullName,建树用(嵌套=最近带 [Command] 的外层类,Parent=另一条来路);null = 根命令
-    internal string? ParentType { get; set; }
+    internal string? ParentType { get; init; }
 
     // 所在程序集的简单名:收集期分辨"同一程序集的再一份拷贝"与"不同程序集撞类名"用(命令身份的一部分,见 Equals)
     internal string AsmName { get; init; } = "";
@@ -39,14 +43,26 @@ public sealed class CommandInfo(
     // 别的程序集能否往它下面挂子命令(来自 [Command] 的 Extensible,默认开放)
     internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
 
-    // 子命令:空 = 叶子命令,走原来的单命令执行路径
-    public List<CommandInfo> Subs { get; } = [];
+    // 子命令:空 = 叶子命令(直接挑动作执行);对外只读
+    public IReadOnlyList<CommandInfo> Subs => _subs;
 
     // 整条命令就是单个默认动作:裸敲即跑,动作词永远不用敲。help/version 自己就长这样
     public bool Sole => Subs.Count == 0 && Actions.Count == 1 && Actions[0].Default;
 
     // 从根到本节点的完整路径(如 "admin sys"):help 查找与错误提示都用它,根节点等于 Name
     public string Path { get; internal set; } = "";
+
+    // 挂一个子命令;整棵树建好之后子命令表不再变
+    internal void AddSub(CommandInfo sub)
+    {
+        _subs.Add(sub);
+    }
+
+    // 子命令按名字排序,规则与动作表相同(Ordinal)
+    internal void SortSubs()
+    {
+        _subs.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+    }
 
     public override string ToString()
     {

@@ -45,12 +45,12 @@ public static partial class Discover
                 throw new Exception(
                     $"sub command '{node.Name}' conflicts with action '{node.Name}' of command '{parent.Name}'");
 
-            parent.Subs.Add(node);
+            parent.AddSub(node);
         }
 
         // 子命令排序与动作一致:无论谁显示,顺序都是定的
         foreach (var node in commands.Values)
-            node.Subs.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+            node.SortSubs();
 
         // 从根走一遍:回填路径、查"既无动作又无子命令"的空节点。
         // 孤儿在上面已拦,挂完后还有节点走不到 = 父链成环
