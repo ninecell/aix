@@ -18,13 +18,14 @@ public sealed partial record Metadata
         lock (Gate)
         {
             if (_scanned)
-                throw new InvalidOperationException("assemblies have already been scanned, scanning runs once at startup");
+                throw new InvalidOperationException(
+                    "assemblies have already been scanned, scanning runs once at startup");
             _scanned = true;
         }
 
         var problems = new List<string>();
         var metas = new List<Metadata>();
-        foreach (var file in Files(dirs, true))
+        foreach (var file in AssemblyFiles(dirs, true))
             try
             {
                 metas.Add(Read(file, false));
@@ -56,11 +57,13 @@ public sealed partial record Metadata
     // 相对路径先补成全路径: 列出来的文件跟着是全路径, 读元数据只收全路径。
     // 先后是定的(目录枚举本身不保证顺序): 按给定目录的先后, 每个目录里先浅后深、同层按路径序;
     // 同一个文件从两个目录都列到时只留一次
-    private static List<string> Files(string[] dirs, bool recurse)
+    private static List<string> AssemblyFiles(string[] dirs, bool recurse)
     {
         var problems = new List<string>();
         var found = new List<string>();
-        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var seen = new HashSet<string>(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal);
         foreach (var dir in dirs)
             try
             {
