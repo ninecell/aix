@@ -6,7 +6,7 @@ namespace Aix.Alc;
 
 public static partial class Assemblies
 {
-    // 根据名字获取程序集对象
+    // 按程序集名查经 Require 装进可卸载 ALC（AssemblyLoadContext）的程序集; 没装载过的、交给 Default 装载的、Load 临时装的都查不到, 给 null
     public static Assembly? Get(string name)
     {
         return GetAssembly(name);

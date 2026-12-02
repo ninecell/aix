@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Reflection;
+﻿using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Aix.Utils;
@@ -10,16 +9,17 @@ public static partial class Assemblies
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
 
-    // Require 装载段的锁: 名册是进程级, 并发调用在这里排成一路
+    // 现役表的锁: 现役表是普通字典, 读写一律在这把锁里; 装载段(RequireAndCache)整段持有它,
+    // 并发 Require 在这里排成一路, 同一个程序集不会装出两份
     private static readonly Lock Gate = new();
 
-    // 正在运行中的程序集
-    private static readonly ConcurrentDictionary<string, Assembly> AssemblyCache = new(NoCase);
+    // 现役表: 经 Require 装进自己 ALC（AssemblyLoadContext）的程序集(按程序集名); 交给 Default 的、Load 临时装的都不进表
+    private static readonly Dictionary<string, Assembly> AssemblyCache = new(NoCase);
 
 
-    // 加载程序集并保存到缓存中
-    // 加载期间会进行新旧版本检查，也会检查缓存中是否存在
-    // 如果存在且不冲突，则返回已有版本
+    // 按文件装载: 文件归 Default 的、扫描时被压住的副本都交给 Default, 不进现役表;
+    // 其余必须已在名册里(没有就报错): 现役表里已有就直接返回; 没有就先核对 MVID（Module Version ID）,
+    // 确认扫描之后文件没被换过, 再装进它自己的 ALC、记进现役表
     private static Assembly RequireAndCache(string file)
     {
         file = Paths.Absolute(file);
@@ -38,7 +38,7 @@ public static partial class Assemblies
             if (cached != null) return cached;
 
             // 有元数据，但还没真正装载：
-            // 读取这次要执行的字节，不再进入 MLC
+            // 读取这次要执行的字节；核对 MVID 和装载共用这一个流，免得两次打开之间文件被换掉
             using var stream = File.OpenRead(file);
 
             // 防止 Scan 之后文件被换掉，旧元数据配上了新代码
@@ -136,7 +136,7 @@ public static partial class Assemblies
         return assembly;
     }
 
-    // 根据程序集名称(非文件名) 获取 AssemblyInfo 实例
+    // 按程序集名(不是文件名)查现役表; 不在表里给 null
     private static Assembly? GetAssembly(string name)
     {
         lock (Gate)
