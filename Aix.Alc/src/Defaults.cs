@@ -18,10 +18,10 @@ public static class Defaults
 
 
     // 使用默认 ALC 加载程序集, 路径交出去之后 Default 自己有三条规矩(实测):
-    // 名字在 TPA 里的装 TPA 那份, 给的路径形同虚设、MVID 也不核; 但给的文件版本比 TPA 那份高时装不了, 抛 FileLoadException
-    //  (名字在 TPA 清单里的副本, Require/Load 就是靠这条交给 Default: 给副本的路径, 拿到的是 TPA 那份);
+    // 名字在 TPA 里的装 TPA 那份, 给的路径形同虚设、MVID 也不核; 但给的文件版本比 TPA 那份高时装不了, 抛 FileLoadException;
     // 名字不在 TPA 但已装进 Default 的, 返回已装那份, MVID 不同直接抛 FileLoadException;
-    // 全新的名字才真按路径装。不用读进内存的方式: 清单里的名字只认清单文件, 给它流也不会用
+    // 全新的名字才真按路径装。所以只把归 Default 的那个文件本身交给它(见 Taken), 拿回来的就是这个文件。
+    // 不用读进内存的方式: 清单里的名字只认清单文件, 给它流也不会用
     internal static Assembly LoadAssembly(string file)
     {
         return Alc.LoadFromAssemblyPath(file);

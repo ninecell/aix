@@ -17,7 +17,7 @@ public static partial class Assemblies
     private static readonly Dictionary<string, Assembly> AssemblyCache = new(NoCase);
 
 
-    // 按文件装载: 文件归 Default 的、扫描时被压住的副本都交给 Default, 不进现役表;
+    // 按文件装载: aix 自己和 .NET 自带的那个文件(归 Default)交给 Default, 不进现役表;
     // 其余必须已在名册里(没有就报错): 现役表里已有就直接返回; 没有就先核对 MVID（Module Version ID）,
     // 确认扫描之后文件没被换过, 再装进它自己的 ALC、记进现役表
     private static Assembly RequireAndCache(string file)
@@ -26,9 +26,6 @@ public static partial class Assemblies
         lock (Gate)
         {
             if (Defaults.Taken(file)) return Defaults.LoadAssembly(file);
-
-            // 扫描时被压住的副本(名字在 TPA 清单里, 没进名册): 照样交给 Default, 见 LoadShadowed
-            if (Metadata.GetShadow(file) is { } copy) return LoadShadowed(copy);
 
             var meta = Metadata.GetByFile(file)
                        ?? throw new Exception($"assembly metadata not loaded: '{file}'");
@@ -64,59 +61,17 @@ public static partial class Assemblies
             throw new Exception($"assembly file changed: '{meta.Dll}'");
     }
 
-    // 被压住的副本交给 Default, 拿到的是 Default 那份(版本不高于它的副本都兼容)
-    private static Assembly LoadShadowed(Metadata copy)
-    {
-        NotNewerThanDefault(copy);
-        return Defaults.LoadAssembly(copy.Dll);
-    }
-
-    // 名字在 TPA 清单里的文件比 TPA 那份新: Default 装不了它, 先报清楚原因, 不让运行时报"清单定义不匹配"
-    private static void NotNewerThanDefault(Metadata meta)
-    {
-        // 名字在 TPA 清单里(调用方已判过), TPA 文件一定在
-        var runtime = AssemblyName.GetAssemblyName(Defaults.FrameworkFile(meta.Name.Name!)!).Version;
-        if (meta.Name.Version > runtime)
-            throw new Exception($"cannot load '{meta.Dll}': '{meta.Name.Name}' always resolves to the default context, " +
-                                $"whose copy is {runtime} (older than {meta.Name.Version})");
-    }
-
     // 临时加载一个程序集，不保存到缓存; 名册里有同名的也不管(热更第一步: 加载新程序集等场景)。
-    // 归 Default 的(文件本身归 Default, 或名字在 TPA 清单里)只能拿 Default 那份, 不能并排装新的, 见 LoadFromDefault
+    // aix 自己和 .NET 自带的程序集(文件归 Default, 或名字在 TPA 清单里)不能热更, 也就不能这样加载, 直接报错
     private static (Metadata, Assembly) LoadFromFile(string file)
     {
         file = Paths.Absolute(file);
         using var stream = File.OpenRead(file);
         var meta = Metadata.ReadFromStream(file, stream, false);
-        var asm = Defaults.Taken(file) || Defaults.IsFrameworkName(meta.Name.Name!)
-            ? LoadFromDefault(meta)
-            : LoadFromStream(meta, stream);
-        return (meta, asm);
-    }
-
-    // 交给 Default 装: 拿回来的必须就是这份内容(MVID 相同), 对不上(Default 那份是另一次编译、另一份内容)就报错;
-    // 名字在 TPA 清单里、版本比 TPA 那份高的 Default 直接装不了, 先按版本报清楚
-    private static Assembly LoadFromDefault(Metadata meta)
-    {
-        if (Defaults.IsFrameworkName(meta.Name.Name!)) NotNewerThanDefault(meta);
-
-        Assembly asm;
-        try
-        {
-            asm = Defaults.LoadAssembly(meta.Dll);
-        }
-        catch (FileLoadException e)
-        {
-            throw SideBySide(meta, e);
-        }
-
-        return asm.ManifestModule.ModuleVersionId == meta.Guid ? asm : throw SideBySide(meta, null);
-    }
-
-    private static Exception SideBySide(Metadata meta, Exception? inner)
-    {
-        return new Exception(
-            $"cannot load '{meta.Dll}' side by side: '{meta.Name.Name}' belongs to the default context", inner);
+        if (Defaults.Taken(file) || Defaults.IsFrameworkName(meta.Name.Name!))
+            throw new Exception(
+                $"cannot load '{file}': '{meta.Name.Name}' is part of aix or .NET itself and cannot be hot-updated");
+        return (meta, LoadFromStream(meta, stream));
     }
 
     private static Assembly LoadFromStream(Metadata meta, FileStream stream)

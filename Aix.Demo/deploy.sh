@@ -37,14 +37,14 @@ dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
 
 # publish 会把 Hosting 的依赖整串带进 libs, 其中与根上宿主重名的件(Aix.Alc 抽出独立工程后
 # 两边都依赖它)只留根上那份: 宿主启动靠 deps.json 在自己目录里解析依赖, 根那份动不得;
-# 而两份并存时 build 输出与 publish 输出的内容指纹(MVID)不同, 扫描时 libs 那份被压住(名字归默认 ALC), 每次启动打一行 warning
+# 两份并存时 aix 扫描直接报错、不启动: 一个程序集只能部署一份, 内容相同也不行
 for f in "$out"/*.dll; do
     [ -e "$f" ] || continue
     rm -f "$out/libs/$(basename "$f")"
 done
 
 # apps 只放 demo 自己的 dll——它的依赖全在 libs, 装载管线会把引用路由过去;
-# 多拷一个依赖 dll 进 apps, 扫描去重就分不清该用哪份了
+# 多拷一个依赖 dll 进 apps, 同一个程序集就成了两份, aix 扫描直接报错不启动
 cp "$app/Aix.Demo.dll" "$out/apps/"
 
 # conf 下的 toml 全部跟走: demo.toml 之外还有编排器 .Config 桶附带的配置文件(如 agent.toml)

@@ -25,15 +25,14 @@ public static partial class Assemblies
     }
 
     // 从文件中加载程序集(不管是否加载过)
-    public static IReadOnlyList<Assembly> Load(params string[] files)
+    public static IReadOnlyList<(Metadata, Assembly)> Load(params string[] files)
     {
         return [.. files.Select(Load)];
     }
 
-    // 从文件中加载程序集(不管是否已加载过)
-    public static Assembly Load(string file)
+    // 从文件中加载程序集(不管是否已加载过); aix 自己和 .NET 自带的程序集不能热更, 这样加载直接报错
+    public static (Metadata, Assembly) Load(string file)
     {
-        var (_, asm) = LoadFromFile(file);
-        return asm;
+        return LoadFromFile(file);
     }
 }

@@ -53,11 +53,9 @@ internal static class Aix
             // aix 自加载
             SelfLoad(ctx);
 
-            // 扫描本次启动要加载的程序集，建立基本信息;不影响启动的提示(被压住的副本内容不同)每条打一行
-            var scan = Metadata.Scan([AppContext.BaseDirectory, basedir]);
-            foreach (var warning in scan.Warnings)
-                Logger.WriteError($"aix: warning: {warning}");
-            var commands = Discover.Scan(scan.Metas);
+            // 扫描本次启动要加载的程序集，建立基本信息；部署有问题（同一个程序集带了不止一份等）直接报错，不启动
+            var metas = Metadata.Scan([AppContext.BaseDirectory, basedir]);
+            var commands = Discover.Scan(metas);
             ctx.AddCommands([.. commands.Values]);
             return await Runner.Execute(ctx);
         }
@@ -79,10 +77,13 @@ internal static class Aix
         }
         catch (Exception e)
         {
-            // 运行错:动作执行中/扫描中抛的异常在这里收口,一行错误退 1(用法错才是 2);
+            // 运行错:动作执行中/扫描中抛的异常在这里收口,退 1(用法错才是 2)。
+            // 消息可能有好几行(扫描把查出的问题一次报全, 一个问题一行), 每行都带 aix: 前缀, 按前缀筛日志不漏行;
             // 排障需要完整堆栈时设 AIX_DEBUG 环境变量(名字带前缀:DEBUG 本身太常见,容易被误开)
             var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
-            Logger.WriteError(debug ? $"aix: {e}" : $"aix: {e.GetType().Name}: {e.Message}");
+            var text = debug ? e.ToString() : $"{e.GetType().Name}: {e.Message}";
+            foreach (var line in text.Split('\n'))
+                Logger.WriteError($"aix: {line.TrimEnd('\r')}");
             return Command.Error;
         }
     }

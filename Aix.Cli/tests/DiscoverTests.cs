@@ -20,8 +20,8 @@ public class DiscoverTests : IDisposable
     private const string Config = "release";
 #endif
 
-    // 热侧样例产物: 不在测试工程的依赖清单里(文件不归 Default/TPA 一侧), 测试宿主里
-    // 唯一的外来业务 dll——拷 exe 旁已有的 dll 进去, 出的命令与原件那份分不出来, 递归只有它能钉
+    // 热侧样例产物: 不在测试工程的依赖清单里(文件不归 Default/TPA 一侧), 测试进程里
+    // 唯一的外来业务 dll——exe 旁已有的 dll 拷进部署目录会被当成另带的一份直接报错, 要测扫描部署目录只能用它
     private static string HotDll =>
         Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
 
@@ -31,23 +31,7 @@ public class DiscoverTests : IDisposable
     private static Dictionary<string, CommandInfo> ScanDirs(params string[] dirs)
     {
         Assemblies.Clear();
-        return Discover.Scan(Metadata.Scan([AppContext.BaseDirectory, .. dirs]).Metas);
-    }
-
-    // 发现侧逐文件的问题经 Logger 打到 stderr(不抛, 命令照常返回): 要断言"没有误报"就得截住它
-    private static (Dictionary<string, CommandInfo> Commands, string Stderr) ScanDirsWithErrors(params string[] dirs)
-    {
-        var old = Console.Error;
-        var stderr = new StringWriter();
-        Console.SetError(stderr);
-        try
-        {
-            return (ScanDirs(dirs), stderr.ToString());
-        }
-        finally
-        {
-            Console.SetError(old);
-        }
+        return Discover.Scan(Metadata.Scan([AppContext.BaseDirectory, .. dirs]));
     }
 
     // 每条测试结束清掉名册与现役表(xunit 每条测试新建一个实例, 跑完调 Dispose):
@@ -250,7 +234,7 @@ public class DiscoverTests : IDisposable
         try
         {
             // 部署目录按 libs/apps 分子目录放 dll: 扫描登记(Metadata.Scan)递归列文件, 不是只看根这一层。
-            // 夹具用外来的 SampleHot: 拷 exe 旁已有的 dll, 出的命令与原件那份分不出来, 钉不出递归
+            // 用外来的 SampleHot: exe 旁已有的 dll 拷过去会被当成部署里另带的一份, 扫描直接报错
             File.Copy(HotDll, Path.Combine(dir, "apps", "SampleHot.dll"), true);
             var commands = ScanDirs(dir);
 
@@ -264,40 +248,21 @@ public class DiscoverTests : IDisposable
     }
 
     [Fact]
-    public void 扫描_同名dll两份拷贝时扫描不崩()
+    public void 扫描_部署目录里另带一份aix的dll_报错()
     {
-        // 部署时 libs 里会躺着一份 aix.dll(构建输出拷引用), exe 旁还有一份:
-        // 两份内容相同算同一份, 扫描不崩, 出的命令不重复, 也不把副本报成重名。
+        // 部署时 libs 里多躺了一份 aix.dll(构建输出拷引用), exe 旁还有一份: aix 自己的程序集运行时只用 exe 旁那个,
+        // 部署里另带的一份不管内容是否相同都是部署错误, 扫描直接报错, 报错里带这份的路径。
         // 副本放临时目录不放测试输出目录: 进程中途被杀时留下的副本, 会让之后每次扫描 exe 旁目录都多扫到一份
         var dir = Path.Combine(Path.GetTempPath(), "aix-dup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "libs"));
         try
         {
-            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "libs", "aix.dll"));
-            var (commands, stderr) = ScanDirsWithErrors(dir);
-            Assert.Contains(commands.Values, c => c.Name == "start-demo");
-            Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
-            Assert.DoesNotContain("command scan failed", stderr);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
+            var copy = Path.Combine(dir, "libs", "aix.dll");
+            File.Copy(Path.Combine(TestDir, "aix.dll"), copy);
 
-    [Fact]
-    public void 扫描_同一程序集两份拷贝不误报重名()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "aix-copy-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            // exe 旁与部署目录各放着一份 aix.dll(同名同类): 内容相同算同一份,
-            // 出的命令不多不少——Help 仍只有一条, 副本也不报重名
-            File.Copy(Path.Combine(TestDir, "aix.dll"), Path.Combine(dir, "aix.dll"));
-            var (commands, stderr) = ScanDirsWithErrors(TestDir, dir);
-            Assert.Single(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
-            Assert.DoesNotContain("command scan failed", stderr);
+            var e = Assert.ThrowsAny<Exception>(() => ScanDirs(dir));
+            Assert.Contains(copy, e.Message);
+            Assert.Contains("provided by aix or .NET itself", e.Message);
         }
         finally
         {

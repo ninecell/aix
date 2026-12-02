@@ -29,6 +29,18 @@ public class AixTests : IDisposable
     private static string HotDll =>
         Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
 
+    // 部署目录: 临时目录里只放业务 dll(SampleHot.dll), 用完调用方删掉。样例的产物目录不能直接当部署目录用:
+    // 它还带着 aix.dll 等 aix 自己的程序集(构建输出拷引用), 扫描会按"部署里另带了一份"报错
+    private static string HotDeployDir()
+    {
+        var hot = HotDll;
+        Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
+        var dir = Path.Combine(Path.GetTempPath(), "aix-hot-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.Copy(hot, Path.Combine(dir, "SampleHot.dll"));
+        return dir;
+    }
+
     // Aix.Run 每次都往进程级名册里登记、执行命令时往现役表里装: 每条测试结束清掉
     //(xunit 每条测试新建一个实例, 跑完调 Dispose), 不留给后面的测试
     public void Dispose()
@@ -600,12 +612,11 @@ public class AixTests : IDisposable
     [Fact]
     public async Task 运行_业务命令dll按需装载不进Default()
     {
-        // BASEDIR 指到热侧样例的产物目录: SampleHot 不在测试进程的依赖清单里,
+        // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir): SampleHot 不在测试进程的依赖清单里,
         // 文件不归 Default 侧, 执行它时才装进自己的可卸载 ALC
-        var hot = HotDll;
-        Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
+        var dir = HotDeployDir();
         var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", Path.GetDirectoryName(Path.GetFullPath(hot))!);
+        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
             // Run 先清场, 下面的"装上了"就是这次执行装的
@@ -618,6 +629,7 @@ public class AixTests : IDisposable
         {
             // 还原成进测试前的值(没有就是 null = 删掉), 不吃掉外部设过的 BASEDIR
             Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            Directory.Delete(dir, true);
         }
 
         // 装进现役表(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
@@ -630,11 +642,10 @@ public class AixTests : IDisposable
     public async Task 运行_help零装载()
     {
         // 按需装载: help 只读元数据(扫描登记名册 + MLC 发现命令), 业务 dll 一个都不真装。
-        // BASEDIR 指到热侧样例的产物目录, 让业务 dll 也进扫描范围
-        var hot = HotDll;
-        Assert.True(File.Exists(hot), $"sample dll not found: {hot}, build the solution first");
+        // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir), 让业务 dll 也进扫描范围
+        var dir = HotDeployDir();
         var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", Path.GetDirectoryName(Path.GetFullPath(hot))!);
+        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
             var (exitCode, stdout, _) = await Run("help");
@@ -650,6 +661,7 @@ public class AixTests : IDisposable
         finally
         {
             Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            Directory.Delete(dir, true);
         }
     }
 
@@ -678,13 +690,13 @@ public class AixTests : IDisposable
     }
 
     [Fact]
-    public async Task 运行_业务目录带内容不同的框架同名件_打一行警告照常执行()
+    public async Task 运行_业务目录另带一份aix自己的程序集_报错不启动()
     {
-        // 名字在 TPA 清单里的程序集一律用默认 ALC 那份, 业务目录里同名的副本被压住:
-        // 内容不同(MVID 不同)的打一行警告, 带上副本路径; 命令照常执行
-        var dir = Path.Combine(Path.GetTempPath(), "aix-shadow-" + Guid.NewGuid().ToString("N"));
+        // 名字属于 aix 自己的程序集(Aix.Utils, 在测试进程的 TPA 清单里), 业务目录里另带了一份:
+        // 部署错误, aix 不启动(version 也不执行), 报错带上这份的路径和版本, 按运行错退 1
+        var dir = Path.Combine(Path.GetTempPath(), "aix-provided-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        // 现造一份同名不同内容的: 程序集名 Aix.Utils(在测试进程的 TPA 清单里), 里面是空的
+        // 现造一份同名的: 程序集名 Aix.Utils, 版本 9.9.9.9, 里面是空的
         var copy = Path.Combine(dir, "Aix.Utils.dll");
         var fake = new PersistedAssemblyBuilder(new AssemblyName("Aix.Utils") { Version = new Version(9, 9, 9, 9) },
             typeof(object).Assembly);
@@ -695,10 +707,11 @@ public class AixTests : IDisposable
         try
         {
             var (exitCode, stdout, stderr) = await Run("version");
-            Assert.Equal(0, exitCode);
-            Assert.Matches(SemVerStart, stdout.Trim());
-            Assert.Contains("aix: warning:", stderr);
+            Assert.Equal((int)Command.Error, exitCode);
+            Assert.Empty(stdout);
             Assert.Contains(copy, stderr);
+            Assert.Contains("Aix.Utils 9.9.9.9", stderr);
+            Assert.Contains("provided by aix or .NET itself", stderr);
         }
         finally
         {

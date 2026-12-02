@@ -216,123 +216,30 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_同名两份拷贝_名册只认文件名对得上的那份()
+    public void 登记_同一个程序集多份_内容相同也报错_问题一次报全_一份不登记()
     {
-        // 同一程序集复制成两个文件名进同一目录: 名册按程序集名登记, 内容相同只认一份, 不报错也不装两份。
-        // 认哪份不看目录枚举顺序: 文件名就是"程序集名.dll"的那份优先(Renamed.dll 按路径序排在前面也不选它)
-        var dir = Path.Combine(TempDir.Create(), "dup");
-        Directory.CreateDirectory(dir);
-        File.Copy(Samples.B, Path.Combine(dir, "SampleB.dll"), true);
-        File.Copy(Samples.B, Path.Combine(dir, "Renamed.dll"), true);
+        // 一个程序集只能部署一份: 同一个 SampleB 放在两个目录里, 再改个文件名放一份, 内容全都一样, 照样报错,
+        // 列出全部路径; 认的是程序集名不是文件名(改名藏不住)。同一次扫描里还有坏文件、一份 .NET 自带的
+        // System.Net.Ping 的原样拷贝: 几类问题在一个报错里全部列出, 不用修一轮才看到下一个。
+        // 有问题就一份都不登记: 0-ok 里的 SampleC 本身没问题, 而且排在最前面先被检查, 也不进名册
+        var root = Path.Combine(TempDir.Create(), "problems-" + Guid.NewGuid().ToString("N"));
+        var a = Path.Combine(root, "a", "SampleB.dll");
+        var b = Path.Combine(root, "b", "SampleB.dll");
+        var renamed = Path.Combine(root, "b", "Renamed.dll");
+        var bad = Path.Combine(root, "c", "bad.dll");
+        var ping = Path.Combine(root, "c", "System.Net.Ping.dll");
+        CopyTo(Samples.C, Path.Combine(root, "0-ok", "SampleC.dll"));
+        foreach (var file in new[] { a, b, renamed }) CopyTo(Samples.B, file);
+        CopyTo(Defaults.FrameworkFile("System.Net.Ping")!, ping);
+        File.WriteAllText(bad, "not a managed dll");
         Assemblies.Clear();
         try
         {
-            Metadata.Scan([dir]);
-            var files = Metadata.Files();
-            Assert.Equal(Path.Combine(dir, "SampleB.dll"), Assert.Single(files), ignoreCase: true);
-
-            Assemblies.Require(files[0]);
-            Assert.NotNull(Assemblies.Get("SampleB"));
-        }
-        finally
-        {
-            Assemblies.Clear();
-        }
-    }
-
-    [Fact]
-    public void 登记_同名几份里有归默认ALC的_登记它不算歧义()
-    {
-        // 同名的几份里有一份归默认 ALC(装进默认 ALC 的 SampleC 拷贝, 见 Samples.CInDefault): 登记它。
-        // 运行时按名字解析只会用到它, 同名的别的文件(这里是内容不同的 SampleCv2 产物)轮不到, 不算歧义;
-        // SampleCv2 所在目录排在扫描目录的前面: 登记哪份不看扫描先后
-        var c = Samples.CInDefault;
-        var dir = Path.Combine(TempDir.Create(), "shadowed-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        File.Copy(Samples.Cv2, Path.Combine(dir, "SampleC.dll"), true);
-        Assemblies.Clear();
-        try
-        {
-            var result = Metadata.Scan([dir, Path.GetDirectoryName(c)!]);
-
-            var meta = Assert.Single(result.Metas);
-            Assert.Equal(c, meta.Dll, ignoreCase: true);
-            Assert.Same(meta, Metadata.GetMeta("SampleC"));
-            // 被压住的 SampleCv2 产物内容不同: 提示一句, 带它的路径
-            Assert.Contains(Path.Combine(dir, "SampleC.dll"), Assert.Single(result.Warnings));
-        }
-        finally
-        {
-            Assemblies.Clear();
-            Directory.Delete(dir, true);
-        }
-    }
-
-    [Fact]
-    public void 登记_名字在TPA清单里的副本_不进名册_装载交给Default()
-    {
-        // 名字在 TPA 清单里的程序集(挑框架里的 System.Net.Ping, 本进程别处用不到): 运行时按名字解析一律落到 TPA 那份,
-        // 别处的同名副本(这里字节都一样)不进名册、不算歧义; 显式装载这个副本也交给 Default, 拿到的是 TPA 那份。
-        // TPA 那份在框架目录里、不在扫描范围内: 组里没有"归默认 ALC 的那份"可挑, 只能按名字认
-        const string name = "System.Net.Ping";
-        var tpa = Defaults.FrameworkAssemblies().Single(f =>
-            string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase));
-        var dir = Path.Combine(TempDir.Create(), "framework-copy-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var copy = Path.Combine(dir, $"{name}.dll");
-        File.Copy(tpa, copy, true);
-        Assemblies.Clear();
-        try
-        {
-            var result = Metadata.Scan([dir]);
-            Assert.Empty(result.Metas);
-            Assert.Null(Metadata.GetMeta(name));
-            // 字节一样的副本不提示
-            Assert.Empty(result.Warnings);
-
-            var asm = Assemblies.Require(copy);
-            Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
-            Assert.Equal(tpa, Path.GetFullPath(asm.Location), ignoreCase: true);
-            Assert.Null(Assemblies.Get(name));
-            // 临时装载也交给 Default: 内容一样, 拿回 TPA 那份
-            Assert.Same(asm, Assemblies.Load(copy));
-        }
-        finally
-        {
-            Assemblies.Clear();
-            Directory.Delete(dir, true);
-        }
-    }
-
-    [Fact]
-    public void 登记_名字在TPA清单里的副本内容不同_提示一句_装载报清楚()
-    {
-        // 名字在 TPA 清单里、内容和 TPA 那份不同的副本(现造两份: 版本 99 比 TPA 那份新, 版本 1 比它旧):
-        // 照样不进名册、两份之间也不算歧义, 每份提示一句, 比 TPA 那份新的点明。
-        // 显式装载: 旧的交给 Default 拿回 TPA 那份(兼容), 新的 Default 装不了, 报清楚; 临时装载新的同样报清楚
-        const string name = "System.Net.Ping";
-        var root = Path.Combine(TempDir.Create(), "framework-fake-" + Guid.NewGuid().ToString("N"));
-        var v99 = Path.Combine(root, "a", $"{name}.dll");
-        var v1 = Path.Combine(root, "b", $"{name}.dll");
-        Fake(v99, name, new Version(99, 0, 0, 0));
-        Fake(v1, name, new Version(1, 0, 0, 0));
-        Assemblies.Clear();
-        try
-        {
-            var result = Metadata.Scan([root]);
-            Assert.Empty(result.Metas);
-            Assert.Equal(2, result.Warnings.Count);
-            Assert.Contains(result.Warnings, w => w.Contains(v99) && w.Contains("newer"));
-            Assert.Contains(result.Warnings, w => w.Contains(v1) && !w.Contains("newer"));
-
-            var old = Assemblies.Require(v1);
-            Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(old));
-            Assert.Equal(Defaults.FrameworkFile(name), Path.GetFullPath(old.Location), ignoreCase: true);
-
-            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Require(v99));
-            Assert.Contains("older than 99.0.0.0", e.Message);
-            var load = Assert.ThrowsAny<Exception>(() => Assemblies.Load(v99));
-            Assert.Contains("older than 99.0.0.0", load.Message);
+            var message = Assert.ThrowsAny<Exception>(() => Metadata.Scan([root])).Message;
+            Assert.Contains("assembly 'SampleB' is deployed more than once", message);
+            foreach (var file in new[] { a, b, renamed, bad, ping }) Assert.Contains(file, message);
+            Assert.Contains("provided by aix or .NET itself", message);
+            Assert.Empty(Metadata.Files());
         }
         finally
         {
@@ -342,30 +249,79 @@ public class LoadTests
     }
 
     [Fact]
-    public void 临时装载_文件本身归Default的_拿回Default那份()
+    public void 登记_同名的一份已装进默认ALC_另一份照样算多份()
     {
-        // 文件本身归 Default(装进默认 ALC 的 SampleC 拷贝; TPA 里的文件): 临时装载拿回 Default 里的那份, 不另起 ALC
-        var c = Assemblies.Load(Samples.CInDefault);
-        Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(c));
-        Assert.Same(c, Assemblies.Load(Samples.CInDefault));
-
-        var tpa = Assemblies.Load(Defaults.FrameworkFile("System.Net.Ping")!);
-        Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(tpa));
+        // 名字不在 TPA 清单里时, 其中一份已经装进默认 ALC(见 Samples.CInDefault)也不例外:
+        // 别处还有一份同名的(这里是内容不同的 SampleCv2 产物), 照样按"部署了不止一份"报错, 两个路径都列出来
+        var c = Samples.CInDefault;
+        var dir = Path.Combine(TempDir.Create(), "dup-default-" + Guid.NewGuid().ToString("N"));
+        var copy = Path.Combine(dir, "SampleC.dll");
+        CopyTo(Samples.Cv2, copy);
+        Assemblies.Clear();
+        try
+        {
+            var message = Assert.ThrowsAny<Exception>(() => Metadata.Scan([dir, Path.GetDirectoryName(c)!])).Message;
+            Assert.Contains("assembly 'SampleC' is deployed more than once", message);
+            Assert.Contains(copy, message);
+            Assert.Contains(c, message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Assemblies.Clear();
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]
-    public void 临时装载_名字归Default的_版本相同内容不同也报错()
+    public void 登记_名字属于NET自带的程序集_部署里另带的每份都报错()
     {
-        // 临时装载(热更第一步)装不了名字归 Default 的新内容: Default 只给它已有的那份,
-        // 版本相同、内容不同(MVID 不同)也一样, 报"不能并排装", 不悄悄还回旧的那份
+        // 名字在 TPA 清单里(挑 .NET 自带的 System.Net.Ping, 本进程别处用不到): 运行时按名字只会用 .NET 的那个文件,
+        // 部署里另带的同名文件都是多余的。一份原样拷贝(内容相同)、一份现造的 99 版: 每份一行一起报出, 都不登记,
+        // 每行带上 .NET 那个文件的路径。.NET 那个文件在框架目录里、不在扫描范围内, 也照样查得出来
+        const string name = "System.Net.Ping";
+        var tpa = Defaults.FrameworkFile(name)!;
+        var root = Path.Combine(TempDir.Create(), "framework-copy-" + Guid.NewGuid().ToString("N"));
+        var same = Path.Combine(root, "a", $"{name}.dll");
+        var v99 = Path.Combine(root, "b", $"{name}.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(same)!);
+        File.Copy(tpa, same, true);
+        Fake(v99, name, new Version(99, 0, 0, 0));
+        Assemblies.Clear();
+        try
+        {
+            var lines = Assert.ThrowsAny<Exception>(() => Metadata.Scan([root])).Message.Split('\n');
+            Assert.Equal(2, lines.Length);
+            Assert.Contains(lines, l => l.Contains(same) && l.Contains("provided by aix or .NET itself"));
+            Assert.Contains(lines, l => l.Contains(v99) && l.Contains($"{name} 99.0.0.0"));
+            Assert.All(lines, l => Assert.Contains(tpa, l, StringComparison.OrdinalIgnoreCase));
+
+            // 不会按路径换成 .NET 那份: 没登记过的文件, 装载直接报错
+            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Require(same));
+            Assert.Contains("assembly metadata not loaded", e.Message);
+        }
+        finally
+        {
+            Assemblies.Clear();
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void 临时装载_aix或NET自己的程序集_一律报错()
+    {
+        // 临时装载是热更的第一步, aix 自己和 .NET 自带的程序集不能热更: 不管是那个文件本身(TPA 里的、已装进默认 ALC 的),
+        // 还是别处的同名文件(这里现造一份版本相同、内容不同的), 都直接报错, 不拿默认 ALC 里的那份顶替
         const string name = "System.Net.Ping";
         var tpa = Defaults.FrameworkFile(name)!;
         var fake = Path.Combine(TempDir.Create(), "framework-same-" + Guid.NewGuid().ToString("N"), $"{name}.dll");
         Fake(fake, name, AssemblyName.GetAssemblyName(tpa).Version!);
         try
         {
-            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Load(fake));
-            Assert.Contains("side by side", e.Message);
+            foreach (var file in new[] { tpa, Samples.CInDefault, fake })
+            {
+                var e = Assert.ThrowsAny<Exception>(() => Assemblies.Load(file));
+                Assert.Contains("part of aix or .NET itself", e.Message);
+            }
         }
         finally
         {
@@ -385,7 +341,7 @@ public class LoadTests
             Assert.Contains("already been scanned", e.Message);
 
             Assemblies.Clear();
-            Assert.Single(Metadata.Scan([DirC]).Metas);
+            Assert.Single(Metadata.Scan([DirC]));
         }
         finally
         {
@@ -394,28 +350,21 @@ public class LoadTests
     }
 
     [Fact]
-    public void 登记_同内容几份名字都对得上_按扫描目录先后()
+    public void 登记_同一个目录给了两次_同一个文件不算多份()
     {
-        // 同内容的两份都叫 SampleB.dll、都不归默认 ALC: 登记给定扫描目录里排在前面的那份,
-        // 不看路径序(排在前面的目录故意起名 z-first, 按路径序它在后)
-        var root = Path.Combine(TempDir.Create(), "order-" + Guid.NewGuid().ToString("N"));
-        var first = Path.Combine(root, "z-first");
-        var second = Path.Combine(root, "a-second");
-        Directory.CreateDirectory(first);
-        Directory.CreateDirectory(second);
-        File.Copy(Samples.B, Path.Combine(first, "SampleB.dll"), true);
-        File.Copy(Samples.B, Path.Combine(second, "SampleB.dll"), true);
+        // aix 所在目录和 basedir 可以是同一个目录, 写法也可能不同(带 ..; Windows 上还可能大小写不同):
+        // 同一个文件从几个扫描目录都列到时只算一份, 不报错
+        var full = Path.GetFullPath(DirC);
+        string[] dirs = OperatingSystem.IsWindows() ? [DirC, full, full.ToUpperInvariant()] : [DirC, full];
         Assemblies.Clear();
         try
         {
-            var meta = Assert.Single(Metadata.Scan([first, second]).Metas);
-
-            Assert.Equal(Path.Combine(first, "SampleB.dll"), meta.Dll, ignoreCase: true);
+            var meta = Assert.Single(Metadata.Scan(dirs));
+            Assert.Equal(Path.GetFullPath(Samples.C), meta.Dll, ignoreCase: true);
         }
         finally
         {
             Assemblies.Clear();
-            Directory.Delete(root, true);
         }
     }
 
@@ -473,11 +422,10 @@ public class LoadTests
     }
 
     [Fact]
-    public void 登记_同名同MVID重复登记_不报错留先见()
+    public void 登记_同一个程序集换个路径再登记_内容相同也报错()
     {
-        // 同一个 dll 的两份拷贝先后登记(不同目录里的同一个 dll、同一文件换个路径写法再读, 都是这个形状):
-        // 内容相同即同一份, 先见者留, 不许报撞名。Equals 有意只看身份(全名)+MVID、不看路径,
-        // 扫描多个目录时依赖这条不变式, 钉住防止有人把路径塞回 Equals
+        // 名册里一个程序集名只对应一个文件: 同一个 dll 拷到别处再登记(内容相同)也报错, 名册留原份;
+        // 同一个文件再登记一次不算多份, 不报错
         var dir = Path.Combine(TempDir.Create(), "same");
         Directory.CreateDirectory(dir);
         var copy = Path.Combine(dir, "SampleC.dll");
@@ -486,8 +434,10 @@ public class LoadTests
         try
         {
             var first = Metadata.Read(Samples.C);
-            Metadata.Read(copy);
+            Metadata.Read(Samples.C);
 
+            var e = Assert.ThrowsAny<Exception>(() => Metadata.Read(copy));
+            Assert.Contains("assembly 'SampleC' is deployed more than once", e.InnerException!.Message);
             Assert.Same(first, Metadata.GetMeta("SampleC"));
         }
         finally
@@ -499,15 +449,15 @@ public class LoadTests
     [Fact]
     public void 登记_与名册撞名_报错留原份()
     {
-        // 名册已有 SampleC, 再来一份同名不同内容的(SampleCv2 的产物): 报撞名, 名册留原份。
-        // "同名不同内容的几份整组不登记"在 Scan 的分组登记里, 那里按文件成组; 这里是单份登记, 撞名即拒
+        // 名册已有 SampleC, 再来一份同名不同内容的(SampleCv2 的产物, 在另一个路径): 报撞名, 名册留原份。
+        // Scan 里同名的几份一起报出、一份不登记; 这里是单份登记, 名册里已有同名的就拒
         Assemblies.Clear();
         try
         {
             var mine = Metadata.Read(Samples.C);
 
             var e = Assert.ThrowsAny<Exception>(() => Metadata.Read(Samples.Cv2));
-            Assert.Contains("found ambiguous assembly", e.InnerException!.Message);
+            Assert.Contains("is deployed more than once", e.InnerException!.Message);
 
             Assert.Same(mine, Metadata.GetMeta("SampleC"));
         }
@@ -555,10 +505,17 @@ public class LoadTests
         {
             return Metadata.Read(file);
         }
-        catch (Exception e) when (e.InnerException?.Message.Contains("found ambiguous assembly") == true)
+        catch (Exception e) when (e.InnerException?.Message.Contains("is deployed more than once") == true)
         {
             return null;
         }
+    }
+
+    // 拷一份到 file, 所在目录没有就先建
+    private static void CopyTo(string source, string file)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.Copy(source, file, true);
     }
 
     // 现造一个只有名字和版本的空程序集(内容和任何现成的都不同), 写到 file
