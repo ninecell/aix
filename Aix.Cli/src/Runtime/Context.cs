@@ -6,9 +6,9 @@ namespace Aix.Cli.Runtime;
 // 一次命令执行的随身环境,分发全流程的状态都在这:basedir 与命令清单是全命令一样的底座,
 // words/options 是本次命令行的切词产物,随分发逐步被吃(命令词/子命令词/动作词逐个出头,
 // Runner 绑完即弃)。
-// 构造收 basedir 与原始 args:切词和命令扫描(Discover)都在构造里完成,
-// 之后 Run 拿到的就是可分发的现成状态。
-// 它们是框架侧(dispatch/Runner)的分发状态,不给命令子类开面——
+// 构造收 basedir 与原始 args 并切词;命令表由 Aix.Run(先 SelfLoad 内建命令,再扫描)经 AddCommands 登记,
+// 之后 Runner 拿到的就是可分发的现成状态。
+// 它们是框架侧(Runner)的分发状态,不给外部的命令子类开面(内建的 help 与它在同一个程序集)——
 // 命令的输入走动作方法的类型化参数,不给字符串取值留后门
 public sealed class Context
 {
@@ -52,7 +52,7 @@ public sealed class Context
         }
     }
 
-    // 吃头:取走并移除剩余裸词的第一个;没有词给 null——零词意味着什么是 dispatch 的决策
+    // 吃头:取走并移除剩余裸词的第一个;没有词给 null——零词意味着什么由 Runner 决定
     internal string? PopWord()
     {
         if (PeekWord() is not { } word) return null;
@@ -66,13 +66,13 @@ public sealed class Context
         return Words.Count > 0 ? Words[0] : null;
     }
 
-    // 按名字查命令表(表在扫描侧建,比较器已忽略大小写,与下钻/动作名同一口径)
+    // 按名字查命令表(比较器已忽略大小写,与下钻/动作名同一口径)
     internal CommandInfo? FindCommand(string name)
     {
         return Commands.GetValueOrDefault(name);
     }
 
-    // 往选项袋里补值:help 的分发翻译把路径裸词转成 --commands(见 Aix.Run)
+    // 往选项袋里补值:help 在构造里把路径裸词转成 --commands(见 Commands/Help.cs)
     internal void AddOption(string key, string val)
     {
         if (!Options.TryGetValue(key, out var list))
@@ -85,7 +85,7 @@ public sealed class Context
     }
 
     // 纯切词:-- 开头进选项表(--key=val,裸 --key 当 true),其余全是裸词,相对顺序保留。
-    // 哪个词是命令、子命令、动作词是查表分发的事(Run 逐层吃头,Runner 挑动作),
+    // 哪个词是命令、子命令、动作词是查表分发的事(Runner 先逐层吃头下钻,再挑动作),
     // 词法层不做语义判断;选项位置随意(aix server --name=game start 与 aix server start --name=game 同效)
     private static (List<string> Words, Dictionary<string, List<string>> Options) ParseArgs(string[] args)
     {

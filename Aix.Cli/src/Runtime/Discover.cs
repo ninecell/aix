@@ -8,7 +8,7 @@ namespace Aix.Cli.Runtime;
 
 public static partial class Discover
 {
-    // 从给定 dir 中扫描所有 dll 并获取 [Command] 列表
+    // 从给定的程序集(按 metadata 里的路径读)找出 [Command], 建成命令树, 返回根命令表
     public static Dictionary<string, CommandInfo> Scan(IReadOnlyList<Metadata> metas)
     {
         var files = metas.Select(m => m.Dll).ToArray();

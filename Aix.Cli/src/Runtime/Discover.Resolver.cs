@@ -3,10 +3,10 @@ using Aix.Cli.Core;
 
 namespace Aix.Cli.Runtime;
 
-// [Command] 类的解析模块:识别登记(Add)与建树(BuildTree)都在这
+// [Command] 类的解析模块:识别一个类型是不是命令、读出命令信息(Resolve);建树在 Discover.Builder.cs
 public static partial class Discover
 {
-    // 识别一个类型:不是命令直接跳过,是命令就读注解、记父命令、校验、登记。
+    // 识别一个类型:不是命令给 null;是命令就读注解、记父命令、校验,返回命令信息,由调用方收集
     internal static CommandInfo? Resolve(Type type, string dll)
     {
         // 注解按编译期规矩只能挂类,这里按运行期形状再挡一道(手搓 IL 绕得过编译器)
@@ -33,7 +33,7 @@ public static partial class Discover
                     break;
             }
 
-        // 命令路径按空格分段(入口下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
+        // 命令路径按空格分段(Runner 下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
         if (name.Any(char.IsWhiteSpace))
             throw new Exception($"command name '{name}' ({type.FullName}) must not contain whitespace");
 

@@ -13,7 +13,7 @@ public sealed class CommandInfo(
     string name,
     // 命令所在模块的类名
     string classname,
-    // 命令所在模块文件名
+    // 命令所在 dll 的完整路径
     string dll,
     // 命令描述
     string desc,
@@ -89,7 +89,7 @@ public abstract class Command(Context ctx)
     protected readonly Context Context = ctx;
 
     // 命令的输出能力:执行结果走 WriteLine(stdout),出错走 WriteError(stderr);
-    // 经 Logger 落地,与框架侧(dispatch 的报错收口、banner)同一条通道
+    // 经 Logger 输出,与框架侧(Aix.Run 的报错收口、banner)同一条通道
     protected static void WriteLine(string? txt = null)
     {
         Logger.WriteLine(txt);

@@ -300,7 +300,7 @@ public class AixTests : IDisposable
     [Fact]
     public async Task 运行_help路径词与commands选项同一条通道()
     {
-        // 分发把 help 的路径裸词翻译成重复的 --commands:直接敲 --commands 效果相同
+        // help 构造时把路径裸词转成重复的 --commands:直接敲 --commands 效果相同
         var (exitCode, stdout, stderr) = await Run("help", "--commands=words-demo");
         Assert.Equal((int)Command.Ok, exitCode);
         Assert.Empty(stderr);
@@ -308,7 +308,7 @@ public class AixTests : IDisposable
         // 命令没写 Desc:sole 页拿动作的 Desc(回声)顶上
         Assert.Contains("回声", stdout);
 
-        // 混着来也行:手敲 --commands 在前、翻译的路径词在后追加(help 特例,顺序是追加不是排序)
+        // 混着来也行:手敲 --commands 在前、转成的路径词在后追加(help 特例,顺序是追加不是排序)
         var (code2, out2, _) = await Run("help", "--commands=group-demo", "leaf-a");
         Assert.Equal(0, code2);
         Assert.Contains("Usage: aix group-demo leaf-a", out2);

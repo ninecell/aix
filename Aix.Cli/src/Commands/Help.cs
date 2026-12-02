@@ -18,8 +18,8 @@ public class Help : Command
     // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
     private CommandInfo Self => Context.Commands["help"];
 
-    // 'aix help server start' 的 [server, start]:分发把路径裸词翻译成重复的 --commands 选项进来
-    // (见 Aix.Run),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
+    // 'aix help server start' 的 [server, start]:构造时把剩下的路径裸词转成重复的 --commands 选项
+    // (见上面的构造函数),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
     // 路径逐级是命令/子命令,最后一段也可以是动作(aix help server start = start 动作的用法页)
     // 参数名不用 path:命令行面上 path 太容易读成文件系统路径,而值只是逐级命令名
     [Action(true)]
@@ -90,7 +90,7 @@ public class Help : Command
             }
 
             // 不是子命令:只有最后一段才可能是动作,中间段对不上就是敲错。
-            // help 命令自己除外:它的裸词全是路径数据(分发已翻译成 --commands 进来),
+            // help 命令自己除外:它的裸词全是路径数据(构造时已全部转成 --commands),
             // 动作词重启不了根表,动作页的 Usage 行只会教人敲一个敲不出来的调用形态
             //(aix help ShowUsage 实际敲不通)——退回整命令页;拼错的词照常按未知报
             if (i == commands.Length - 1

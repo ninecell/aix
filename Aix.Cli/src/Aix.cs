@@ -7,8 +7,9 @@ namespace Aix.Cli;
 
 // aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 // 按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-// 分发在 Run 里：切词（纯词法，在 Context 里做）→ 扫描命令 → 逐词吃头下钻 →
-// 交给 Runner 挑动作执行，输出经 Logger 写到控制台。
+// Run 负责准备和兜底：切词（纯词法，在 Context 里做）→ 自加载内建命令 → 扫描登记 → 发现命令，
+// 然后交给 Runner：逐词吃头下钻到命令/子命令 → 创建 → 挑动作 → 绑参数 → 执行，输出经 Logger 写到控制台；
+// 过程中抛出的用法错、运行错都回到 Run 里，收口成一行错误和退出码。
 internal static class Aix
 {
     private const string BasedirEnv = "BASEDIR";
@@ -34,7 +35,7 @@ internal static class Aix
     // command: 无前缀的单词
     // 例子:
     // aix server --name=game start
-    // aix help server start (help 的路径词由分发翻译成 --commands 选项,最后一段可以是动作)
+    // aix help server start (help 的路径词由 help 自己在构造时转成 --commands 选项,最后一段可以是动作)
     public static Task<int> Main(string[] args)
     {
         Logo.Print();

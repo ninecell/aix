@@ -6,14 +6,16 @@ using Aix.Cli.Core;
 
 namespace Aix.Cli.Runtime;
 
-// 执行器:扫描只读元数据,这里才真加载命令 dll、造实例、挑动作、绑参数、调用。
-// 从扫描世界带过来的行李只有 CommandInfo 里的 DllPath+TypeName 等字符串
+// 执行器:扫描只读元数据,这里才逐词下钻找到命令、真加载命令 dll、造实例、挑动作、绑参数、调用。
+// 扫描侧交过来的只有 CommandInfo 里的 Dll、Classname 等字符串,不带扫描时的 Type/Assembly 对象
 public static partial class Runner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
     private const string HelpCommand = "help";
 
-    // ctx 带本次执行的全部状态:命令词/子命令词在分发已吃完,这里吃动作词(PeekWord/PopWord);
+    // ctx 带本次执行的全部状态,裸词按顺序被吃掉(PeekWord/PopWord):FindCommand 吃命令词/子命令词下钻;
+    // 造实例时命令可以在构造里吃自己的词(help 把剩下的路径词全转成 --commands);PickAction 最后吃动作词。
+    // 顺序不能换:先挑动作的话,aix help server 里的 server 会被当成 help 的动作名,报 unknown action。
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
     public static async Task<int> Execute(Context ctx)
     {
@@ -31,8 +33,8 @@ public static partial class Runner
         return await Invoke(instance, method, args);
     }
 
-    // 挑动作:头词对上动作名就吃头返回;零词走默认动作(没有默认动作 = 纯分组节点,报缺动作);
-    // 有词但对不上任何动作名 = 敲错。命令词/子命令词在分发(Aix.Run)已下钻完,
+    // 挑动作:头词对上动作名就吃头返回;零词走默认动作(没有默认动作就报缺动作);
+    // 有词但对不上任何动作名 = 敲错。命令词/子命令词已在 FindCommand 下钻完,
     // 如 aix server start: server 是 [Command],start 在这里按 [Action] 挑
     private static ActionInfo PickAction(CommandInfo cmd, Context ctx)
     {
@@ -47,7 +49,7 @@ public static partial class Runner
             return named;
         }
 
-        // 零词 = 没点动作,走默认动作;没有默认动作(纯分组节点)才是错
+        // 零词 = 没点动作,走默认动作;有动作但没有一个标了默认才是错(纯分组节点已在 FindCommand 拦下)
         if (head is null)
             return cmd.Actions.FirstOrDefault(a => a.Default)
                    ?? throw new UsageException(
@@ -55,14 +57,15 @@ public static partial class Runner
                            ? $"command '{cmd.Path}' requires a sub command or an action"
                            : $"command '{cmd.Path}' requires an action", cmd);
 
-        // 有词但对不上任何动作名:子命令已在分发下钻完,这里就是敲错
+        // 有词但对不上任何动作名:子命令已在 FindCommand 下钻完,这里就是敲错
         throw new UsageException(
             cmd.Subs.Count > 0
                 ? $"unknown sub command or action '{head}' for command '{cmd.Path}'"
                 : $"unknown action '{head}' for command '{cmd.Path}'", cmd);
     }
 
-    // 命令 dll 走可卸载 ALC: 第一次执行到才把它的下行依赖装进名册(三步判定见 Registry.Require);
+    // 命令 dll 走可卸载 ALC（AssemblyLoadContext）: 执行到才经 Assemblies.Require 装进它自己的 ALC,
+    // 同一个 dll 再要拿到的是同一份; 它引用的程序集要到第一次用到时才装, 交给谁装见 AssemblyContext.Load。
     // 名字归 Default 侧的命令(help/version 这些住在 aix 自己身上的)由 Require 内部交给 Default 装载。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
     private static Command CreateInstance(CommandInfo cmd, Context ctx)
@@ -136,7 +139,7 @@ public static partial class Runner
         }
 
         cmd = c;
-        // 从 words 中查找最后一个 CommandInfo 实例，并交给 Runner 执行
+        // 逐词吃头，下钻到最深一级命令/子命令；剩下的词留给 PickAction 认动作
         // 用来支持: aix admin sys info 这种无限层级的命令风格
         // 在上面例子中 admin, sys 都是 Command, info 是 action
         while (

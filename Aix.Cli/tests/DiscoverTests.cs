@@ -10,7 +10,7 @@ namespace Aix.Cli.Tests;
 public class DiscoverTests : IDisposable
 {
     // 扫描目标 = 测试工程输出目录;夹具命令类(见本文件底部)就编译在测试 dll 里,
-    // 所以断言先用 DllPath 过滤出"本 dll 里的命令",不受同目录其他 dll 影响
+    // 所以断言先用 Dll 过滤出"本 dll 里的命令",不受同目录其他 dll 影响
     private static string TestDir =>
         Path.GetDirectoryName(typeof(DiscoverTests).Assembly.Location)!;
 
@@ -233,8 +233,8 @@ public class DiscoverTests : IDisposable
         Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Help");
         Assert.Contains(commands.Values, c => c.Classname == "Aix.Cli.Commands.Version");
 
-        // Help 的动作只有一个 string[] 参数:'aix help server' 的路径词由分发翻译成重复的
-        // --commands 选项进来(直接敲 --commands=server 也一样);没给 = 空数组 = 根清单
+        // Help 的动作只有一个 string[] 参数:'aix help server' 的路径词由 Help 构造时转成重复的
+        // --commands 选项(直接敲 --commands=server 也一样);没给 = 空数组 = 根清单
         var help = commands.Values.Single(c => c.Classname == "Aix.Cli.Commands.Help");
         var action = Assert.Single(help.Actions);
         var arg = Assert.Single(action.Args);
@@ -249,7 +249,7 @@ public class DiscoverTests : IDisposable
         Directory.CreateDirectory(Path.Combine(dir, "apps"));
         try
         {
-            // 部署目录按 libs/apps 分子目录放 dll: 发现侧递归扫, 不是只看根这一层。
+            // 部署目录按 libs/apps 分子目录放 dll: 扫描登记(Metadata.Scan)递归列文件, 不是只看根这一层。
             // 夹具用外来的 SampleHot: 拷 exe 旁已有的 dll, 出的命令与原件那份分不出来, 钉不出递归
             File.Copy(HotDll, Path.Combine(dir, "apps", "SampleHot.dll"), true);
             var commands = ScanDirs(dir);
@@ -330,8 +330,6 @@ public class DiscoverTests : IDisposable
         }
     }
 
-    // ---------- 建树错误:拿手搓的节点直接喂 BuildTree(这些错没法用夹具造,会废掉整个扫描) ----------
-
     [Fact]
     public void 扫描_enum与long_double参数进信息表()
     {
@@ -346,6 +344,8 @@ public class DiscoverTests : IDisposable
         // 数组的 Type 一栏是"元素展示名[]":值走重复键(--ids=1 --ids=2)
         Assert.Equal("int[]", args.Single(p => p.Name == "ids").Type);
     }
+
+    // ---------- 建树错误:拿手搓的节点直接喂 BuildTree(这些错没法用夹具造,会废掉整个扫描) ----------
 
     private static CommandInfo Node(string name, string typeName, string? parent = null,
         params ActionInfo[] actions)
@@ -589,7 +589,7 @@ public class DiscoverTests : IDisposable
         }
     }
 
-    // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(AixTests 那边的运行错场景)
+    // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(AixTests 那边的用法错场景)
     [Command("no-default", Desc = "无默认动作")]
     public sealed class CmdNoDefault(Context ctx) : Command(ctx)
     {
