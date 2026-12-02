@@ -22,7 +22,7 @@ public static class Defaults
     //  (名字在 TPA 清单里的副本, Require/Load 就是靠这条交给 Default: 给副本的路径, 拿到的是 TPA 那份);
     // 名字不在 TPA 但已装进 Default 的, 返回已装那份, MVID 不同直接抛 FileLoadException;
     // 全新的名字才真按路径装。不用读进内存的方式: 清单里的名字只认清单文件, 给它流也不会用
-    public static Assembly LoadAssembly(string file)
+    internal static Assembly LoadAssembly(string file)
     {
         return Alc.LoadFromAssemblyPath(file);
     }
