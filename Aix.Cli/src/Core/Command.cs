@@ -37,7 +37,8 @@ public sealed class CommandInfo(
     // 父命令类的 FullName,建树用(嵌套=最近带 [Command] 的外层类,Parent=另一条来路);null = 根命令
     internal string? ParentType { get; init; }
 
-    // 所在程序集的简单名:收集期分辨"同一程序集的再一份拷贝"与"不同程序集撞类名"用(命令身份的一部分,见 Equals)
+    // 所在程序集的简单名:分辨"同一条命令登记了两次(内建命令 SelfLoad 与扫描各一次)"与"不同程序集撞类名"用(命令身份的一部分,见 Equals);
+    // 建树时也靠它判断子命令是不是别的程序集挂过来的(见 Extensible)
     internal string AsmName { get; init; } = "";
 
     // 别的程序集能否往它下面挂子命令(来自 [Command] 的 Extensible,默认开放)
@@ -70,7 +71,7 @@ public sealed class CommandInfo(
     }
 
     // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:
-    // 同一个程序集换个路径写法(短路径、大小写)或放了副本,仍是同一条命令
+    // 同一个程序集换个路径写法(短路径、大小写),仍是同一条命令
     private bool Equals(CommandInfo other)
     {
         return Name == other.Name && Classname == other.Classname && AsmName == other.AsmName;

@@ -470,13 +470,13 @@ public class DiscoverTests : IDisposable
     [Fact]
     public void 命令身份_同一程序集换个路径写法仍是同一条()
     {
-        // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:短路径、大小写不同、放了副本都还是同一条
+        // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:短路径、大小写不同都还是同一条
         var a = new CommandInfo("demo", "Ns.A", @"C:\aix\aix.dll", "", []) { AsmName = "aix" };
         var b = new CommandInfo("demo", "Ns.A", @"C:\AIX~1\AIX.DLL", "", []) { AsmName = "aix" };
         Assert.Equal(a, b);
         Assert.Equal(a.GetHashCode(), b.GetHashCode());
 
-        // 别的程序集里同名同类的是另一条(收集侧按撞名报错)
+        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错, 见 Context.AddCommands)
         var other = new CommandInfo("demo", "Ns.A", @"C:\aix\other.dll", "", []) { AsmName = "other" };
         Assert.NotEqual(a, other);
     }

@@ -18,7 +18,7 @@ public static partial class Discover
         {
             if (node.ParentType is not { } parentType)
             {
-                // 根级同名不同类 = 真重名(同类在收集侧已按 FullName 去重);大小写不同也算
+                // 根级同名不同类 = 真重名(收集表按类全名建键, 同一个类只有一条);大小写不同也算
                 if (!roots.TryAdd(node.Name, node))
                     throw new Exception(
                         $"duplicate command '{node.Name}' found in {node.Classname} and {roots[node.Name].Classname}");
