@@ -1,13 +1,11 @@
-﻿using Aix.Cli.Core;
-
-namespace Aix.Cli.Runtime;
+﻿namespace Aix.Cmd.Runtime;
 
 public static partial class Discover
 {
     // 构建 command tree:
     // 每个节点沿 ParentType 挂到父节点的 Subs 下,查孤儿/环/兄弟重名/与父动作撞名,回填完整路径;
     // 返回根命令表——子命令不出现在根表里,住父节点的 Subs
-    internal static Dictionary<string, CommandInfo> BuildTree(Dictionary<string, CommandInfo> commands)
+    public static Dictionary<string, CommandInfo> BuildTree(Dictionary<string, CommandInfo> commands)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
 
@@ -20,8 +18,7 @@ public static partial class Discover
             {
                 // 根级同名不同类 = 真重名(收集表按类全名建键, 同一个类只有一条);大小写不同也算
                 if (!roots.TryAdd(node.Name, node))
-                    throw new Exception(
-                        $"duplicate command '{node.Name}' found in {node.Classname} and {roots[node.Name].Classname}");
+                    throw new Exception(CommandInfo.DuplicateMessage("command", node, roots[node.Name], null));
                 continue;
             }
 
@@ -36,9 +33,9 @@ public static partial class Discover
                     $"command '{node.Name}' ({node.Classname}) cannot be attached under '{parent.Name}' ({parent.Classname}): " +
                     "it does not accept sub commands from other assemblies");
 
-            if (parent.Subs.Any(s => string.Equals(s.Name, node.Name, noCase)))
-                throw new Exception(
-                    $"duplicate sub command '{node.Name}' under '{parent.Name}' ({node.Classname})");
+            // 两个类名都报出来:挂在同一个开放扩展的父命令下的子命令常来自不同程序集,只报一个看不出是哪两份
+            if (parent.Subs.FirstOrDefault(s => string.Equals(s.Name, node.Name, noCase)) is { } sibling)
+                throw new Exception(CommandInfo.DuplicateMessage("sub command", node, sibling, parent));
 
             // 子命令名与父命令自己的动作名撞车:运行期下一个词没法分辨指谁,扫描期就报
             if (parent.Actions.Any(a => string.Equals(a.Name, node.Name, noCase)))
@@ -57,10 +54,13 @@ public static partial class Discover
         var seen = new HashSet<CommandInfo>();
         foreach (var root in roots.Values) Walk(seen, root, "");
 
-        var lost = commands.Values.Where(n => !seen.Contains(n)).ToList();
+        // 环里的类名排好再报:lost 的顺序跟着收集表的枚举走
+        var lost = commands.Values.Where(n => !seen.Contains(n)).Select(n => n.Classname).ToList();
         if (lost.Count > 0)
-            throw new Exception(
-                $"command parent cycle involving: {string.Join(", ", lost.Select(n => n.Classname))}");
+        {
+            lost.Sort(StringComparer.Ordinal);
+            throw new Exception($"command parent cycle involving: {string.Join(", ", lost)}");
+        }
         return roots;
     }
 

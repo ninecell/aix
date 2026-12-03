@@ -1,6 +1,5 @@
 using System.Reflection;
-using Aix.Cli.Core;
-using Aix.Cli.Runtime;
+using Aix.Cmd;
 
 namespace Aix.Cli.Commands;
 

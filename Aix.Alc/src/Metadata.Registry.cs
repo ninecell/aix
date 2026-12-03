@@ -27,7 +27,9 @@ public sealed partial record Metadata
         }
     }
 
-    internal static Metadata? GetMeta(string name)
+    // 根据 assembly name 获取对应的 metadata 数据
+    // name: assembly.Name
+    public static Metadata? Get(string name)
     {
         lock (Gate)
         {

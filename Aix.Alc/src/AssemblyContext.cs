@@ -24,7 +24,7 @@ public class AssemblyContext(Metadata meta) : AssemblyLoadContext(meta.Name.Name
         // 不经名册, 免得名册里 TPA 那个文件按路径装时跳过版本检查
         if (Defaults.IsFrameworkName(name.Name!)) return null;
 
-        var m = Metadata.GetMeta(name.Name!);
+        var m = Metadata.Get(name.Name!);
         // 没有 metadata 的交给 Default ALC 加载
         return m is null ? null : Alc.Assemblies.Require(m.Dll);
     }

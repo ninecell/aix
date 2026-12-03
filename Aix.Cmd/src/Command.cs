@@ -1,6 +1,4 @@
-﻿using Aix.Cli.Runtime;
-
-namespace Aix.Cli.Core;
+﻿namespace Aix.Cmd;
 
 #region command related meta data
 
@@ -13,8 +11,6 @@ public sealed class CommandInfo(
     string name,
     // 命令所在模块的类名
     string classname,
-    // 命令所在 dll 的完整路径
-    string dll,
     // 命令描述
     string desc,
     // 命令包含的 action 列表
@@ -27,8 +23,6 @@ public sealed class CommandInfo(
 
     public string Classname { get; } = classname;
 
-    public string Dll { get; } = dll;
-
     public string Desc { get; } = desc;
 
     // 动作表:扫描时排好序就不再变,对外只读
@@ -37,9 +31,9 @@ public sealed class CommandInfo(
     // 父命令类的 FullName,建树用(嵌套=最近带 [Command] 的外层类,Parent=另一条来路);null = 根命令
     internal string? ParentType { get; init; }
 
-    // 所在程序集的简单名:分辨"同一条命令登记了两次(内建命令 SelfLoad 与扫描各一次)"与"不同程序集撞类名"用(命令身份的一部分,见 Equals);
+    // 所在程序集的简单名:分辨"同一条命令登记了两次(aix.dll 里的命令:入口先登记一次,扫描 exe 旁目录时又一次)"与"不同程序集撞类名"用(命令身份的一部分,见 Equals);
     // 建树时也靠它判断子命令是不是别的程序集挂过来的(见 Extensible)
-    internal string AsmName { get; init; } = "";
+    public string AsmName { get; init; } = "";
 
     // 别的程序集能否往它下面挂子命令(来自 [Command] 的 Extensible,默认开放)
     internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
@@ -67,7 +61,7 @@ public sealed class CommandInfo(
 
     public override string ToString()
     {
-        return $"{{Name:{Name}, Type:{Classname}, Dll:{Dll}, Desc:{Desc}}}";
+        return $"{{Name:{Name}, Type:{Classname}, Desc:{Desc}}}";
     }
 
     // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径:
@@ -86,11 +80,22 @@ public sealed class CommandInfo(
     {
         return HashCode.Combine(Name, Classname, AsmName);
     }
+
+    // 重名报错的句子,建树与登记根命令共用这一份:两个类名都报出来——只报一个看不出是哪两份。
+    // 命令名取两个拼写里 ordinal 小的那个、两个类名按类名排好:谁先谁后原本跟着收集表的枚举顺序,
+    // 排过报错文本才稳定、可以逐字断言。parent 非空 = 子命令重名,句子里带上父命令名
+    internal static string DuplicateMessage(string kind, CommandInfo a, CommandInfo b, CommandInfo? parent)
+    {
+        var shown = string.CompareOrdinal(a.Name, b.Name) <= 0 ? a.Name : b.Name;
+        var under = parent is null ? "" : $" under '{parent.Name}'";
+        var classes = new[] { a.Classname, b.Classname }.OrderBy(c => c, StringComparer.Ordinal);
+        return $"duplicate {kind} '{shown}'{under} found in {string.Join(" and ", classes)}";
+    }
 }
 
 #endregion
 
-// 所有 command 的基类:把 Runner 造实例时递进来的 Context 收下来给动作方法用,
+// 所有 command 的基类:把执行器造实例时递进来的 Context 收下来给动作方法用,
 // 再给子类两条输出能力——动作方法里裸调 WriteLine/WriteError 即可,不用摸静态类
 public abstract class Command(Context ctx)
 {
@@ -106,13 +111,13 @@ public abstract class Command(Context ctx)
     protected readonly Context Context = ctx;
 
     // 命令的输出能力:执行结果走 WriteLine(stdout),出错走 WriteError(stderr);
-    // 经 Logger 输出,与框架侧(Aix.Run 的报错收口、banner)同一条通道
-    protected static void WriteLine(string? txt = null)
+    // 经 Logger 输出,与程序入口一侧(报错收口、banner)同一条通道
+    public static void WriteLine(string? txt = null)
     {
         Logger.WriteLine(txt);
     }
 
-    protected static void WriteError(string? txt = null)
+    public static void WriteError(string? txt = null)
     {
         Logger.WriteError(txt);
     }

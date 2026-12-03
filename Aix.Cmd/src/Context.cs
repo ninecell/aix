@@ -1,15 +1,12 @@
-using Aix.Cli.Commands;
-using Aix.Cli.Core;
-
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd;
 
 // 一次命令执行的随身环境,分发全流程的状态都在这:basedir 与命令清单是全命令一样的底座,
 // words/options 是本次命令行的切词产物,随分发逐步被吃(命令词/子命令词/动作词逐个出头,
-// Runner 绑完即弃)。
-// 构造收 basedir 与原始 args 并切词;命令表由 Aix.Run(先 SelfLoad 内建命令,再扫描)经 AddCommands 登记,
-// 之后 Runner 拿到的就是可分发的现成状态。
-// 它们是框架侧(Runner)的分发状态,不给外部的命令子类开面(内建的 help 与它在同一个程序集)——
-// 命令的输入走动作方法的类型化参数,不给字符串取值留后门
+// 执行器绑完参数即弃)。
+// 构造收 basedir 与原始 args 并切词;命令表由程序入口经 AddCommands 登记(aix.dll 里的命令先登记,扫描部署目录认出的命令随后),
+// 之后就是可分发的现成状态。
+// 切词状态(PopWord/PeekWord/AddOption/Options)是给执行器(逐词下钻、挑动作、绑参数的那段,不住在本程序集)和 aix.dll 里的命令用的:
+// 执行器在别的程序集,只能开成 public;业务命令不要碰——命令的输入走动作方法的类型化参数,不给字符串取值留后门
 public sealed class Context
 {
     private const string OptionPrefix = "--";
@@ -25,37 +22,37 @@ public sealed class Context
     // key: Command.Name, 一级命令不能重名
     public IReadOnlyDictionary<string, CommandInfo> Commands => _commands;
 
-    // -- 选项:同键可重复 = 数组(--items=a --items=b 逐个进袋),Runner 按动作方法的参数名
+    // -- 选项:同键可重复 = 数组(--items=a --items=b 逐个进袋),执行器按动作方法的参数名
     // 绑定,绑完即弃;未认领的键报 unknown option
-    internal Dictionary<string, List<string>> Options { get; }
+    public Dictionary<string, List<string>> Options { get; }
 
-    internal Context(string basedir, string[] args)
+    public Context(string basedir, string[] args)
     {
         Basedir = basedir;
         (Words, Options) = ParseArgs(args);
     }
 
-    internal void AddCommands(params CommandInfo[] commands)
+    public void AddCommands(params CommandInfo[] commands)
     {
-        foreach (var command in commands)
+        foreach (var cmd in commands)
         {
-            // 同一条命令(Equals:名字+类名+所在程序集)再登记一次跳过,留先登记的那份;不同的才算重名。
-            // 内建命令会先由 SelfLoad 登记,扫描时又从 aix.dll 收到一次。
-            // 已知限制:留下的是 SelfLoad 那份(树里只有 aix.dll 自己的命令)。内建命令现在都关了扩展(Extensible = false),
-            // 以后若有开放扩展的内建命令,扫描树上别的程序集挂过来的子命令会随扫描那份一起被丢,到时改成以扫描树为准
-            if (_commands.TryGetValue(command.Name, out var old))
+            // 同一条命令(Equals:名字+类名+所在程序集)再登记一次跳过,留先登记的那份;同名的不同命令才算重名。
+            // aix.dll 里的命令会来两次:程序入口先按真实类型登记一次(那棵树里只有 aix.dll 自己的命令),扫描时又读到一次。
+            // 留下的那份没有别的程序集用 Parent 挂过来的子命令,所以 aix.dll 里的命令不开放扩展(Extensible = false):
+            // 开放了的话挂靠在这里被悄悄丢掉;关着的话扫描建树时就报错,丢不了
+            if (_commands.TryGetValue(cmd.Name, out var old))
             {
-                if (!old.Equals(command))
-                    throw new Exception($"duplicated command {command.Name} found in {command.Dll} and {old.Dll}");
+                if (!old.Equals(cmd))
+                    throw new Exception(CommandInfo.DuplicateMessage("command", cmd, old, null));
                 continue;
             }
 
-            _commands.Add(command.Name, command);
+            _commands.Add(cmd.Name, cmd);
         }
     }
 
-    // 吃头:取走并移除剩余裸词的第一个;没有词给 null——零词意味着什么由 Runner 决定
-    internal string? PopWord()
+    // 吃头:取走并移除剩余裸词的第一个;没有词给 null——零词意味着什么由执行器决定
+    public string? PopWord()
     {
         if (PeekWord() is not { } word) return null;
         Words.RemoveAt(0);
@@ -63,19 +60,19 @@ public sealed class Context
     }
 
     // 看头不吃:剩余裸词的第一个,没有给 null——下钻要先认头是不是子命令名再决定吃不吃
-    internal string? PeekWord()
+    public string? PeekWord()
     {
         return Words.Count > 0 ? Words[0] : null;
     }
 
     // 按名字查命令表(比较器已忽略大小写,与下钻/动作名同一口径)
-    internal CommandInfo? FindCommand(string name)
+    public CommandInfo? FindCommand(string name)
     {
         return _commands.GetValueOrDefault(name);
     }
 
-    // 往选项袋里补值:help 在构造里把路径裸词转成 --commands(见 Commands/Help.cs)
-    internal void AddOption(string key, string val)
+    // 往选项袋里补值:命令在构造里把剩下的裸词转成选项(执行器只按动作参数绑选项,裸词没有去处)
+    public void AddOption(string key, string val)
     {
         if (!Options.TryGetValue(key, out var list))
         {
@@ -87,7 +84,7 @@ public sealed class Context
     }
 
     // 纯切词:-- 开头进选项表(--key=val,裸 --key 当 true),其余全是裸词,相对顺序保留。
-    // 哪个词是命令、子命令、动作词是查表分发的事(Runner 先逐层吃头下钻,再挑动作),
+    // 哪个词是命令、子命令、动作词是查表分发的事(执行器先逐层吃头下钻,再挑动作),
     // 词法层不做语义判断;选项位置随意(aix server --name=game start 与 aix server start --name=game 同效)
     private static (List<string> Words, Dictionary<string, List<string>> Options) ParseArgs(string[] args)
     {

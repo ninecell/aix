@@ -1,13 +1,12 @@
 ﻿using System.Reflection;
-using Aix.Cli.Core;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
 // [Command] 类的解析模块:识别一个类型是不是命令、读出命令信息(Resolve);建树在 Discover.Builder.cs
 public static partial class Discover
 {
     // 识别一个类型:不是命令给 null;是命令就读注解、记父命令、校验,返回命令信息,由调用方收集
-    internal static CommandInfo? Resolve(Type type, string dll)
+    public static CommandInfo? Resolve(Type type)
     {
         // 注解按编译期规矩只能挂类,这里按运行期形状再挡一道(手搓 IL 绕得过编译器)
         if (!type.IsClass) return null;
@@ -33,9 +32,13 @@ public static partial class Discover
                     break;
             }
 
-        // 命令路径按空格分段(Runner 下钻/help 查找都靠它),名字里带空白没法和路径自洽,扫描期就拦
+        // 空名字敲不出来、也拼不进命令路径
+        if (string.IsNullOrEmpty(name))
+            throw new ContractException($"command name '' ({type.FullName}) must not be empty");
+
+        // 命令路径按空格分段,名字里带空白没法和路径自洽,扫描期就拦
         if (name.Any(char.IsWhiteSpace))
-            throw new Exception($"command name '{name}' ({type.FullName}) must not contain whitespace");
+            throw new ContractException($"command name '{name}' ({type.FullName}) must not contain whitespace");
 
         var actions = Actions.Resolve(type, name);
 
@@ -43,7 +46,7 @@ public static partial class Discover
         // static class 容器想写也写不出构造函数
         if (actions.Count > 0) ValidateContract(type, name);
 
-        return new CommandInfo(name, type.FullName!, dll, desc, actions)
+        return new CommandInfo(name, type.FullName!, desc, actions)
         {
             ParentType = ParentName(type, cmd),
             AsmName = type.Assembly.GetName().Name ?? "",
@@ -69,7 +72,7 @@ public static partial class Discover
             if (nested)
             {
                 if (parented is not null && parented != declaring.FullName)
-                    throw new Exception(
+                    throw new ContractException(
                         $"{type.FullName}: nested in '{declaring.FullName}' but Parent points to '{parented}'");
                 return parented ?? declaring.FullName;
             }
@@ -80,19 +83,36 @@ public static partial class Discover
         return parented;
     }
 
-
-    // 命令类契约:public 构造函数收一个 Context——Runner 造实例时递给它,经 Command 基类交给动作方法。
+    // 命令类契约:必须继承 Command(造出实例后按基类调用动作),并有 public 构造函数收一个 Context
+    //(造实例时递进去,基类收下再交给动作方法)。两样都在扫描期拦,不留到造实例时才炸。
     // 只对带动作的节点生效;分组容器(不带动作)永不实例化不受此限——静态类在 IL 里就是抽象的
     private static void ValidateContract(Type type, string name)
     {
         if (type.IsAbstract)
-            throw new Exception(
+            throw new ContractException(
                 $"command '{name}' ({type.FullName}) is abstract and cannot run actions");
+        // 开放泛型(自己或外层类带类型参数)造不出实例:命令行没有能递类型参数的形态。
+        // 它不抽象、构造函数也查得出,下面两条检查都拦不住它,所以单列一条在扫描期就报,不留到造实例时才炸
+        if (type.ContainsGenericParameters)
+            throw new ContractException(
+                $"command '{name}' ({type.FullName}) is an open generic type and cannot run actions");
+        if (!InheritsCommand(type))
+            throw new ContractException(
+                $"command '{name}' ({type.FullName}) does not inherit from Command");
         var ok = type.GetConstructors().Any(c =>
             c.GetParameters() is { Length: 1 } ps
             && ps[0].ParameterType.FullName == typeof(Context).FullName);
         if (!ok)
-            throw new Exception(
+            throw new ContractException(
                 $"command '{name}' ({type.FullName}) must have a public constructor taking a Context");
+    }
+
+    // 沿父链找 Command:metadata 世界的 Type 和真实 Type 永不相等,按全名比
+    private static bool InheritsCommand(Type type)
+    {
+        for (var t = type.BaseType; t is not null; t = t.BaseType)
+            if (t.FullName == typeof(Command).FullName)
+                return true;
+        return false;
     }
 }

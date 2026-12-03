@@ -37,9 +37,11 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Utils": "[1.0.0, )",
-          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
+          "Aix.Utils": "[1.0.0, )"
         }
+      },
+      "aix.cmd": {
+        "type": "Project"
       },
       "aix.utils": {
         "type": "Project"

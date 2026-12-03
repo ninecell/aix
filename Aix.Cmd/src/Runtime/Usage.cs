@@ -1,14 +1,12 @@
-using Aix.Cli.Core;
-using Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Commands;
-
-// 单条命令的用法页:aix help <command> 与用法错的兜底输出共用同一份格式,
+// 单条命令的用法页:help <command> 与用法错的兜底输出共用同一份格式,
 // 内容全部来自扫描世界的 CommandInfo(只有字符串)。
-// 只拼文本、不碰输出流:谁拿到文本往哪写自己决定(help 走 stdout,报错兜底走 stderr)
-internal static class Usage
+// 只拼文本、不碰输出流:谁拿到文本往哪写自己决定(help 走 stdout,报错兜底走 stderr)。
+// 程序名(Usage 行与 Options 节头里 command path 前面那个词)由调用方给:本类库不认死是哪个程序
+public static class Usage
 {
-    public static string Build(CommandInfo cmd)
+    public static string Build(CommandInfo cmd, string program)
     {
         // 整条命令就是单个默认动作(Sole):动作词永远不用敲,不占 Usage 行的位、
         // 不列动作节(没有可挑的,列了只有噪音);
@@ -22,7 +20,7 @@ internal static class Usage
         else if (!sole)
             next = "<action>";
         var lines = new List<string?>
-            { next == "" ? $"Usage: aix {cmd.Path} [options]" : $"Usage: aix {cmd.Path} {next} [options]" };
+            { next == "" ? $"Usage: {program} {cmd.Path} [options]" : $"Usage: {program} {cmd.Path} {next} [options]" };
 
         var desc = cmd.Desc;
         if (desc == "" && sole) desc = cmd.Actions[0].Desc;
@@ -56,18 +54,18 @@ internal static class Usage
             lines.Add(null);
             lines.Add(cmd.Actions.Count == 1
                 ? "Options:"
-                : $"Options for 'aix {cmd.Path} {a.Name}':");
+                : $"Options for '{program} {cmd.Path} {a.Name}':");
             lines.AddRange(OptionLines(a));
         }
 
         return string.Join(Environment.NewLine, lines);
     }
 
-    // 一条动作的用法页:aix help server start 的产出。整页只说这一个动作:
+    // 一条动作的用法页:help <command> <action> 的产出(如 aix help server start)。整页只说这一个动作:
     // Usage 行直接落到动作,选项节不带 "for ..." 前缀
-    public static string Build(CommandInfo cmd, ActionInfo action)
+    public static string Build(CommandInfo cmd, ActionInfo action, string program)
     {
-        var lines = new List<string?> { $"Usage: aix {cmd.Path} {action.Name} [options]" };
+        var lines = new List<string?> { $"Usage: {program} {cmd.Path} {action.Name} [options]" };
         if (action.Desc != "") lines.Add(action.Desc);
 
         if (action.Args.Count <= 0) return string.Join(Environment.NewLine, lines);

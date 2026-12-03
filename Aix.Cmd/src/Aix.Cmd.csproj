@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 命令类库。 -->
+
+  <PropertyGroup>
+    <Description>Aix 命令类库</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Cmd.Tests"/>
+  </ItemGroup>
+
+</Project>

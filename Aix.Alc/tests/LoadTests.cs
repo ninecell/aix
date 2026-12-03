@@ -117,7 +117,7 @@ public class LoadTests
             Assert.Same(loaded, asm);
             Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
             Assert.Null(Assemblies.Get("xunit.core"));
-            Assert.Null(Metadata.GetMeta("xunit.core"));
+            Assert.Null(Metadata.Get("xunit.core"));
         }
         finally
         {
@@ -181,7 +181,7 @@ public class LoadTests
             File.Copy(Samples.A, Path.Combine(dir, "SampleA.dll"), true);
             Metadata.Scan([dir]);
             // 前提钉住: 扫描确实登记了 SampleA(区分"没登记"与"解析落空"两条失败路)
-            Assert.NotNull(Metadata.GetMeta("SampleA"));
+            Assert.NotNull(Metadata.Get("SampleA"));
 
             var asmA = Assemblies.Require(Path.Combine(dir, "SampleA.dll"));
             var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
@@ -235,10 +235,11 @@ public class LoadTests
         Assemblies.Clear();
         try
         {
-            var message = Assert.ThrowsAny<Exception>(() => Metadata.Scan([root])).Message;
-            Assert.Contains("assembly 'SampleB' is deployed more than once", message);
-            foreach (var file in new[] { a, b, renamed, bad, ping }) Assert.Contains(file, message);
-            Assert.Contains("provided by aix or .NET itself", message);
+            var problems = Assert.Throws<ScanProblemsException>(() => Metadata.Scan([root])).Problems;
+            Assert.Contains(problems, p => p.Contains("assembly 'SampleB' is deployed more than once"));
+            foreach (var file in new[] { a, b, renamed, bad, ping })
+                Assert.Contains(problems, p => p.Contains(file));
+            Assert.Contains(problems, p => p.Contains("provided by aix or .NET itself"));
             Assert.Empty(Metadata.Files());
         }
         finally
@@ -260,10 +261,10 @@ public class LoadTests
         Assemblies.Clear();
         try
         {
-            var message = Assert.ThrowsAny<Exception>(() => Metadata.Scan([dir, Path.GetDirectoryName(c)!])).Message;
-            Assert.Contains("assembly 'SampleC' is deployed more than once", message);
-            Assert.Contains(copy, message);
-            Assert.Contains(c, message, StringComparison.OrdinalIgnoreCase);
+            var problems = Assert.Throws<ScanProblemsException>(() => Metadata.Scan([dir, Path.GetDirectoryName(c)!])).Problems;
+            Assert.Contains(problems, p => p.Contains("assembly 'SampleC' is deployed more than once"));
+            Assert.Contains(problems, p => p.Contains(copy));
+            Assert.Contains(problems, p => p.Contains(c, StringComparison.OrdinalIgnoreCase));
         }
         finally
         {
@@ -289,8 +290,8 @@ public class LoadTests
         Assemblies.Clear();
         try
         {
-            var lines = Assert.ThrowsAny<Exception>(() => Metadata.Scan([root])).Message.Split('\n');
-            Assert.Equal(2, lines.Length);
+            var lines = Assert.Throws<ScanProblemsException>(() => Metadata.Scan([root])).Problems;
+            Assert.Equal(2, lines.Count);
             Assert.Contains(lines, l => l.Contains(same) && l.Contains("provided by aix or .NET itself"));
             Assert.Contains(lines, l => l.Contains(v99) && l.Contains($"{name} 99.0.0.0"));
             Assert.All(lines, l => Assert.Contains(tpa, l, StringComparison.OrdinalIgnoreCase));
@@ -360,7 +361,7 @@ public class LoadTests
         try
         {
             var meta = Assert.Single(Metadata.Scan(dirs));
-            Assert.Equal(Path.GetFullPath(Samples.C), meta.Dll, ignoreCase: true);
+            Assert.Equal(Path.GetFullPath(Samples.C), meta.Dll, true);
         }
         finally
         {
@@ -412,7 +413,7 @@ public class LoadTests
                     Task.Run(() => TryRead(Samples.Cv2, start)))).Where(w => w is not null).ToList();
 
                 Assert.Single(winners);
-                Assert.Same(winners[0], Metadata.GetMeta("SampleC"));
+                Assert.Same(winners[0], Metadata.Get("SampleC"));
             }
             finally
             {
@@ -438,7 +439,7 @@ public class LoadTests
 
             var e = Assert.ThrowsAny<Exception>(() => Metadata.Read(copy));
             Assert.Contains("assembly 'SampleC' is deployed more than once", e.InnerException!.Message);
-            Assert.Same(first, Metadata.GetMeta("SampleC"));
+            Assert.Same(first, Metadata.Get("SampleC"));
         }
         finally
         {
@@ -459,7 +460,7 @@ public class LoadTests
             var e = Assert.ThrowsAny<Exception>(() => Metadata.Read(Samples.Cv2));
             Assert.Contains("is deployed more than once", e.InnerException!.Message);
 
-            Assert.Same(mine, Metadata.GetMeta("SampleC"));
+            Assert.Same(mine, Metadata.Get("SampleC"));
         }
         finally
         {
@@ -522,7 +523,8 @@ public class LoadTests
     private static void Fake(string file, string name, Version version)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var builder = new PersistedAssemblyBuilder(new AssemblyName(name) { Version = version }, typeof(object).Assembly);
+        var builder =
+            new PersistedAssemblyBuilder(new AssemblyName(name) { Version = version }, typeof(object).Assembly);
         builder.DefineDynamicModule(name);
         builder.Save(file);
     }

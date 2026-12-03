@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- 热侧装载样例工程: 一个 [Command], 测试把本工程的 dll 拷进临时部署目录、BASEDIR 指过去, 验证业务命令 dll
-       按需装进可卸载 ALC(Aix.Cli.Tests 的热侧测试)。产物目录里还带着 aix 自己的 dll(构建输出拷引用),
-       不能直接当部署目录。
+       按需装进可卸载 ALC(Aix.Cli.Tests 的热侧测试)。业务 dll 只引 Aix.Cmd(注解与基类在它里面);
+       产物目录里还带着 Aix.Cmd.dll(aix 自己的程序集之一, 构建输出拷引用), 不能直接当部署目录。
        不被测试工程引用(一引用就进测试进程的依赖清单, 名字会被"默认 ALC 一侧"的检查当成已占名字),
        测试按路径直接读它的编译产物(Alc 侧 SampleA/B/C 同一套路) -->
   <PropertyGroup>
@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\Aix.Cli.csproj"/>
+    <ProjectReference Include="..\..\..\..\Aix.Cmd\src\Aix.Cmd.csproj"/>
   </ItemGroup>
 
 </Project>

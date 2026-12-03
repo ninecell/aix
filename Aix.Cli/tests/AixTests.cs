@@ -4,8 +4,7 @@ using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Aix.Alc;
 using Aix.Cli;
-using Aix.Cli.Core;
-using Aix.Cli.Runtime;
+using Aix.Cmd;
 using Xunit;
 
 // 这些测试共享进程级的状态(Metadata 名册·Assemblies 现役表/BASEDIR·AIX_DEBUG 环境变量/控制台流),
@@ -29,8 +28,12 @@ public class AixTests : IDisposable
     private static string HotDll =>
         Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
 
+    // 违约样例产物: 一个参数类型不支持的命令, 给"业务 dll 里查出契约问题"的测试当素材
+    private static string BrokenDll =>
+        Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleBroken", Config, "SampleBroken.dll");
+
     // 部署目录: 临时目录里只放业务 dll(SampleHot.dll), 用完调用方删掉。样例的产物目录不能直接当部署目录用:
-    // 它还带着 aix.dll 等 aix 自己的程序集(构建输出拷引用), 扫描会按"部署里另带了一份"报错
+    // 它还带着 Aix.Cmd.dll(构建输出拷引用; 这个名字在 aix 的依赖清单里), 扫描会按"部署里另带了一份"报错
     private static string HotDeployDir()
     {
         var hot = HotDll;
@@ -72,6 +75,23 @@ public class AixTests : IDisposable
         }
     }
 
+    // BASEDIR 指到给定目录跑一次:扫描范围 = exe 旁目录 + 这个目录。用完还原成进测试前的值
+    //(没有就是 null = 删掉), 不吃掉外部设过的 BASEDIR
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir,
+        params string[] args)
+    {
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
+        Environment.SetEnvironmentVariable("BASEDIR", dir);
+        try
+        {
+            return await Run(args);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+        }
+    }
+
     [Fact]
     public async Task 运行_无参数打印用法并成功退出()
     {
@@ -97,6 +117,8 @@ public class AixTests : IDisposable
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
         Assert.Matches(SemVerStart, stdout.Trim());
+        // 构建元数据(+后缀,如 1.0.0+a1b2c3)不打印:版本号只到预发布段
+        Assert.DoesNotContain("+", stdout);
     }
 
     [Fact]
@@ -105,7 +127,8 @@ public class AixTests : IDisposable
         var (exitCode, stdout, stderr) = await Run("bogus");
         Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("unknown command 'bogus'", stderr);
+        // 整行就一句:错误加提示,退出码 2
+        Assert.Equal($"aix: unknown command 'bogus', try 'aix help'{Environment.NewLine}", stderr);
     }
 
     [Fact]
@@ -131,6 +154,97 @@ public class AixTests : IDisposable
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
         Assert.Contains("run node=game port=3600 debug=False", stdout);
+    }
+
+    [Fact]
+    public async Task 运行_bool开关裸给为true_等号后只认true和false()
+    {
+        // bool 参数是开关:不给走默认值(false),裸给 --debug 当 true,--debug=false 才是关;
+        // 等号后是别的词(bool.TryParse 不认)= 敲错值,按用法错报
+        var (exitCode, stdout, stderr) = await Run("start-demo", "--debug");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("debug=True", stdout);
+
+        var (code2, out2, err2) = await Run("start-demo", "--debug=false");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("debug=False", out2);
+
+        var (code3, out3, err3) = await Run("start-demo", "--debug=1");
+        Assert.Equal(2, code3);
+        Assert.Empty(out3);
+        Assert.Contains("aix: invalid value '1' for option --debug, try 'aix help start-demo'", err3);
+    }
+
+    [Fact]
+    public async Task 运行_选项键不分大小写_位置随意()
+    {
+        // 选项键大小写不敏感(--NODE 也对上参数 node);选项与裸词分开收,写在动作词前后、夹在路径词中间都一样
+        var (exitCode, stdout, stderr) = await Run("start-demo", "--NODE=x", "run", "--Port=1");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("run node=x port=1 debug=False", stdout);
+
+        // 多动作命令里选项写在动作词前面:绑定时动作已经挑好(--userid 归 kickoff)
+        var (code2, out2, err2) = await Run("start-demo", "--userid=7", "kickoff");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("kickoff 7", out2);
+    }
+
+    [Fact]
+    public async Task 运行_动作返回的非零退出码原样透传()
+    {
+        // 动作的返回值就是退出码:同步(int)与异步(Task<int>)两条路,0 以外的数照原样传出去,不改写成 1
+        var (exitCode, _, stderr) = await Run("exit-demo", "seven");
+        Assert.Equal(7, exitCode);
+        Assert.Empty(stderr);
+
+        var (code2, _, err2) = await Run("exit-demo", "five");
+        Assert.Equal(5, code2);
+        Assert.Empty(err2);
+    }
+
+    [Fact]
+    public async Task 运行_float与枚举数组参数绑定()
+    {
+        // 没给全走默认值(bool 默认 true);数组不给 = 空
+        var (exitCode, stdout, stderr) = await Run("shape-demo");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("flag=True ratio=0.5 colors=", stdout);
+
+        // float 按不变文化解析;枚举数组走重复键,每个值按名字绑(大小写不敏感)
+        var (code2, out2, err2) = await Run("shape-demo", "--flag=false", "--ratio=0.25", "--colors=red", "--colors=BLUE");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("flag=False ratio=0.25 colors=Red,Blue", out2);
+
+        // 转不动 = 用法错
+        var (code3, _, err3) = await Run("shape-demo", "--ratio=x");
+        Assert.Equal(2, code3);
+        Assert.Contains("invalid value 'x' for option --ratio", err3);
+
+        var (_, page, _) = await Run("help", "shape-demo");
+        Assert.Contains("(bool, default: true)", page);
+        Assert.Contains("(float, default: 0.5)", page);
+        Assert.Contains("(Red|Blue[], optional, repeatable)", page);
+    }
+
+    [Fact]
+    public async Task 运行_默认值为null的参数可选_不给就绑null()
+    {
+        // 默认值写在参数上(= null):用法页标 optional 不标默认值;不给就按参数默认值绑 null,数组也不是空数组
+        var (exitCode, stdout, stderr) = await Run("null-demo");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("null note=<null> ids=<null>", stdout);
+
+        var (_, page, _) = await Run("help", "null-demo");
+        // 没写 Desc 的选项,右列从" (类型"起:比后面的 --note 行多一格空隙
+        Assert.Contains("  --ids    (int[], optional, repeatable)", page);
+        Assert.Contains("  --note  备注 (string, optional)", page);
     }
 
     [Fact]
@@ -160,7 +274,8 @@ public class AixTests : IDisposable
         var (exitCode, stdout, stderr) = await Run("start-demo", "kickoff");
         Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
-        Assert.Contains("missing required option --userid", stderr);
+        // 多动作命令的报错带动作名消歧
+        Assert.Contains("aix: missing required option --userid for 'start-demo Kickoff', try 'aix help start-demo'", stderr);
     }
 
     [Fact]
@@ -171,10 +286,11 @@ public class AixTests : IDisposable
         Assert.Empty(stdout);
         Assert.Contains("unknown action 'bogus-action'", stderr);
 
+        // 默认动作 Run 的报错:多动作命令带上动作名
         var (code2, out2, err2) = await Run("start-demo", "--nope=1");
         Assert.Equal(2, code2);
         Assert.Empty(out2);
-        Assert.Contains("unknown option --nope", err2);
+        Assert.Contains("unknown option --nope for 'start-demo Run'", err2);
 
         // --help 不做保留选项(用户拍板"够用就行",help 命令已覆盖):没人认领就按 unknown option 报
         var (code3, _, err3) = await Run("start-demo", "--help");
@@ -191,6 +307,33 @@ public class AixTests : IDisposable
         // 一行 = 异常类型 + 消息,不带堆栈(堆栈帧以缩进的 at 开头)
         Assert.Contains("aix: InvalidOperationException: boom", stderr);
         Assert.DoesNotContain("   at ", stderr);
+    }
+
+    [Fact]
+    public async Task 运行_动作异常的消息有多行_第一行仍带异常类型()
+    {
+        // 消息里有换行不是"问题清单"的凭据: 只有扫描问题(ScanProblemsException)才不带类型名
+        var (exitCode, stdout, stderr) = await Run("start-demo", "boomlines");
+        Assert.Equal((int)Command.Error, exitCode);
+        Assert.Empty(stdout);
+        // 第一行 = 异常类型 + 消息第一行,其余行各自带 aix: 前缀
+        Assert.Equal(
+            ["aix: InvalidOperationException: boom line 1", "aix: boom line 2"],
+            stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public async Task 运行_异常消息带Windows行尾_输出不带多余的回车()
+    {
+        // 入口按 \n 切行、逐行写:消息里 \r\n 的 \r 要削掉,不然行尾多出一个回车
+        var (exitCode, stdout, stderr) = await Run("crlf-boom");
+        Assert.Equal((int)Command.Error, exitCode);
+        Assert.Empty(stdout);
+        Assert.Equal(
+            ["aix: InvalidOperationException: line1", "aix: line2"],
+            stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        // 行尾没有多余的 \r(\r\r\n)
+        Assert.DoesNotContain("\r\r", stderr);
     }
 
     [Fact]
@@ -332,7 +475,8 @@ public class AixTests : IDisposable
         // help 的路径词走 --commands:--command(更早的翻译通道)与 --path(上一版键名)都没人认领了
         var (exitCode, _, stderr) = await Run("help", "--command=start-demo");
         Assert.Equal((int)Command.Invalid, exitCode);
-        Assert.Contains("unknown option --command", stderr);
+        // 单动作命令只有一份选项,报错不带动作用;提示指向 help 自己的用法页(路径就是 help)
+        Assert.Contains("aix: unknown option --command for 'help', try 'aix help help'", stderr);
 
         var (code2, _, err2) = await Run("help", "--path=start-demo");
         Assert.Equal(2, code2);
@@ -368,6 +512,16 @@ public class AixTests : IDisposable
     }
 
     [Fact]
+    public async Task 运行_help路径中间段对不上报错()
+    {
+        // 中间段既不是子命令也不可能是动作(只有最后一段才认动作): 整条路径按原样报出来,不附用法页
+        var (exitCode, stdout, stderr) = await Run("help", "group-demo", "bogus", "x");
+        Assert.Equal(2, exitCode);
+        Assert.Empty(stdout);
+        Assert.Equal($"aix: unknown command or action 'group-demo bogus x', try 'aix help'{Environment.NewLine}", stderr);
+    }
+
+    [Fact]
     public async Task 运行_单默认动作命令的页不教敲动作词()
     {
         // 整条命令就是单个默认动作:动作词永远不用敲,页里不占位也不列动作(help 自己就长这样)
@@ -400,6 +554,17 @@ public class AixTests : IDisposable
         Assert.Contains("unknown command or action 'help bogus'", err4);
     }
 
+    [Fact]
+    public async Task 运行_help页列自己的重复键选项()
+    {
+        // Help 的动作只有一个 string[] 参数: 'aix help server' 的路径词由 help 构造时转成重复的 --commands 选项
+        //(直接敲 --commands=server 也一样); 没给 = 空数组 = 根清单
+        var (exitCode, stdout, stderr) = await Run("help", "help");
+        Assert.Equal((int)Command.Ok, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("  --commands  command names (string[], optional, repeatable)", stdout);
+    }
+
     // ---------- 子命令:嵌套与 Parent 两种来路,执行/帮助/报错同一个模型 ----------
 
     [Fact]
@@ -430,6 +595,126 @@ public class AixTests : IDisposable
         Assert.Equal(0, code2);
         Assert.Empty(err2);
         Assert.Contains("inner run", out2);
+    }
+
+    [Fact]
+    public async Task 运行_有子命令但动作都不是默认的_裸敲提示二选一()
+    {
+        // 零词:没有默认动作可走,又有子命令可下钻,两条路都没选——报错说清"要子命令或动作",附整页(两节都列)
+        var (exitCode, stdout, stderr) = await Run("gate-demo");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.StartsWith(
+            $"aix: command 'gate-demo' requires a sub command or an action, try 'aix help gate-demo'{Environment.NewLine}",
+            stderr);
+        Assert.Contains("Sub Commands:", stderr);
+        Assert.Contains("Actions:", stderr);
+
+        // 动作词、子命令词各自可达
+        var (code2, out2, err2) = await Run("gate-demo", "alpha");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("gate alpha", out2);
+
+        var (code3, out3, err3) = await Run("gate-demo", "leaf-c");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("leaf-c run", out3);
+    }
+
+    [Fact]
+    public async Task 运行_容器上敲的词既不是子命令也不是动作_报错带命令名()
+    {
+        // 有词、两边都对不上:报错说它是敲错的子命令或动作(不知道用户想敲哪个,两种都提)
+        var (exitCode, stdout, stderr) = await Run("mixed-demo", "bogus");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.StartsWith(
+            $"aix: unknown sub command or action 'bogus' for command 'mixed-demo', try 'aix help mixed-demo'{Environment.NewLine}",
+            stderr);
+    }
+
+    [Fact]
+    public async Task 运行_子命令自带必填参数_报错带子命令路径()
+    {
+        // 子命令自己的参数:缺了/敲错了,定位是子命令的完整路径,提示也指向子命令的用法页
+        var (exitCode, stdout, stderr) = await Run("svc-demo", "start");
+        Assert.Equal(2, exitCode);
+        Assert.Empty(stdout);
+        Assert.Contains(
+            $"aix: missing required option --port for 'svc-demo start', try 'aix help svc-demo start'{Environment.NewLine}",
+            stderr);
+
+        // 绑定先查参数、后查没认领的键:缺必填选项时,同一次敲错的未知选项要等必填补上才报得出来
+        var (code2, out2, err2) = await Run("svc-demo", "start", "--port=80", "--nope=1");
+        Assert.Equal(2, code2);
+        Assert.Empty(out2);
+        Assert.Contains("aix: unknown option --nope for 'svc-demo start', try 'aix help svc-demo start'", err2);
+
+        var (code3, out3, err3) = await Run("svc-demo", "start", "--port=80");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("svc start port=80", out3);
+
+        // 子命令的用法页:单默认动作,选项节头不带动作名
+        var (code4, page, err4) = await Run("help", "svc-demo", "start");
+        Assert.Equal(0, code4);
+        Assert.Empty(err4);
+        Assert.Contains("Usage: aix svc-demo start [options]", page);
+        Assert.Contains("Options:", page);
+        Assert.Contains("(int, required)", page);
+    }
+
+    [Fact]
+    public async Task 运行_三层嵌套逐级下钻()
+    {
+        // 下钻循环走第二轮:根 → mid-demo → leaf-d,动作在叶子上
+        var (exitCode, stdout, stderr) = await Run("deep-demo", "mid-demo", "leaf-d");
+        Assert.Equal(0, exitCode);
+        Assert.Empty(stderr);
+        Assert.Contains("deep run", stdout);
+
+        // help 的路径查找同样逐级走到底
+        var (code2, page, err2) = await Run("help", "deep-demo", "mid-demo", "leaf-d");
+        Assert.Equal(0, code2);
+        Assert.Empty(err2);
+        Assert.Contains("Usage: aix deep-demo mid-demo leaf-d [options]", page);
+
+        // 中间那层对不上就停:报的是 mid-demo 的子命令,不是根的
+        var (code3, _, err3) = await Run("deep-demo", "mid-demo", "bogus");
+        Assert.Equal(2, code3);
+        Assert.Contains("unknown sub command 'bogus' for command 'deep-demo mid-demo'", err3);
+    }
+
+    [Fact]
+    public async Task 运行_单个非默认动作的命令_动作词必敲()
+    {
+        // 只有一个动作又不是默认:裸敲报缺动作;整页 Usage 行落 <action>,选项节头带动作名
+        var (exitCode, stdout, stderr) = await Run("solo-demo");
+        Assert.Equal((int)Command.Invalid, exitCode);
+        Assert.Empty(stdout);
+        Assert.StartsWith(
+            $"aix: command 'solo-demo' requires an action, try 'aix help solo-demo'{Environment.NewLine}", stderr);
+        Assert.Contains("Usage: aix solo-demo <action> [options]", stderr);
+        Assert.Contains("Actions:", stderr);
+        // 只有一份选项:节头不带动作名
+        Assert.Contains("Options:", stderr);
+        Assert.DoesNotContain("Options for", stderr);
+
+        // 只有一份选项,报错不带动作用
+        var (code2, out2, err2) = await Run("solo-demo", "run");
+        Assert.Equal(2, code2);
+        Assert.Empty(out2);
+        Assert.Contains("aix: missing required option --x for 'solo-demo', try 'aix help solo-demo'", err2);
+
+        var (code3, out3, err3) = await Run("solo-demo", "run", "--x=3");
+        Assert.Equal(0, code3);
+        Assert.Empty(err3);
+        Assert.Contains("solo x=3", out3);
+
+        // 根清单:单动作命令不列动作清单
+        var (_, list, _) = await Run("help");
+        Assert.Contains("  solo-demo   单动作", list);
     }
 
     [Fact]
@@ -615,20 +900,16 @@ public class AixTests : IDisposable
         // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir): SampleHot 不在测试进程的依赖清单里,
         // 文件不归 Default 侧, 执行它时才装进自己的可卸载 ALC
         var dir = HotDeployDir();
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
             // Run 先清场, 下面的"装上了"就是这次执行装的
-            var (exitCode, stdout, stderr) = await Run("hot-demo");
+            var (exitCode, stdout, stderr) = await RunIn(dir, "hot-demo");
             Assert.Equal(0, exitCode);
             Assert.Empty(stderr);
             Assert.Contains("hot run", stdout);
         }
         finally
         {
-            // 还原成进测试前的值(没有就是 null = 删掉), 不吃掉外部设过的 BASEDIR
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
             Directory.Delete(dir, true);
         }
 
@@ -644,15 +925,13 @@ public class AixTests : IDisposable
         // 按需装载: help 只读元数据(扫描登记名册 + MLC 发现命令), 业务 dll 一个都不真装。
         // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir), 让业务 dll 也进扫描范围
         var dir = HotDeployDir();
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
-            var (exitCode, stdout, _) = await Run("help");
+            var (exitCode, stdout, _) = await RunIn(dir, "help");
             Assert.Equal(0, exitCode);
 
             // 前提: 业务 dll 确实扫描登记了、命令也发现了, 下面的"没装"才有意义
-            Assert.NotNull(Metadata.GetMeta("SampleHot"));
+            Assert.NotNull(Metadata.Get("SampleHot"));
             Assert.Contains("hot-demo", stdout);
             // 名册里登记的一个都没进现役表, 默认 ALC 里也没有
             Assert.All(Metadata.Metas().Keys, name => Assert.Null(Assemblies.Get(name)));
@@ -660,33 +939,173 @@ public class AixTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // ---------- 部署目录扫描:登记侧(Metadata.Scan)查出的问题一次报全, 有问题就不启动 ----------
+
+    [Fact]
+    public async Task 运行_部署目录里有坏文件_问题一次报全不启动()
+    {
+        // 部署目录里躺着连合法 PE 都不是的文件(拷一半/文本改名): 是部署坏了, 不是"跳过它接着启动"。
+        // 查出的问题一次报全(一个问题一行), 有问题就不启动: version 也不执行, 按运行错退 1
+        var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "bad.dll"), "not a managed dll");
+            File.WriteAllText(Path.Combine(dir, "worse.dll"), "not a managed dll either");
+            File.Copy(HotDll, Path.Combine(dir, "SampleHot.dll"), true);
+
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            Assert.Equal((int)Command.Error, exitCode);
+            Assert.Empty(stdout);
+
+            // 两份坏文件各占一行, 行里带文件名: 部署的人照着找
+            var lines = stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(2, lines.Length);
+            Assert.Contains(lines, l => l.Contains("bad.dll"));
+            Assert.Contains(lines, l => l.Contains("worse.dll"));
+            // 问题清单每行自成一条问题的描述: 都带 aix: 前缀, 不带异常类型前缀(那是运行错的异常才带的)
+            Assert.All(lines, l => Assert.StartsWith("aix: ", l));
+            Assert.DoesNotContain(lines, l => l.Contains("Exception"));
+        }
+        finally
+        {
             Directory.Delete(dir, true);
         }
     }
 
     [Fact]
-    public async Task 运行_业务目录扫描失败降为一行警告内建命令照常()
+    public async Task 运行_部署目录业务dll里的违约命令_报问题不启动()
     {
-        // basedir 扫描出错不再整个报废:一行警告后 help/version(exe 旁目录已扫进)照常能用,
-        // 业务命令从缺
-        var dir = Path.Combine(Path.GetTempPath(), "aix-scanfail-" + Guid.NewGuid().ToString("N"));
+        // 问题不只有登记侧(Metadata.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约(这里是动作参数类型不支持),
+        // 命令发现(Discover)同样记进问题单子——一次报全(一个问题一行), 有问题就不启动: version 也不执行, 按运行错退 1
+        var dir = Path.Combine(Path.GetTempPath(), "aix-brokencmd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "bad.dll"), "not a managed dll");
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
-            var (exitCode, stdout, stderr) = await Run("version");
-            Assert.Equal(0, exitCode);
-            Assert.Matches(SemVerStart, stdout.Trim());
-            Assert.Contains("command scan failed", stderr);
+            Assert.True(File.Exists(BrokenDll), $"sample dll not found: {BrokenDll}, build the solution first");
+            File.Copy(BrokenDll, Path.Combine(dir, "SampleBroken.dll"));
+
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            Assert.Equal((int)Command.Error, exitCode);
+            Assert.Empty(stdout);
+
+            // 一条问题一行: 带 aix: 前缀、不带异常类型名, 句子与命令发现那边(Resolve 抛的)同一句
+            var line = Assert.Single(stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            Assert.Equal("aix: SampleBroken.Broken.Run: parameter 'address' type System.Uri is not supported", line);
         }
         finally
         {
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public async Task 运行_部署目录里只查出一个问题_报错一行不带类型名()
+    {
+        // 这条坏文件是 Aix.Alc 的 Metadata.Scan 查出的(命令发现自己查出的问题抛的是同一个类型)。
+        // 问题清单只有一条时也是一条问题描述: 带 aix: 前缀、不带异常类型名,不因为只有一行就变了样
+        var dir = Path.Combine(Path.GetTempPath(), "aix-onedll-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "bad.dll"), "not a managed dll");
+
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            Assert.Equal((int)Command.Error, exitCode);
+            Assert.Empty(stdout);
+            var line = Assert.Single(stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+            Assert.Equal($"aix: invalid assembly '{Path.Combine(dir, "bad.dll")}' (bad dll format)", line);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task 运行_部署目录子目录里的dll递归找到()
+    {
+        // 部署目录按 libs/apps 分子目录放 dll: 扫描登记(Metadata.Scan)递归列文件, 不是只看根这一层。
+        // 用外来的 SampleHot: exe 旁已有的 dll 拷过去会被当成部署里另带的一份, 扫描直接报错
+        var dir = Path.Combine(Path.GetTempPath(), "aix-sub-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "apps"));
+        try
+        {
+            File.Copy(HotDll, Path.Combine(dir, "apps", "SampleHot.dll"), true);
+            var (exitCode, stdout, stderr) = await RunIn(dir, "help");
+            Assert.Equal(0, exitCode);
+            Assert.Empty(stderr);
+            Assert.Contains("hot-demo", stdout);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task 运行_部署目录里另带一份内容相同的aixdll_报错不启动()
+    {
+        // 部署时 libs 里多躺了一份 aix.dll(构建输出拷引用), exe 旁还有一份: aix 自己的程序集运行时只用 exe 旁那个,
+        // 部署里另带的一份不管内容是否相同都是部署错误: 扫描报错带上这份的路径, aix 不启动, 按运行错退 1
+        var dir = Path.Combine(Path.GetTempPath(), "aix-dup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "libs"));
+        try
+        {
+            var copy = Path.Combine(dir, "libs", "aix.dll");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "aix.dll"), copy);
+
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            Assert.Equal((int)Command.Error, exitCode);
+            Assert.Empty(stdout);
+            Assert.Contains(copy, stderr);
+            Assert.Contains("provided by aix or .NET itself", stderr);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task 运行_BASEDIR指到空目录_exe旁的命令照常()
+    {
+        // 部署目录里一个业务 dll 都没有(业务侧没部署命令): 空目录不是问题, exe 旁的命令(help/version)照常能用
+        var dir = Path.Combine(Path.GetTempPath(), "aix-empty-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            Assert.Equal(0, exitCode);
+            Assert.Empty(stderr);
+            Assert.Matches(SemVerStart, stdout.Trim());
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void aix自己dll里的命令_都关了扩展()
+    {
+        // aix.dll 里的命令会登记两次,留下的是入口先登记的那份(见 Context.AddCommands),它没有别的程序集挂过来的子命令:
+        // 开放了扩展的话, 挂靠会被悄悄丢掉。所以 aix.dll 里的命令都写 Extensible = false; 新增命令忘了写, 这里就红。
+        // 读注解而不是 CommandInfo: 后者的 Extensible 是 internal(业务用不着, 不为一条测试开 IVT),
+        // 注解到 CommandInfo 的拷贝在 Aix.Cmd.Tests 那边验
+        var builtins = typeof(Aix).Assembly.GetTypes()
+            .Where(t => t.IsDefined(typeof(CommandAttribute), false))
+            .ToList();
+
+        // 前提: help/version 确实都是 [Command], 下面的"都关了"才有意义
+        Assert.Contains(builtins, t => t.Name == "Help");
+        Assert.Contains(builtins, t => t.Name == "Version");
+        Assert.All(builtins, t => Assert.False(t.GetCustomAttribute<CommandAttribute>()?.Extensible ?? true,
+            $"{t.FullName} must set Extensible = false"));
     }
 
     [Fact]
@@ -702,11 +1121,9 @@ public class AixTests : IDisposable
             typeof(object).Assembly);
         fake.DefineDynamicModule("Aix.Utils");
         fake.Save(copy);
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", dir);
         try
         {
-            var (exitCode, stdout, stderr) = await Run("version");
+            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
             Assert.Equal((int)Command.Error, exitCode);
             Assert.Empty(stdout);
             Assert.Contains(copy, stderr);
@@ -715,7 +1132,6 @@ public class AixTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
             Directory.Delete(dir, true);
         }
     }

@@ -1,7 +1,7 @@
 ﻿using System.Globalization;
 using System.Reflection;
 
-namespace Aix.Cli.Core;
+namespace Aix.Cmd;
 
 // 方法参数信息:Name=参数名(即选项名),Type=类型名(string/int/long/float/double/bool,bool 即开关,
 // 不带值;枚举直接列合法值如 Debug|Release;数组是"元素名[]",值走重复键),Desc 来自 [Desc],
@@ -47,7 +47,7 @@ internal static class Params
         var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in args)
             if (!seen.TryAdd(a.Name, a.Name))
-                throw new Exception(
+                throw new ContractException(
                     $"{type.FullName}.{m.Name}: duplicate parameter '{seen[a.Name]}' and '{a.Name}'");
 
         // 参数按名字排好:将来无论谁显示,顺序都是定的
@@ -67,7 +67,7 @@ internal static class Params
     // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛;没有默认值/默认值为 null 都给 ""
     private static string GetDefault(ParameterInfo p)
     {
-        // 数组没有默认值一栏(显式 = null 除外,那种 Runner 照参数默认值绑 null):没给就是空数组
+        // 数组没有默认值一栏(显式 = null 除外,那种执行器照参数默认值绑 null):没给就是空数组
         if (p.ParameterType.IsArray) return "";
         if (!p.HasDefaultValue || p.RawDefaultValue is not { } v) return "";
         return v switch
@@ -96,22 +96,27 @@ internal static class Params
     private static string GetDisplayName(Type type, MethodInfo m, ParameterInfo p)
     {
         var t = p.ParameterType;
-        if (!t.IsArray) return DisplayName(type, m, p, t);
+        if (!t.IsArray) return ElementName(t) ?? throw Unsupported(type, m, p);
 
         // 数组只认一维且元素可展示:多维/交错(元素还是数组)没有对应的命令行形态,走扫描错
-        return t.GetArrayRank() == 1 && t.GetElementType() is { } elem
-            ? DisplayName(type, m, p, elem) + "[]"
-            : throw new Exception(
-                $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {t.FullName} is not supported");
+        return t.GetArrayRank() == 1 && t.GetElementType() is { } elem && ElementName(elem) is { } shown
+            ? shown + "[]"
+            : throw Unsupported(type, m, p);
     }
 
-    private static string DisplayName(Type type, MethodInfo m, ParameterInfo p, Type t)
+    // 标量或数组元素的展示名;不认得给 null
+    private static string? ElementName(Type t)
     {
         var typeName = t.FullName;
         if (typeName is not null && Mapping.TryGetValue(typeName, out var alias)) return alias;
         if (t.IsEnum) return string.Join("|", t.GetEnumNames());
+        return null;
+    }
 
-        throw new Exception(
-            $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {t.FullName} is not supported");
+    // 报错报参数自己的类型:交错数组(int[][])的元素是数组,报元素类型会让人以为那个一维数组不认
+    private static ContractException Unsupported(Type type, MethodInfo m, ParameterInfo p)
+    {
+        return new ContractException(
+            $"{type.FullName}.{m.Name}: parameter '{p.Name}' type {p.ParameterType.FullName} is not supported");
     }
 }

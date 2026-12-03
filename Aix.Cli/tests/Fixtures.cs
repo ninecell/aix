@@ -1,0 +1,347 @@
+using System.Globalization;
+using Aix.Cmd;
+
+namespace Aix.Cli.Tests;
+
+// 夹具:只活在测试 dll 里的样例命令。aix 启动时扫 exe 旁目录(测试进程里 = 测试输出目录)把它们发现出来,
+// 扫描 + 执行两用,须 public 可构造;动作方法体写得能在输出里认出来,测试按 stdout 断言。
+// 违约的命令只在 Aix.Cmd.Tests 那边:放进这边会被 aix 扫到,它就起不来
+public static class Fixtures
+{
+    [Command("start-demo", Desc = "演示命令")]
+    public sealed class CmdFull(Context ctx) : Command(ctx)
+    {
+        [Action(true, Desc = "默认动作")]
+        public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
+        {
+            WriteLine($"run node={node} port={port} debug={debug}");
+            return 0;
+        }
+
+        [Action(false, Desc = "踢人下线")]
+        public Task<int> Kickoff(int userid)
+        {
+            WriteLine($"kickoff {userid}");
+            return Task.FromResult(0);
+        }
+
+        // 演示运行错:动作执行中抛异常,由入口(Aix.Run)兜底收口
+        [Action(false)]
+        public int Boom()
+        {
+            throw new InvalidOperationException("boom");
+        }
+
+        // 演示多行的运行错:消息里带换行(长得和扫描的问题清单一样),类型名不能因此被吃掉
+        [Action(false)]
+        public int BoomLines()
+        {
+            throw new InvalidOperationException("boom line 1\nboom line 2");
+        }
+    }
+
+    [Command("bare")]
+    public sealed class CmdBare(Context ctx) : Command(ctx)
+    {
+        [Action(true)]
+        public int Run()
+        {
+            return 0;
+        }
+    }
+
+    // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(用法错场景)
+    [Command("no-default", Desc = "无默认动作")]
+    public sealed class CmdNoDefault(Context ctx) : Command(ctx)
+    {
+        [Action(false, Desc = "动作甲")]
+        public int Alpha()
+        {
+            return 0;
+        }
+
+        [Action(false, Desc = "动作乙")]
+        public int Beta()
+        {
+            return 0;
+        }
+    }
+
+    // string[] 数组选项夹具:值走重复键 --words=a --words=b
+    [Command("words-demo")]
+    public sealed class CmdWords(Context ctx) : Command(ctx)
+    {
+        [Action(true, Desc = "回声")]
+        public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
+        {
+            WriteLine($"echo name={name} words={string.Join(",", words)}");
+            return 0;
+        }
+    }
+
+    // 类型面夹具:enum/long/double 三种参数;ratio 用不变文化打印,断言不被机器区域带偏
+    [Command("types-demo")]
+    public sealed class CmdTypes(Context ctx) : Command(ctx)
+    {
+        public enum Mode
+        {
+            Debug,
+            Release
+        }
+
+        [Action(true, Desc = "类型演示")]
+        public int Run(int[] ids, Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
+        {
+            // ids 故意不带默认值:数组天然可选(没给 = 空数组),标量的"没默认值 = 必填"不适用于它
+            WriteLine(
+                $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)} ids={string.Join(",", ids)}");
+            return 0;
+        }
+    }
+
+    // 静态容器:纯分组节点,不带动作、永不实例化、没有构造函数。
+    // 关了扩展(Extensible = false):只拦别的 dll 往它下面直接挂,同 dll 的 Parented 照样挂得上;
+    // 不往下继承,它的子命令 leaf-a/leaf-b 仍是开放的
+    [Command("group-demo", Desc = "分组", Extensible = false)]
+    public static class Group
+    {
+        [Command("leaf-a", Desc = "叶子甲")]
+        public sealed class LeafA(Context ctx) : Command(ctx)
+        {
+            [Action(true, Desc = "跑")]
+            public int Run()
+            {
+                WriteLine("leaf-a run");
+                return 0;
+            }
+        }
+
+        [Command("leaf-b")]
+        public sealed class LeafB(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run()
+            {
+                WriteLine("leaf-b run");
+                return 0;
+            }
+        }
+    }
+
+    // 不住在 Group 身体里,靠 Parent 挂进它的树(跨 dll 挂树在同一个测试 dll 里的等价姿势)
+    [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
+    public sealed class Parented(Context ctx) : Command(ctx)
+    {
+        [Action(true)]
+        public int Run()
+        {
+            WriteLine("parented run");
+            return 0;
+        }
+    }
+
+    // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
+    // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
+    [Command("ctor-boom")]
+    public sealed class CmdCtorBoom : Command
+    {
+        public CmdCtorBoom(Context ctx) : base(ctx)
+        {
+            throw new InvalidOperationException("ctor boom");
+        }
+
+        [Action(true)]
+        public int Run()
+        {
+            return 0;
+        }
+    }
+
+    // 同名重载夹具:[Action] 只标在带参重载上——同名无参重载与静态同名方法都不是动作,
+    // 扫描侧忽略它们,执行侧也按注解挑方法
+    [Command("overload")]
+    public sealed class CmdOverload(Context ctx) : Command(ctx)
+    {
+        public int Run()
+        {
+            WriteLine("plain run");
+            return 0;
+        }
+
+        public static int Run(string helper)
+        {
+            return 0;
+        }
+
+        [Action(true, Desc = "带参重载才是动作")]
+        public int Run(int x)
+        {
+            WriteLine($"run x={x}");
+            return 0;
+        }
+    }
+
+    // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
+    [Command("mixed-demo", Desc = "混合")]
+    public sealed class Mixed(Context ctx) : Command(ctx)
+    {
+        [Action(true, Desc = "容器自己的动作")]
+        public int Run()
+        {
+            WriteLine("mixed run");
+            return 0;
+        }
+
+        [Command("inner", Desc = "内层")]
+        public sealed class Inner(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run()
+            {
+                WriteLine("inner run");
+                return 0;
+            }
+        }
+    }
+
+    // 退出码夹具:动作返回的 int / Task<int> 就是退出码,0 以外的值原样往上传
+    [Command("exit-demo", Desc = "退出码")]
+    public sealed class CmdExit(Context ctx) : Command(ctx)
+    {
+        [Action(false)]
+        public int Seven()
+        {
+            return 7;
+        }
+
+        [Action(false)]
+        public Task<int> Five()
+        {
+            return Task.FromResult(5);
+        }
+    }
+
+    // 有子命令、动作又都不是默认动作:裸敲两条路都没选,报"要子命令或动作";敲的词两边都对不上就是敲错
+    [Command("gate-demo", Desc = "二选一")]
+    public sealed class Gate(Context ctx) : Command(ctx)
+    {
+        [Action(false, Desc = "动作甲")]
+        public int Alpha()
+        {
+            WriteLine("gate alpha");
+            return 0;
+        }
+
+        [Action(false, Desc = "动作乙")]
+        public int Beta()
+        {
+            WriteLine("gate beta");
+            return 0;
+        }
+
+        [Command("leaf-c", Desc = "叶子丙")]
+        public sealed class LeafC(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run()
+            {
+                WriteLine("leaf-c run");
+                return 0;
+            }
+        }
+    }
+
+    // 三层嵌套:下钻循环要走第二轮(根 → mid-demo → leaf-d)
+    [Command("deep-demo", Desc = "三层")]
+    public static class Deep
+    {
+        [Command("mid-demo", Desc = "中层")]
+        public static class Mid
+        {
+            [Command("leaf-d", Desc = "叶子丁")]
+            public sealed class LeafD(Context ctx) : Command(ctx)
+            {
+                [Action(true)]
+                public int Run()
+                {
+                    WriteLine("deep run");
+                    return 0;
+                }
+            }
+        }
+    }
+
+    // 子命令自带必填参数:缺了/敲错了选项,报错定位带子命令的完整路径
+    [Command("svc-demo", Desc = "服务")]
+    public static class Svc
+    {
+        [Command("start", Desc = "启动")]
+        public sealed class Start(Context ctx) : Command(ctx)
+        {
+            [Action(true)]
+            public int Run(int port)
+            {
+                WriteLine($"svc start port={port}");
+                return 0;
+            }
+        }
+    }
+
+    // 只有一个动作、又不是默认动作:动作词必须敲(与 bare 正相反)
+    [Command("solo-demo", Desc = "单动作")]
+    public sealed class CmdSolo(Context ctx) : Command(ctx)
+    {
+        [Action(false, Desc = "唯一动作")]
+        public int Run(int x)
+        {
+            WriteLine($"solo x={x}");
+            return 0;
+        }
+    }
+
+    // 默认值为 null 的参数:可选,不给就按默认值绑 null(数组显式写 = null 也是 null,不是空数组)
+    [Command("null-demo", Desc = "空默认")]
+    public sealed class Nulls(Context ctx) : Command(ctx)
+    {
+        [Action(true)]
+        public int Run([Desc("备注")] string? note = null, int[]? ids = null)
+        {
+            WriteLine($"null note={(note ?? "<null>")} ids={(ids is null ? "<null>" : string.Join(",", ids))}");
+            return 0;
+        }
+    }
+
+    // 开关与浮点、枚举数组:bool 默认 true(不给就是开,--flag=false 才关);float 按不变文化解析;
+    // 枚举数组走重复键,每个值按名字绑(大小写不敏感)。继承走业务基类(隔一跳也是命令)
+    [Command("shape-demo", Desc = "形状")]
+    public sealed class CmdShape(Context ctx) : CommandBase(ctx)
+    {
+        public enum Color
+        {
+            Red,
+            Blue
+        }
+
+        // 数组参数不带默认值(C# 规矩:可选参数排在必填之后),数组天然可选
+        [Action(true)]
+        public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f)
+        {
+            WriteLine($"flag={flag} ratio={ratio.ToString(CultureInfo.InvariantCulture)} colors={string.Join(",", colors)}");
+            return 0;
+        }
+    }
+
+    // 消息里带 Windows 行尾(\r\n)的运行错:入口按 \n 切行逐行写,行尾多出来的 \r 要削掉,不然每行后面跟着一个回车
+    [Command("crlf-boom", Desc = "回车")]
+    public sealed class CrlfBoom(Context ctx) : Command(ctx)
+    {
+        [Action(true)]
+        public int Run()
+        {
+            throw new InvalidOperationException("line1\r\nline2");
+        }
+    }
+
+    // 业务基类:自己不是命令(没标 [Command]),命令继承它,它再继承 Command
+    public abstract class CommandBase(Context ctx) : Command(ctx) { }
+}

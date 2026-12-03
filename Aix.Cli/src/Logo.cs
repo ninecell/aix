@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Aix.Cli.Runtime;
+using Aix.Cmd;
 
 namespace Aix.Cli;
 
@@ -36,9 +36,9 @@ public static partial class Logo
         if (Console.IsOutputRedirected) return;
 
         PrepareConsole();
-        Logger.WriteLine();
-        Logger.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);
-        Logger.WriteLine();
+        Command.WriteLine();
+        Command.WriteLine(CanColor() ? Colorize(Plain, r, g, b) : Plain);
+        Command.WriteLine();
     }
 
     /// <summary>

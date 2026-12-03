@@ -33,7 +33,7 @@ public class AssemblyContextTests
         try
         {
             Metadata.Scan([DirA]);
-            var alc = new AssemblyContext(Metadata.GetMeta("SampleA")!);
+            var alc = new AssemblyContext(Metadata.Get("SampleA")!);
             var asmA = alc.LoadFromAssemblyPath(Samples.A);
 
             Assert.Equal("alpha-beta", InvokeUseBeta(asmA));

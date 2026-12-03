@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 违约样例工程: 一个 [Command] 的动作参数类型不在支持面上, 命令发现(Discover)会记一条问题。
+       测试把本工程的 dll 拷进临时部署目录、BASEDIR 指过去, 验证业务 dll 里查出的命令契约问题同样"一次报全、有问题就不启动"
+       (Aix.Cli.Tests)。业务 dll 只引 Aix.Cmd(注解与基类在它里面); 产物目录里还带着 Aix.Cmd.dll, 不能直接当部署目录。
+       不被测试工程引用(一引用就进测试进程的依赖清单), 测试按路径直接读它的编译产物(SampleHot 同一套路) -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\Aix.Cmd\src\Aix.Cmd.csproj"/>
+  </ItemGroup>
+
+</Project>

@@ -1,6 +1,6 @@
 ﻿using System.Globalization;
 using System.Reflection;
-using Aix.Cli.Core;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 

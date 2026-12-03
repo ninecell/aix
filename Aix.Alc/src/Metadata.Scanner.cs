@@ -89,7 +89,7 @@ public sealed partial record Metadata
                 unique.Add(meta);
 
         return problems.Count > 0
-            ? throw new Exception(string.Join("\n", problems))
+            ? throw new ScanProblemsException(problems)
             : [.. unique.Select(AddMeta)];
     }
 

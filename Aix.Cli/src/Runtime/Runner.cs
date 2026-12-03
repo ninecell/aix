@@ -1,13 +1,12 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Aix.Alc;
-using Aix.Cli.Core;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
 // 执行器:扫描只读元数据,这里才逐词下钻找到命令、真加载命令 dll、造实例、挑动作、绑参数、调用。
-// 扫描侧交过来的只有 CommandInfo 里的 Dll、Classname 等字符串,不带扫描时的 Type/Assembly 对象
+// 扫描侧交过来的只有 CommandInfo 里的 AsmName、Classname 等字符串,不带扫描时的 Type/Assembly 对象
 public static partial class Runner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
@@ -19,9 +18,12 @@ public static partial class Runner
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
     public static async Task<int> Execute(Context ctx)
     {
-        if (!FindCommand(ctx, out var cmd)) return Command.Invalid;
+        var cmd = FindCommand(ctx);
 
-        var instance = CreateInstance(cmd, ctx);
+        var meta = Metadata.Get(cmd.AsmName);
+        if (meta is null) throw new Exception($"command '{cmd.Path}' assembly not found: {cmd.AsmName}");
+
+        var instance = CreateInstance(cmd, ctx, meta);
 
         var action = PickAction(cmd, ctx);
         // 动作词之后不许再有裸词:命令行只有路径段与选项,数组走重复键,裸词没有去处
@@ -68,11 +70,11 @@ public static partial class Runner
     // 同一个 dll 再要拿到的是同一份; 它引用的程序集要到第一次用到时才装, 交给谁装见 AssemblyContext.Load。
     // 名字归 Default 侧的命令(help/version 这些住在 aix 自己身上的)由 Require 内部交给 Default 装载。
     // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
-    private static Command CreateInstance(CommandInfo cmd, Context ctx)
+    private static Command CreateInstance(CommandInfo cmd, Context ctx, Metadata meta)
     {
-        var asm = Assemblies.Require(cmd.Dll);
+        var asm = Assemblies.Require(meta.Dll);
         var type = asm.GetType(cmd.Classname) ??
-                   throw new Exception($"command class '{cmd.Classname}' not found in {cmd.Dll}");
+                   throw new Exception($"command class '{cmd.Classname}' not found in {meta.Dll}");
         return Unwrap(() => Activator.CreateInstance(type, ctx)) as Command
                ?? throw new Exception($"class '{cmd.Classname}' is not a Command");
     }
@@ -124,21 +126,16 @@ public static partial class Runner
     }
 
 
-    private static bool FindCommand(Context ctx, [MaybeNullWhen(false)] out CommandInfo cmd)
+    // 逐词下钻:第一个裸词是命令,后面连续对上子命令名的词逐级往下吃,返回最后落定的节点
+    private static CommandInfo FindCommand(Context ctx)
     {
-        // 第一个裸词是命令;零词 = 没问任何事,默认给 help 的根清单
+        // 零词 = 没问任何事,默认给 help 的根清单
         //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
         var command = ctx.PopWord() ?? HelpCommand;
 
-        // 未知命令 = 用法错:一行错误加提示,退出码 2(运行错才是 1);
-        if (ctx.FindCommand(command) is not { } c)
-        {
-            Logger.WriteError($"aix: unknown command '{command}', try 'aix help'");
-            cmd = null;
-            return false;
-        }
-
-        cmd = c;
+        // 未知命令 = 用法错;没有具体命令,附不了用法页
+        if (ctx.FindCommand(command) is not { } cmd)
+            throw new UsageException($"unknown command '{command}'");
         // 逐词吃头，下钻到最深一级命令/子命令；剩下的词留给 PickAction 认动作
         // 用来支持: aix admin sys info 这种无限层级的命令风格
         // 在上面例子中 admin, sys 都是 Command, info 是 action
@@ -156,7 +153,7 @@ public static partial class Runner
         // 因为最终被执行的必须是 [Command] 类的某个具体 [Action] 方法
         // 如果挑选出来的 [Command] 没有 [Action] 方法，则会无法执行
         // 所以这里要判断挑选出来的 [Command] 的 Action 数量，进行前置判断
-        if (cmd.Actions.Count != 0) return true;
+        if (cmd.Actions.Count != 0) return cmd;
 
         var message = ctx.PeekWord() is { } word
             ? $"unknown sub command '{word}' for command '{cmd.Path}'"

@@ -1,5 +1,4 @@
-using Aix.Cli.Core;
-using Aix.Cli.Runtime;
+using Aix.Cmd;
 
 namespace SampleHot;
 

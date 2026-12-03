@@ -1,6 +1,6 @@
-﻿namespace Aix.Cli.Core;
+﻿namespace Aix.Cmd;
 
-// 将一个类标记为 aix 命令:命令名必填,get-only 堵死命名参数二次赋值。
+// 将一个类标记为命令类:命令名必填,get-only 堵死命名参数二次赋值。
 // 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
 // 子命令两条来路(可以并存):
 //   嵌套——子命令类声明在父命令类的身体里(同一个 dll 内);
@@ -42,7 +42,7 @@ public sealed class CommandAttribute(string name) : Attribute
 
     // 是否允许别的 dll 用 Parent 往它下面挂子命令;同一个 dll 里的嵌套/Parent 不受限。
     // 只管直接挂在它下面的,不往下继承:它的子命令要关,得各自再写。
-    // 默认开放;不想被挂靠的命令(如内建的 help/version)写 Extensible = false,别的 dll 往下挂时扫描期报错
+    // 默认开放;不想被挂靠的命令(如 help/version)写 Extensible = false,别的 dll 往下挂时扫描期报错
     public bool Extensible { get; set; } = DefaultExtensible;
 
     // Extensible 的默认值:扫描侧读的是元数据,没写这个命名参数时元数据里没有它,按这个值算

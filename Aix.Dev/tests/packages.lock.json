@@ -87,35 +87,8 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "aix": {
-        "type": "Project",
-        "dependencies": {
-          "Aix.Alc": "[1.0.0, )",
-          "Aix.Utils": "[1.0.0, )",
-          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
-        }
-      },
-      "aix.alc": {
-        "type": "Project",
-        "dependencies": {
-          "Aix.Utils": "[1.0.0, )",
-          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
-        }
-      },
       "aix.dev": {
-        "type": "Project",
-        "dependencies": {
-          "aix": "[1.0.0, )"
-        }
-      },
-      "aix.utils": {
         "type": "Project"
-      },
-      "System.Reflection.MetadataLoadContext": {
-        "type": "CentralTransitive",
-        "requested": "[10.0.0, )",
-        "resolved": "10.0.0",
-        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
       }
     }
   }

@@ -1,5 +1,5 @@
-using Aix.Cli.Core;
-using Aix.Cli.Runtime;
+using Aix.Cmd;
+using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Commands;
 
@@ -30,7 +30,7 @@ public class Help : Command
 
     private Task<int> ListAll()
     {
-        WriteLine("Usage: aix <command> [action] [options]");
+        WriteLine($"Usage: {Aix.ProgramName} <command> [action] [options]");
         WriteLine();
         WriteLine("Commands:");
         // 列宽 = 全表最宽名字 + 两格空隙(名字恰好占满列宽也留得出空隙),
@@ -60,15 +60,15 @@ public class Help : Command
     private Task<int> ShowOne(string[] commands)
     {
         var found = Find(commands);
+        // 路径对不上 = 用法错:抛给入口统一打印(一行错误加提示,退出码 2)
         if (found is null)
-        {
-            WriteError($"aix: unknown command or action '{string.Join(' ', commands)}', try 'aix help'");
-            return Task.FromResult(2);
-        }
+            throw new UsageException($"unknown command or action '{string.Join(' ', commands)}'");
 
         var (cmd, action) = found.Value;
         // 末段落到动作 = 问这一条动作的用法,给动作自己的页;否则给整条命令的页
-        WriteLine(action is null ? Usage.Build(cmd) : Usage.Build(cmd, action));
+        WriteLine(action is null
+            ? Usage.Build(cmd, Aix.ProgramName)
+            : Usage.Build(cmd, action, Aix.ProgramName));
         return Task.FromResult(0);
     }
 

@@ -1,6 +1,6 @@
 ﻿using System.Reflection;
 
-namespace Aix.Cli.Core;
+namespace Aix.Cmd;
 
 // 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
 public sealed record ActionInfo(
@@ -38,34 +38,45 @@ internal static class Actions
 
             // 泛型方法没有命令行形态:执行侧调用时定不了泛型参数,Invoke 直接炸,扫描期就拦
             if (m.IsGenericMethodDefinition)
-                throw new Exception(
+                throw new ContractException(
                     $"{type.FullName}.{m.Name}: action must be a non-generic method");
 
             if (!Params.IsIntOrTaskInt(m.ReturnType))
-                throw new Exception(
+                throw new ContractException(
                     $"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
             actions.Add(new ActionInfo(m.Name, desc, Params.Resolve(type, m))
                 { Default = def });
         }
 
-        // 同名动作(重载、仅大小写不同)报错:动作名是命令行敲的词,命令行分不出它们;
-        // help 的参数表与执行时绑定的方法也会各挑各的重载,对不上。
-        // 两个拼写都报出来:大小写变体时另一个长什么样得让写的人看见
-        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var a in actions)
-            if (!seen.TryAdd(a.Name, a.Name))
-                throw new Exception(
-                    $"command '{name}' has duplicate action '{seen[a.Name]}' and '{a.Name}'");
+        CheckNames(name, type, actions);
 
         // 动作可以为空:分组节点只有子命令(BuildTree 那边查"既无动作又无子命令"的空节点)
-        var defaults = actions.Where(a => a.Default).ToList();
-        if (defaults.Count > 1)
-            throw new Exception(
-                $"command '{name}' has multiple default actions: {string.Join(", ", defaults.Select(a => a.Name))}");
-
         // 动作按名字排好:将来无论谁显示,顺序都是定的
         actions.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return actions;
     }
+
+    // 同名动作(重载、仅大小写不同)报错:动作名是命令行敲的词,命令行分不出它们;
+    // 用法页的参数表与执行时绑定的方法也会各挑各的重载,对不上。
+    // 两个拼写都报出来:大小写变体时另一个长什么样得让写的人看见。
+    // 两个拼写、默认动作清单都按名字排好再报:反射给出方法的顺序没有约定,排过报错文本才稳定、可以逐字断言
+    private static void CheckNames(string name, Type type, List<ActionInfo> actions)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in actions)
+            if (!seen.TryAdd(a.Name, a.Name))
+                throw new ContractException(
+                    $"command '{name}' ({type.FullName}) has duplicate action {Pair(seen[a.Name], a.Name)}");
+
+        var defaults = actions.Where(a => a.Default).Select(a => a.Name).ToList();
+        defaults.Sort(string.CompareOrdinal);
+        if (defaults.Count > 1)
+            throw new ContractException(
+                $"command '{name}' ({type.FullName}) has multiple default actions: {string.Join(", ", defaults)}");
+    }
+
+    // 两个拼写按 ordinal 排好再拼成 'a' and 'b'
+    private static string Pair(string a, string b) =>
+        string.CompareOrdinal(a, b) <= 0 ? $"'{a}' and '{b}'" : $"'{b}' and '{a}'";
 }
