@@ -27,8 +27,8 @@ artifacts/
 # .NET Core
 project.lock.json
 project.fragment.lock.json
-# docs/ 下没有工程，这里出现的锁文件是在 docs/ 里误跑 dotnet 生成的
-docs/packages.lock.json
+# docs/ 下出现的锁文件是在 docs/ 里误跑 dotnet 生成的（docs/memorypack-vs-protobuf/src 是测试工程快照，要拷到仓库外再 build）
+docs/**/packages.lock.json
 
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
@@ -76,6 +76,15 @@ nunit-*.xml
 
 # Verify 快照（未核对的 received 文件不入库）
 *.received.*
+
+# 协议格式实测归档（docs/memorypack-vs-protobuf）：入库结论、源码快照和 README 当依据引用的报表
+# sproto-Csharp 的 8 个源文件：上游没有许可证，不入库（来源见上一级目录的 COMMIT.txt）
+docs/memorypack-vs-protobuf/src/ext/sproto-Csharp/src/
+# bench 日志只留 Aoi 三次运行的；其余五个形状的日志、bench-logs/ 和已入库的报表是同一次运行，console 日志的数据行和 compat.md / fuzz/summary.md 相同
+docs/memorypack-vs-protobuf/results/bench/*.log
+!docs/memorypack-vs-protobuf/results/bench/SerBench.Bench.AoiBench-*.log
+docs/memorypack-vs-protobuf/results/bench-logs/
+docs/memorypack-vs-protobuf/results/*-console.log
 
 # OS
 .DS_Store

@@ -11,6 +11,7 @@
 > | [docs/structure.md](structure.md) | 结构规划详案：设计原则、拆包判据、XIS 模块对位、决定记录、待拍板 |
 > | [docs/principles.md](principles.md) | 设计核心原则（需求评估检查单）：单一职责、通用与业务分离、依赖方向单向、抽象与实现分离、不变沉框架可变沉业务 |
 > | [xis.md](xis.md) | 旧 XIS（skynet/Lua）框架结构与配置格式的参照材料 |
+> | [docs/memorypack-vs-protobuf/README.md](memorypack-vs-protobuf/README.md) | 协议格式实测备查：MemoryPack / Google.Protobuf / protobuf-net / sproto 的体积、速度、稳定性、版本兼容对比数据（第 8 节"序列化基线"的数据依据），含复现步骤 |
 
 ## 1. 定位
 

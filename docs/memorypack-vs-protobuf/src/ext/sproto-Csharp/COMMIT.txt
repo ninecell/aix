@@ -1,0 +1,7 @@
+upstream: https://github.com/lvzixun/sproto-Csharp
+commit: 1291063e57ac40406575f49787fa7645ea6da1e6
+date: 2020-08-03
+subject: add support double
+files: the 8 src/*.cs files that SerBench.csproj links (serialization only, RPC layer not used)
+license: none stated upstream (no LICENSE file, README says nothing), so the 8 files are NOT committed to aix
+how to get them: download src/<file>.cs of this commit into src/ next to this file; the commands are in the archive root README.md, section 复现

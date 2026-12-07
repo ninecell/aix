@@ -1,0 +1,32 @@
+R truncate IndexOutOfRangeException 26
+R truncate Exception 115
+R bitflip ok-diff 8265
+R bitflip Exception 1387
+R bitflip ok-same 251
+R bitflip OverflowException 80
+R bitflip IndexOutOfRangeException 17
+R replace ok-diff 8409
+R replace Exception 1267
+R replace ok-same 234
+R replace OverflowException 87
+R replace IndexOutOfRangeException 3
+R garbage Exception 9936
+R garbage IndexOutOfRangeException 59
+R garbage OverflowException 1
+R garbage ok-diff 4
+R crafted Exception 61
+R crafted ok-diff 329
+R crafted OutOfMemoryException 2
+R crafted OverflowException 17
+R crafted ok-same 4
+A truncate 141 5344 0 prefix 0
+T truncate 1.30 prefix 0
+A bitflip 10000 1073752784 207 bit 23
+T bitflip 758.13 bit 39
+A replace 10000 2080378344 198 byte 39
+T replace 933.04 byte 39
+A garbage 10000 1658316616 3 garbage 260
+T garbage 228.62 garbage 260
+A crafted 413 134224336 6 varint-2G@19
+T crafted 66.39 varint-2G@19
+DONE

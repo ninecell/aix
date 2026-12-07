@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>SerBench.Bench.ChatBench-20261202-180347</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 10 (10.0.19044.6809/21H2/November2021Update)
+12th Gen Intel Core i7-12700 2.10GHz, 1 CPU, 20 logical and 12 physical cores
+.NET SDK 10.0.400
+  [Host] : .NET 10.0.11 (10.0.11, 10.0.1126.37416), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Toolchain=InProcessEmitToolchain  IterationCount=15  IterationTime=150ms  
+LaunchCount=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>Codec         </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Gen0</th><th>Allocated</th>
+</tr>
+</thead><tbody><tr><td>Encode</td><td>Google.Protobuf</td><td>85.88 ns</td><td>2.597 ns</td><td>2.429 ns</td><td>0.0165</td><td>216 B</td>
+</tr><tr><td>Decode</td><td>Google.Protobuf</td><td>143.90 ns</td><td>4.243 ns</td><td>3.969 ns</td><td>0.0274</td><td>360 B</td>
+</tr><tr><td>EncodeReuse</td><td>Google.Protobuf</td><td>63.82 ns</td><td>0.429 ns</td><td>0.401 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Google.Protobuf</td><td>118.79 ns</td><td>2.245 ns</td><td>2.100 ns</td><td>0.0219</td><td>296 B</td>
+</tr><tr><td>Encode</td><td>MemoryPack/Object</td><td>71.56 ns</td><td>1.051 ns</td><td>0.983 ns</td><td>0.0124</td><td>168 B</td>
+</tr><tr><td>Decode</td><td>MemoryPack/Object</td><td>84.22 ns</td><td>0.885 ns</td><td>0.785 ns</td><td>0.0138</td><td>184 B</td>
+</tr><tr><td>EncodeReuse</td><td>MemoryPack/Object</td><td>58.36 ns</td><td>0.405 ns</td><td>0.359 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>MemoryPack/Object</td><td>72.39 ns</td><td>1.281 ns</td><td>1.198 ns</td><td>0.0097</td><td>128 B</td>
+</tr><tr><td>Encode</td><td>Memor(...)erant [26]</td><td>83.35 ns</td><td>1.160 ns</td><td>1.028 ns</td><td>0.0130</td><td>176 B</td>
+</tr><tr><td>Decode</td><td>Memor(...)erant [26]</td><td>96.49 ns</td><td>1.378 ns</td><td>1.289 ns</td><td>0.0137</td><td>184 B</td>
+</tr><tr><td>EncodeReuse</td><td>Memor(...)erant [26]</td><td>70.45 ns</td><td>0.395 ns</td><td>0.350 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Memor(...)erant [26]</td><td>80.99 ns</td><td>1.028 ns</td><td>0.961 ns</td><td>0.0096</td><td>128 B</td>
+</tr><tr><td>Encode</td><td>protobuf-net</td><td>178.93 ns</td><td>3.924 ns</td><td>3.277 ns</td><td>0.0935</td><td>1232 B</td>
+</tr><tr><td>Decode</td><td>protobuf-net</td><td>301.17 ns</td><td>2.665 ns</td><td>2.493 ns</td><td>0.0122</td><td>184 B</td>
+</tr><tr><td>EncodeReuse</td><td>protobuf-net</td><td>108.14 ns</td><td>0.803 ns</td><td>0.751 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>protobuf-net</td><td>298.56 ns</td><td>1.377 ns</td><td>1.221 ns</td><td>0.0081</td><td>128 B</td>
+</tr><tr><td>Encode</td><td>sproto</td><td>352.46 ns</td><td>11.050 ns</td><td>10.336 ns</td><td>0.0596</td><td>792 B</td>
+</tr><tr><td>Decode</td><td>sproto</td><td>198.89 ns</td><td>4.566 ns</td><td>4.271 ns</td><td>0.0424</td><td>560 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto</td><td>186.70 ns</td><td>5.177 ns</td><td>4.589 ns</td><td>0.0113</td><td>160 B</td>
+</tr><tr><td>DecodeReuse</td><td>sproto</td><td>168.06 ns</td><td>2.927 ns</td><td>2.738 ns</td><td>0.0240</td><td>328 B</td>
+</tr><tr><td>Encode</td><td>sproto/packed</td><td>665.32 ns</td><td>10.405 ns</td><td>9.224 ns</td><td>0.0710</td><td>952 B</td>
+</tr><tr><td>Decode</td><td>sproto/packed</td><td>279.27 ns</td><td>3.986 ns</td><td>3.533 ns</td><td>0.0556</td><td>728 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto/packed</td><td>494.81 ns</td><td>13.044 ns</td><td>10.892 ns</td><td>0.0231</td><td>320 B</td>
+</tr><tr><td>DecodeReuse</td><td>sproto/packed</td><td>246.60 ns</td><td>6.177 ns</td><td>5.778 ns</td><td>0.0374</td><td>496 B</td>
+</tr></tbody></table>
+</body>
+</html>

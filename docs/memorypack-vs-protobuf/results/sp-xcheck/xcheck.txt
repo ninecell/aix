@@ -1,0 +1,8 @@
+Move	ok
+MoveFix	ok
+Aoi	ok
+AoiFix	ok
+Chat	ok
+Bag	ok
+Rank	ok
+Map	ok

@@ -1,0 +1,11 @@
+// 递归消息：用来对照 Google.Protobuf 对深嵌套的默认防护
+syntax = "proto3";
+
+package attacklab;
+
+option csharp_namespace = "AttackLab.Gpb";
+
+message Node {
+  int32 id = 1;
+  repeated Node children = 2;
+}

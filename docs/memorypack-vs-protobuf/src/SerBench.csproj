@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 运行时设置照抄 aix/Directory.Build.props：net10.0、默认工作站 GC、InvariantGlobalization -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>SerBench</RootNamespace>
+    <!-- 第三方 sproto-Csharp 源码与照其生成器样式手写的 Formats/Sp.cs 是 2015 年风格的可空性写法，
+         编译器对这两个来源报的可空性警告（CS86xx/CS87xx）按代码号静音；ext/ 下源码不改 -->
+    <NoWarn>$(NoWarn);CS8618;CS8600;CS8602;CS8603;CS8604;CS8625;CS8714</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MemoryPack" Version="1.22.0" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+    <PackageReference Include="protobuf-net" Version="3.4.51" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+  </ItemGroup>
+
+  <!-- Google.Protobuf：构建期由 protoc 生成 C#（GrpcServices=None 表示只跑 protoc，不生成 gRPC 桩） -->
+  <ItemGroup>
+    <Protobuf Include="Formats\Gpb\bench.proto" GrpcServices="None" />
+  </ItemGroup>
+
+  <!-- attack-lab/ 是同目录下的独立工程（攻击包实测），SerBench 不引用它；放在工程目录里，SDK 默认会把下面的 .cs 也编进 SerBench，整体排除 -->
+  <ItemGroup>
+    <Compile Remove="attack-lab\**" />
+    <None Remove="attack-lab\**" />
+  </ItemGroup>
+
+  <!-- sproto-Csharp：直接编第三方源码（只取序列化相关的 8 个文件，RPC 层不参与），ext/ 下原样不动 -->
+  <ItemGroup>
+    <!-- ext/ 在工程目录里，SDK 默认会把下面所有 .cs 都编进来；先整体排除，再显式链入 8 个文件 -->
+    <Compile Remove="ext\**" />
+    <None Remove="ext\**" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeBase.cs" Link="sproto\SprotoTypeBase.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeFieldOP.cs" Link="sproto\SprotoTypeFieldOP.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeSerialize.cs" Link="sproto\SprotoTypeSerialize.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeDeserialize.cs" Link="sproto\SprotoTypeDeserialize.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeReader.cs" Link="sproto\SprotoTypeReader.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoTypeSize.cs" Link="sproto\SprotoTypeSize.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoStream.cs" Link="sproto\SprotoStream.cs" />
+    <Compile Include="ext\sproto-Csharp\src\SprotoPack.cs" Link="sproto\SprotoPack.cs" />
+  </ItemGroup>
+
+</Project>

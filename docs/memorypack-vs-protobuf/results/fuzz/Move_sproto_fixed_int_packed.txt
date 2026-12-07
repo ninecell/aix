@@ -1,0 +1,26 @@
+R truncate IndexOutOfRangeException 30
+R truncate Exception 1
+R bitflip ok-diff 5866
+R bitflip IndexOutOfRangeException 2012
+R bitflip Exception 2122
+R replace ok-diff 5888
+R replace Exception 2473
+R replace IndexOutOfRangeException 1585
+R replace ok-same 54
+R garbage Exception 1545
+R garbage IndexOutOfRangeException 7958
+R garbage ok-diff 497
+R crafted Exception 55
+R crafted IndexOutOfRangeException 25
+R crafted ok-diff 3
+A truncate 31 5376 0 prefix 0
+T truncate 2.05 prefix 0
+A bitflip 10000 1712 0 bit 1
+T bitflip 1.17 bit 0
+A replace 10000 2528 0 byte 1
+T replace 4.54 byte 13
+A garbage 10000 2000 0 garbage 19
+T garbage 2.39 garbage 22
+A crafted 83 1312 0 varint-2G@23
+T crafted 0.18 int32-max@11
+DONE

@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package bench;
+
+option csharp_namespace = "SerBench.Formats.Gpb";
+
+// 字段编号与 Shapes.cs 的成员顺序一一对应；proto3 标量无 presence（0 值不上线）
+message Move {
+  int64 id = 1;
+  float x = 2;
+  float y = 3;
+  float z = 4;
+  float yaw = 5;
+  int32 seq = 6;
+}
+
+// ---- 版本兼容实验用（Compat.cs）：Move 加一个字段的两种改法，字段编号 1~6 与 Move 相同 ----
+
+// 末尾追加：新字段拿新编号 7
+message MoveV2 {
+  int64 id = 1;
+  float x = 2;
+  float y = 3;
+  float z = 4;
+  float yaw = 5;
+  int32 seq = 6;
+  int32 extra = 7;
+}
+
+// 中间插入：声明位置在中间，编号仍是新的 7（protobuf 只认编号不认声明顺序）
+message MoveV2Mid {
+  int64 id = 1;
+  float x = 2;
+  float y = 3;
+  float speed = 7;
+  float z = 4;
+  float yaw = 5;
+  int32 seq = 6;
+}
+
+message Entity {
+  int64 id = 1;
+  int32 type = 2;
+  float x = 3;
+  float y = 4;
+  float z = 5;
+  int32 hp = 6;
+}
+
+message Aoi {
+  repeated Entity entities = 1;
+}
+
+message Chat {
+  int64 uid = 1;
+  string name = 2;
+  string text = 3;
+  int64 time = 4;
+  int32 channel = 5;
+}
+
+message Item {
+  int64 uid = 1;
+  int32 cfg_id = 2;
+  int32 count = 3;
+  int32 level = 4;
+  int32 quality = 5;
+}
+
+message Bag {
+  repeated Item items = 1;
+}
+
+message RankEntry {
+  int32 rank = 1;
+  string name = 2;
+  int64 score = 3;
+  int32 avatar = 4;
+}
+
+message Rank {
+  repeated RankEntry entries = 1;
+}
+
+message Map {
+  repeated int32 tiles = 1;
+}

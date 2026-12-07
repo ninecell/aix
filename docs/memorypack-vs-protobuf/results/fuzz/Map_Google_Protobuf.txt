@@ -1,0 +1,22 @@
+R truncate ok-diff 1
+R truncate InvalidProtocolBufferException 2809
+R bitflip ok-diff 9991
+R bitflip InvalidProtocolBufferException 9
+R replace ok-diff 9943
+R replace ok-same 46
+R replace InvalidProtocolBufferException 11
+R garbage InvalidProtocolBufferException 9991
+R garbage ok-diff 9
+R crafted InvalidProtocolBufferException 3
+R crafted ok-diff 1401
+A truncate 2810 13240 0 prefix 2528
+T truncate 6.34 prefix 2527
+A bitflip 10000 16840 0 bit 154
+T bitflip 6.42 bit 1491
+A replace 10000 17064 0 byte 1161
+T replace 3.71 byte 75
+A garbage 10000 18696 0 garbage 5176
+T garbage 1.78 garbage 869
+A crafted 1404 17024 0 int32-min@2226
+T crafted 0.32 varint-2G@2118
+DONE

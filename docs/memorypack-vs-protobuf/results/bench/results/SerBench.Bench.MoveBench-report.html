@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>SerBench.Bench.MoveBench-20261202-175854</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 10 (10.0.19044.6809/21H2/November2021Update)
+12th Gen Intel Core i7-12700 2.10GHz, 1 CPU, 20 logical and 12 physical cores
+.NET SDK 10.0.400
+  [Host] : .NET 10.0.11 (10.0.11, 10.0.1126.37416), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Toolchain=InProcessEmitToolchain  IterationCount=15  IterationTime=150ms  
+LaunchCount=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>Codec         </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Gen0</th><th>Allocated</th>
+</tr>
+</thead><tbody><tr><td>Encode</td><td>Google.Protobuf</td><td>31.60 ns</td><td>1.180 ns</td><td>1.104 ns</td><td>0.0092</td><td>120 B</td>
+</tr><tr><td>Decode</td><td>Google.Protobuf</td><td>65.59 ns</td><td>0.700 ns</td><td>0.620 ns</td><td>0.0171</td><td>224 B</td>
+</tr><tr><td>EncodeReuse</td><td>Google.Protobuf</td><td>15.48 ns</td><td>0.270 ns</td><td>0.239 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Google.Protobuf</td><td>44.23 ns</td><td>0.491 ns</td><td>0.459 ns</td><td>0.0127</td><td>168 B</td>
+</tr><tr><td>Encode</td><td>MemoryPack/Object</td><td>18.10 ns</td><td>0.160 ns</td><td>0.125 ns</td><td>0.0042</td><td>56 B</td>
+</tr><tr><td>Decode</td><td>MemoryPack/Object</td><td>26.75 ns</td><td>0.418 ns</td><td>0.391 ns</td><td>0.0037</td><td>48 B</td>
+</tr><tr><td>EncodeReuse</td><td>MemoryPack/Object</td><td>19.57 ns</td><td>0.091 ns</td><td>0.076 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>MemoryPack/Object</td><td>18.43 ns</td><td>0.389 ns</td><td>0.345 ns</td><td>-</td><td>-</td>
+</tr><tr><td>Encode</td><td>Memor(...)erant [26]</td><td>40.66 ns</td><td>0.564 ns</td><td>0.500 ns</td><td>0.0047</td><td>64 B</td>
+</tr><tr><td>Decode</td><td>Memor(...)erant [26]</td><td>44.33 ns</td><td>0.350 ns</td><td>0.310 ns</td><td>0.0034</td><td>48 B</td>
+</tr><tr><td>EncodeReuse</td><td>Memor(...)erant [26]</td><td>25.83 ns</td><td>0.267 ns</td><td>0.250 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Memor(...)erant [26]</td><td>31.40 ns</td><td>0.388 ns</td><td>0.363 ns</td><td>-</td><td>-</td>
+</tr><tr><td>Encode</td><td>protobuf-net</td><td>125.82 ns</td><td>9.002 ns</td><td>8.420 ns</td><td>0.0862</td><td>1136 B</td>
+</tr><tr><td>Decode</td><td>protobuf-net</td><td>214.71 ns</td><td>1.709 ns</td><td>1.515 ns</td><td>0.0029</td><td>48 B</td>
+</tr><tr><td>EncodeReuse</td><td>protobuf-net</td><td>65.62 ns</td><td>0.589 ns</td><td>0.522 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>protobuf-net</td><td>203.03 ns</td><td>1.647 ns</td><td>1.541 ns</td><td>-</td><td>-</td>
+</tr><tr><td>Encode</td><td>sproto</td><td>182.69 ns</td><td>12.921 ns</td><td>11.454 ns</td><td>0.0214</td><td>288 B</td>
+</tr><tr><td>Decode</td><td>sproto</td><td>96.04 ns</td><td>1.922 ns</td><td>1.605 ns</td><td>0.0210</td><td>280 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto</td><td>99.98 ns</td><td>3.784 ns</td><td>3.540 ns</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>sproto</td><td>64.90 ns</td><td>0.573 ns</td><td>0.536 ns</td><td>0.0026</td><td>40 B</td>
+</tr><tr><td>Encode</td><td>sproto/packed</td><td>311.37 ns</td><td>9.142 ns</td><td>7.634 ns</td><td>0.0273</td><td>360 B</td>
+</tr><tr><td>Decode</td><td>sproto/packed</td><td>212.31 ns</td><td>2.817 ns</td><td>2.498 ns</td><td>0.0290</td><td>384 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto/packed</td><td>229.46 ns</td><td>6.103 ns</td><td>5.709 ns</td><td>0.0045</td><td>72 B</td>
+</tr><tr><td>DecodeReuse</td><td>sproto/packed</td><td>178.69 ns</td><td>6.658 ns</td><td>6.228 ns</td><td>0.0102</td><td>144 B</td>
+</tr></tbody></table>
+</body>
+</html>

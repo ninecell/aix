@@ -1,0 +1,30 @@
+R truncate ok-diff 6
+R truncate EndOfStreamException 24
+R bitflip ok-diff 8416
+R bitflip ProtoException 1170
+R bitflip EndOfStreamException 290
+R bitflip OverflowException 124
+R replace ok-diff 6892
+R replace EndOfStreamException 759
+R replace ProtoException 1990
+R replace OverflowException 324
+R replace ok-same 35
+R garbage ProtoException 6788
+R garbage EndOfStreamException 1939
+R garbage OverflowException 1002
+R garbage ok-diff 271
+R crafted ProtoException 66
+R crafted ok-diff 11
+R crafted EndOfStreamException 2
+R crafted OverflowException 1
+A truncate 30 6304 0 prefix 1
+T truncate 4.08 prefix 1
+A bitflip 10000 2352 0 bit 0
+T bitflip 3.09 bit 26
+A replace 10000 4024 0 byte 6
+T replace 6.09 byte 6
+A garbage 10000 3464 0 garbage 23
+T garbage 1.53 garbage 40
+A crafted 80 2128 0 int32-max@3
+T crafted 0.28 int32-max@10
+DONE

@@ -1,0 +1,25 @@
+R truncate MemoryPackSerializationException 142
+R bitflip MemoryPackSerializationException 3472
+R bitflip ok-diff 6501
+R bitflip ok-same 27
+R replace ok-diff 3034
+R replace MemoryPackSerializationException 6862
+R replace ok-same 104
+R garbage MemoryPackSerializationException 9883
+R garbage ok-diff 82
+R garbage null 35
+R crafted null 2
+R crafted ok-diff 62
+R crafted MemoryPackSerializationException 350
+R crafted ok-same 2
+A truncate 142 6632 0 prefix 2
+T truncate 2.49 prefix 2
+A bitflip 10000 2128 0 bit 92
+T bitflip 2.88 bit 92
+A replace 10000 3904 0 byte 31
+T replace 4.10 byte 38
+A garbage 10000 3040 0 garbage 45
+T garbage 1.43 garbage 201
+A crafted 416 2032 0 int32-max@17
+T crafted 0.54 int32-min@9
+DONE

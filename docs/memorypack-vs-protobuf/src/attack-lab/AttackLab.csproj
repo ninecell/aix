@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 攻击面实测：手造字节喂给 MemoryPack 读取器（独立工程，SerBench.csproj 不引用；跑法见归档根目录 README.md 的"复现"一节） -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>AttackLab</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- 换版本对比：dotnet build -p:MemoryPackVersion=1.21.4 -->
+    <MemoryPackVersion Condition="'$(MemoryPackVersion)' == ''">1.22.0</MemoryPackVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MemoryPack" Version="$(MemoryPackVersion)" />
+    <!-- 对照组：版本与 SerBench 一致 -->
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos\node.proto" GrpcServices="None" />
+  </ItemGroup>
+
+</Project>

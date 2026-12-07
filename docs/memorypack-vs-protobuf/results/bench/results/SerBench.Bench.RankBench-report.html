@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>SerBench.Bench.RankBench-20261202-180959</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 10 (10.0.19044.6809/21H2/November2021Update)
+12th Gen Intel Core i7-12700 2.10GHz, 1 CPU, 20 logical and 12 physical cores
+.NET SDK 10.0.400
+  [Host] : .NET 10.0.11 (10.0.11, 10.0.1126.37416), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Toolchain=InProcessEmitToolchain  IterationCount=15  IterationTime=150ms  
+LaunchCount=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>Codec         </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Gen0</th><th>Gen1</th><th>Allocated</th>
+</tr>
+</thead><tbody><tr><td>Encode</td><td>Google.Protobuf</td><td>1,420.3 ns</td><td>13.32 ns</td><td>11.12 ns</td><td>0.0775</td><td>-</td><td>1104 B</td>
+</tr><tr><td>Decode</td><td>Google.Protobuf</td><td>2,024.0 ns</td><td>25.62 ns</td><td>23.97 ns</td><td>0.4149</td><td>-</td><td>5472 B</td>
+</tr><tr><td>EncodeReuse</td><td>Google.Protobuf</td><td>1,327.5 ns</td><td>5.04 ns</td><td>4.21 ns</td><td>-</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Google.Protobuf</td><td>1,741.0 ns</td><td>21.96 ns</td><td>19.47 ns</td><td>0.3227</td><td>-</td><td>4352 B</td>
+</tr><tr><td>Encode</td><td>MemoryPack/Object</td><td>528.2 ns</td><td>8.12 ns</td><td>7.59 ns</td><td>0.1249</td><td>-</td><td>1648 B</td>
+</tr><tr><td>Decode</td><td>MemoryPack/Object</td><td>871.2 ns</td><td>18.86 ns</td><td>17.65 ns</td><td>0.3211</td><td>-</td><td>4232 B</td>
+</tr><tr><td>EncodeReuse</td><td>MemoryPack/Object</td><td>448.8 ns</td><td>2.49 ns</td><td>2.21 ns</td><td>-</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>MemoryPack/Object</td><td>811.5 ns</td><td>7.48 ns</td><td>6.63 ns</td><td>0.1344</td><td>-</td><td>1784 B</td>
+</tr><tr><td>Encode</td><td>Memor(...)erant [26]</td><td>927.4 ns</td><td>13.22 ns</td><td>11.72 ns</td><td>0.1386</td><td>-</td><td>1848 B</td>
+</tr><tr><td>Decode</td><td>Memor(...)erant [26]</td><td>1,336.2 ns</td><td>22.49 ns</td><td>21.04 ns</td><td>0.3221</td><td>-</td><td>4232 B</td>
+</tr><tr><td>EncodeReuse</td><td>Memor(...)erant [26]</td><td>831.0 ns</td><td>6.72 ns</td><td>6.29 ns</td><td>-</td><td>-</td><td>-</td>
+</tr><tr><td>DecodeReuse</td><td>Memor(...)erant [26]</td><td>1,167.3 ns</td><td>12.35 ns</td><td>11.56 ns</td><td>0.1343</td><td>-</td><td>1784 B</td>
+</tr><tr><td>Encode</td><td>protobuf-net</td><td>4,084.7 ns</td><td>22.55 ns</td><td>19.99 ns</td><td>0.5968</td><td>-</td><td>7888 B</td>
+</tr><tr><td>Decode</td><td>protobuf-net</td><td>3,480.5 ns</td><td>23.92 ns</td><td>21.20 ns</td><td>0.3033</td><td>-</td><td>4232 B</td>
+</tr><tr><td>EncodeReuse</td><td>protobuf-net</td><td>3,984.2 ns</td><td>56.70 ns</td><td>47.35 ns</td><td>0.4244</td><td>-</td><td>5768 B</td>
+</tr><tr><td>DecodeReuse</td><td>protobuf-net</td><td>3,472.3 ns</td><td>13.59 ns</td><td>11.35 ns</td><td>0.3041</td><td>-</td><td>4208 B</td>
+</tr><tr><td>Encode</td><td>sproto</td><td>4,875.0 ns</td><td>33.58 ns</td><td>28.04 ns</td><td>0.5557</td><td>-</td><td>7568 B</td>
+</tr><tr><td>Decode</td><td>sproto</td><td>3,765.0 ns</td><td>28.87 ns</td><td>25.59 ns</td><td>1.2146</td><td>0.0506</td><td>16121 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto</td><td>2,965.9 ns</td><td>43.26 ns</td><td>40.46 ns</td><td>0.1183</td><td>-</td><td>1744 B</td>
+</tr><tr><td>DecodeReuse</td><td>sproto</td><td>3,768.7 ns</td><td>34.76 ns</td><td>30.81 ns</td><td>1.2092</td><td>0.1008</td><td>15920 B</td>
+</tr><tr><td>Encode</td><td>sproto/packed</td><td>7,610.7 ns</td><td>49.40 ns</td><td>41.25 ns</td><td>0.6122</td><td>-</td><td>8640 B</td>
+</tr><tr><td>Decode</td><td>sproto/packed</td><td>5,972.4 ns</td><td>48.87 ns</td><td>43.32 ns</td><td>1.3358</td><td>0.0405</td><td>17825 B</td>
+</tr><tr><td>EncodeReuse</td><td>sproto/packed</td><td>5,598.1 ns</td><td>44.45 ns</td><td>39.41 ns</td><td>0.1863</td><td>-</td><td>2816 B</td>
+</tr><tr><td>DecodeReuse</td><td>sproto/packed</td><td>5,984.2 ns</td><td>81.33 ns</td><td>72.10 ns</td><td>1.3129</td><td>0.1194</td><td>17625 B</td>
+</tr></tbody></table>
+</body>
+</html>

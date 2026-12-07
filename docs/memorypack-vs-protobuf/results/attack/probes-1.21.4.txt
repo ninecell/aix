@@ -1,0 +1,64 @@
+# 1.21.4: probes (child process, GCHeapHardLimit 512 MB)
+name	size	outcome	alloc	ms	note
+## 1.21.4: deep-control rc=0 wire identical=True ids=0/1/2 leaf null=True 
+chat-valid	42	decoded	38384	30.1	id=1001 text=A|len=1|'S'=0|nul=0 items=1 pos=1
+chat-text-utf16-1g	42	threw MemoryPackSerializationException	29760	25.9	Length header size is larger than buffer size, length: 1073741823.
+chat-text-utf8-2g	42	threw MemoryPackSerializationException	31000	29.4	Failed in Utf8 encoding/decoding process, status: DestinationTooSmall.
+chat-text-utf8-2g-hint0	-	PROCESS EXIT 3221225477 (0xc0000005) ACCESS VIOLATION (message)	-	154	   at Program.<Main>$(System.String[])
+chat-text-utf8-short	42	threw MemoryPackSerializationException	29784	28.4	Length header size is larger than buffer size, length: 117440512.
+chat-items-2g	42	threw MemoryPackSerializationException	29872	27.5	Length header size is larger than buffer size, length: 2147483647.
+chat-items-x4wrap	42	threw MemoryPackSerializationException	29864	28.7	Length header size is larger than buffer size, length: 536870912.
+chat-items-neg2	42	threw ArgumentOutOfRangeException	31936	28.9	Non-negative number required. (Parameter 'capacity')
+chat-pos-x8wrap	42	threw MemoryPackSerializationException	29928	28.3	Length header size is larger than buffer size, length: 536870912.
+chat-pos-2g	42	threw MemoryPackSerializationException	29936	30.4	Length header size is larger than buffer size, length: 2147483632.
+utf8-invalid-replace	45	decoded	38648	29.3	id=1001 text=\uFFFDA\uFFFDB|len=4|'S'=0|nul=0 items=1 pos=1
+utf8-invalid-throw	45	threw MemoryPackSerializationException	30992	28.6	Failed in Utf8 encoding/decoding process, status: InvalidData.
+utf8-hint-60	42	decoded	43296	30.2	id=1001 text=A\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000|len=60|'S'=0|nul=59 items=1 pos=1
+utf8-hint-6x	100041	decoded	640896	33.5	id=1001 text=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|len=300063|'S'=0|nul=200063 items=1 pos=1
+utf8-nul	49	decoded	38712	29.9	id=1001 text=A\u0000B;DROP|len=8|'S'=0|nul=1 items=1 pos=1
+extra-valid	51	decoded	31328	29.3	names=2 pets=1 grid=2 blob=3
+extra-names-2g	51	threw MemoryPackSerializationException	29832	25.6	Length header size is larger than buffer size, length: 2147483647.
+extra-names-neg2	51	threw OverflowException	31032	29.2	Arithmetic operation resulted in an overflow.
+extra-pets-8x	100017	decoded	828208	27.5	names=null pets=100000 grid=null blob=null
+extra-grid-bogus-dims	51	threw MemoryPackSerializationException	100034368	32.5	Sequence reached end, reader can not provide more buffer.
+extra-blob-2g	51	threw MemoryPackSerializationException	30136	28.7	Length header size is larger than buffer size, length: 2147483632.
+brotli-blob-128m	17	threw MemoryPackSerializationException	134251480	30.7	Failed in Brotli compression/decompression process, status: NeedMoreData.
+brotli-blob-over	17	threw MemoryPackSerializationException	32032	28.7	In decompress process, limit is 134217728 but target size is 134217729.
+brotli-note-64m	13	threw MemoryPackSerializationException	134251656	31.1	Failed in Brotli compression/decompression process, status: NeedMoreData.
+brotli-note-over	13	threw MemoryPackSerializationException	32032	30.8	In decompress process, limit is 134217728 but target size is 134217730.
+brotli-note-wrap	13	threw OutOfMemoryException	29504	29.2	Insufficient memory to continue the execution of the program.
+stat-garbage	17	decoded	29176	26.4	season=999999 hp=NaN count=-5
+union-unknown-tag	2	threw MemoryPackSerializationException	29200	26.3	Data read tag: 7 but not found in Animal MemoryPackUnion annotations.
+union-tag0	6	decoded	28216	26.5	type=Dog age=3
+vt-valid	74	decoded	10184	7.7	len=2 e0=1:A|len=1|'S'=0|nul=0
+vt-neg-skip	-	PROCESS EXIT 3221225477 (0xc0000005) ACCESS VIOLATION (message)	-	140	   at Program.<Main>$(System.String[])
+deep-100	900	decoded	34832	26.8	
+gpb-deep-100	465	decoded depth=100	19512	4.5	
+deep-101	909	decoded	34928	27.7	
+gpb-deep-101	470	decoded depth=101	19672	4.5	
+deep-110	990	decoded	35792	25.9	
+gpb-deep-110	515	threw InvalidProtocolBufferException	77056	4.4	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-120	1080	decoded	36752	27.0	
+gpb-deep-120	565	threw InvalidProtocolBufferException	77056	4.2	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-150	1350	decoded	39632	26.4	
+gpb-deep-150	715	threw InvalidProtocolBufferException	77056	4.2	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-200	1800	decoded	44432	27.0	
+gpb-deep-200	965	threw InvalidProtocolBufferException	77056	4.1	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-300	2700	decoded	54032	28.3	
+gpb-deep-300	1465	threw InvalidProtocolBufferException	77056	4.4	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-2000	18000	decoded	217232	27.3	
+gpb-deep-2000	9965	threw InvalidProtocolBufferException	77056	4.3	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-2500	22500	decoded	265232	27.3	
+gpb-deep-2500	12465	threw InvalidProtocolBufferException	77056	4.2	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-2700	24300	decoded	284432	27.9	
+gpb-deep-2700	13465	threw InvalidProtocolBufferException	77056	4.5	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-2900	-	PROCESS EXIT 3221225725 (0xc00000fd) STACK OVERFLOW (message)	-	263	['Stack overflow.']
+gpb-deep-2900	14465	threw InvalidProtocolBufferException	77056	4.4	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-3000	-	PROCESS EXIT 3221225725 (0xc00000fd) STACK OVERFLOW (message)	-	277	['Stack overflow.']
+gpb-deep-3000	14965	threw InvalidProtocolBufferException	77056	4.1	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-4000	-	PROCESS EXIT 3221225725 (0xc00000fd) STACK OVERFLOW (message)	-	276	['Stack overflow.']
+gpb-deep-4000	20681	threw InvalidProtocolBufferException	77056	4.0	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-100000	-	PROCESS EXIT 3221225725 (0xc00000fd) STACK OVERFLOW (message)	-	279	['Stack overflow.']
+gpb-deep-100000	596681	threw InvalidProtocolBufferException	77056	4.2	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
+deep-1000000	-	PROCESS EXIT 3221225725 (0xc00000fd) STACK OVERFLOW (message)	-	280	['Stack overflow.']
+gpb-deep-1000000	6646602	threw InvalidProtocolBufferException	77056	4.2	Protocol message had too many levels of nesting.  May be malicious.  Use CodedInputStream.SetRecursionLimit() 
