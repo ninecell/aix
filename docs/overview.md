@@ -186,8 +186,8 @@ COW 并发安全——读无锁直读，写克隆路径原子换根；为低频�
 | Solution | `Aix.slnx`（.NET 10 XML 格式），按包名建解决方案文件夹（`/Aix.Conf/`） |
 | 包管理 | CPM：版本只登记在根 `Directory.Packages.props` |
 | 版本 | MinVer 从 git tag 推导：`1.0.100-aix.1`；未打 tag 为 `0.0.0-aix.0` |
-| 包源 | `nuget.config` 从公网 nuget.org 还原第三方依赖；每项目提交 `packages.lock.json`，日常使用 locked mode，还原依赖不涉及发包 |
-| 源码结构 | **每包自含**：顶层 `Aix.<Package>/{src, tests}`（+ 可选 `benchmarks/`，零依赖仅开发用）；不设仓库级 src/tests 平铺；跨包集成测试放顶层独立目录 |
+| 包源 | `nuget.config` 从公网 nuget.org 还原第三方依赖；每项目提交锁文件（`<工程名>.packages.lock.json`，和工程文件放在一起），日常使用 locked mode，还原依赖不涉及发包 |
+| 源码结构 | **每包自含**：顶层 `Aix.<Package>/` 下直接放工程文件，源码分在 `{src, tests}`（+ 可选 `benchmarks/`，零依赖仅开发用）；不设仓库级 src/tests 平铺；跨包集成测试放顶层独立目录 |
 | 硬性边界 | ① 对外 API 不泄漏 `Proto.*` ② `Proto.*` 走 NuGet 官方包 ③ 仓库级基线不在项目文件重复 ④ 未经要求不 commit/push、不擅引新依赖 ⑤ 每包自含布局 |
 | 代码规范 | 单一职责；性能与优雅第一考量（热路径避免分配/LINQ、异步禁同步阻塞）；注释 XML 必填、文风口语化、自洽不引旧框架对照；框架层输出全英文；**禁止临时兼容方案**，两难须抛出沟通 |
 

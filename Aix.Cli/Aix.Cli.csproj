@@ -12,6 +12,10 @@
     <RollForward>LatestMajor</RollForward>
     <!-- LibraryImport 源生成器产出的 P/Invoke 封送代码用 unsafe 块（SYSLIB1062），源码本身不用 unsafe -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Cli.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,9 +27,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Aix.Alc\src\Aix.Alc.csproj"/>
-    <ProjectReference Include="..\..\Aix.Cmd\src\Aix.Cmd.csproj"/>
-    <ProjectReference Include="..\..\Aix.Utils\src\Aix.Utils.csproj"/>
+    <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
+    <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj"/>
+    <ProjectReference Include="..\Aix.Utils\Aix.Utils.csproj"/>
   </ItemGroup>
 
 

@@ -411,7 +411,7 @@ Resume 与请求（第四节）：
 Aix（第五、六节）：
 
 - `Aix.Core/src/Services.cs:54-66`：创建服务 actor，用的是 `Root.Spawn`。
-- `Aix.Core/src/Aix.Core.csproj:29`、`Aix.Hosting/src/Aix.Hosting.csproj:22`：项目依赖方向。
+- `Aix.Core/Aix.Core.csproj:30-31`、`Aix.Hosting/Aix.Hosting.csproj:23-27`：项目依赖方向。
 - `Aix.Core/src/Runtime/Runtime.cs:42-56`、`Aix.Core/src/Runtime/Dispatch.cs:9-12`：派发入口。
 - `Aix.Core/src/Messaging/Message.cs:15-25`、`:73-90`、`:93-102`：调用出口、`Call` 的回调、`AsyncCall`。
 - `Aix.Core/src/Messaging/Response.cs`：`Error`。

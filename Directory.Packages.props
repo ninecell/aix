@@ -3,7 +3,7 @@
   <!--
     中心包版本管理（CPM）：所有包版本只在这里登记，版本一律写死（不用浮动范围）。
 
-    包从 nuget.org 还原；这里固定直接依赖版本，间接依赖由 NuGet 解析并写入 packages.lock.json。
+    包从 nuget.org 还原；这里固定直接依赖版本，间接依赖由 NuGet 解析并写入各项目的锁文件。
   -->
 
   <PropertyGroup>

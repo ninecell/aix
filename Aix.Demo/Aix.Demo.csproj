@@ -7,12 +7,14 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- 锁文件带工程名放在包目录，和工程文件放在一起 -->
+    <NuGetLockFilePath>Aix.Demo.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
-    <ProjectReference Include="..\..\Aix.Hosting\src\Aix.Hosting.csproj"/>
-    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
+    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
+    <ProjectReference Include="..\Aix.Hosting\Aix.Hosting.csproj"/>
+    <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
   </ItemGroup>
 
 </Project>

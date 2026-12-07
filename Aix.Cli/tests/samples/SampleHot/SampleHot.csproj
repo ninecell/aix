@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\Aix.Cmd\src\Aix.Cmd.csproj"/>
+    <ProjectReference Include="..\..\..\..\Aix.Cmd\Aix.Cmd.csproj"/>
   </ItemGroup>
 
 </Project>

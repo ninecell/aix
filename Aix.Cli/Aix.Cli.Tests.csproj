@@ -2,12 +2,12 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- 工程文件放在包目录，本工程的文件都在 tests/ 下：默认通配把兄弟工程的源码目录排除掉；
+         tests/samples/ 下的样例单独生成 DLL，其源码不能再编进本工程 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);src\**;tests\samples\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Cli.Tests.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
-
-  <!-- 样例单独生成 DLL；其源码不能再编进测试程序集。 -->
-  <ItemGroup>
-    <Compile Remove="samples\**\*.cs"/>
-  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk"/>
@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Aix.Cli.csproj"/>
+    <ProjectReference Include="Aix.Cli.csproj"/>
   </ItemGroup>
 
   <!-- samples 下的样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:
@@ -25,8 +25,8 @@
        它在 TPA 清单里归默认 ALC, 永远走不到可卸载 ALC; 违约样例更会被直接扫到, aix 就起不来。
        测试按路径直接读样例产物, 见 AixTests(Alc 侧 SampleA/B/C 同套路) -->
   <ItemGroup>
-    <ProjectReference Include="samples\SampleHot\SampleHot.csproj" ReferenceOutputAssembly="false"/>
-    <ProjectReference Include="samples\SampleBroken\SampleBroken.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="tests\samples\SampleHot\SampleHot.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="tests\samples\SampleBroken\SampleBroken.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>
 
 </Project>

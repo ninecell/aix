@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- 工程文件放在包目录，本工程的文件都在 tests/ 下：默认通配把兄弟工程的源码目录排除掉；
+         tests/samples/ 下的样例各自单独生成 DLL，也不属于本工程 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);src\**;tests\samples\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Alc.Tests.packages.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+    <PackageReference Include="xunit"/>
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Aix.Alc.csproj"/>
+  </ItemGroup>
+
+  <!-- 样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:
+       一进引用链, 样例 dll 就会拷进测试输出目录、进测试进程的依赖清单(TPA), 默认 ALC 按名字就能解析到它,
+       测不出"业务 dll 只在名册里"的情形。测试按路径直接读样例产物, 见 TestSetup.cs。 -->
+  <ItemGroup>
+    <ProjectReference Include="tests\samples\SampleA\SampleA.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="tests\samples\SampleB\SampleB.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="tests\samples\SampleC\SampleC.csproj" ReferenceOutputAssembly="false"/>
+    <ProjectReference Include="tests\samples\SampleCv2\SampleCv2.csproj" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+
+</Project>

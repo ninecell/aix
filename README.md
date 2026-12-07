@@ -14,7 +14,7 @@ dotnet build Aix.slnx --no-restore
 dotnet test Aix.slnx --no-restore
 ```
 
-`nuget.config` 只配置公网 nuget.org，用于**读取**第三方依赖。`Directory.Packages.props` 集中管理直接依赖版本，每个项目提交 `packages.lock.json`，固定直接和间接依赖。新增或升级包时，修改版本并运行 `dotnet restore Aix.slnx --force-evaluate`，检查并提交锁文件；平时用 `--locked-mode` 验证锁文件。
+`nuget.config` 只配置公网 nuget.org，用于**读取**第三方依赖。`Directory.Packages.props` 集中管理直接依赖版本，每个项目提交锁文件（`<工程名>.packages.lock.json`，和工程文件放在一起），固定直接和间接依赖。新增或升级包时，修改版本并运行 `dotnet restore Aix.slnx --force-evaluate`，检查并提交锁文件；平时用 `--locked-mode` 验证锁文件（工程文件没变、obj 里留着上次还原的结果时它会直接跳过，要真的校验加 `--force`）。
 
 Aix **暂不向任何 NuGet 仓库发布包**。还原、构建和测试不需要 NuGet 写入权限，也不会上传 Aix 包。需要在别的项目中使用 Aix 时，引用 Aix 的源码项目。
 
@@ -31,6 +31,6 @@ Aix **暂不向任何 NuGet 仓库发布包**。还原、构建和测试不需�
 | `Directory.Build.props` | 公共编译属性、版本策略与锁文件设置 |
 | `Directory.Packages.props` | 中心包版本管理（CPM） |
 | `nuget.config` | 从公网 nuget.org 还原依赖 |
-| `*/packages.lock.json` | 各项目直接和间接依赖的锁文件 |
+| `**/packages.lock.json`、`**/*.packages.lock.json` | 各项目直接和间接依赖的锁文件（文件名带工程名，和工程文件放在一起） |
 
-源码目录约定：`src/`（框架项目）、`tests/`（测试）。
+源码目录约定：每个包一个顶层目录，工程文件直接放在包目录下，源码分在 `src/`（主工程）、`tests/`（测试工程）。

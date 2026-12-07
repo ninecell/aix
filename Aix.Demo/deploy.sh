@@ -32,7 +32,7 @@ cp -r "$cli"/* "$out/"
 # 框架依赖发布即可: 机器只需 .NET 基础运行时(runtimeconfig 只声明 NETCore.App),
 # Microsoft.Extensions.* 这些 NuGet 件随树走, 不依赖 ASP.NET 共享框架(Proto.Remote/Cluster
 # 摘除后 Grpc.AspNetCore 不再进引用链——它会让 SDK 把 M.E.* 当框架件不拷进树, 进程却没声明该框架)
-dotnet publish "$root/Aix.Hosting/src/Aix.Hosting.csproj" -c "$conf" \
+dotnet publish "$root/Aix.Hosting/Aix.Hosting.csproj" -c "$conf" \
     -o "$out/libs" -v q --nologo
 
 # publish 会把 Hosting 的依赖整串带进 libs, 其中与根上宿主重名的件(Aix.Alc 抽出独立工程后

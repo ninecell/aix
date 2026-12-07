@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\Aix.Hosting.csproj"/>
+    <ProjectReference Include="..\..\..\Aix.Hosting.csproj"/>
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 开发件：开发阶段的工具集——项目编译、项目模板等。 -->
+
+  <PropertyGroup>
+    <Description>Aix 开发阶段的工具集：项目编译、项目模板等</Description>
+    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Dev.packages.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Dev.Tests"/>
+  </ItemGroup>
+
+</Project>

@@ -7,6 +7,10 @@
 
   <PropertyGroup>
     <Description>Aix 宿主与启动流程：通用宿主 Aix.Node、Aix.Boot 启停流程、bootstrap.csx 加载与构建期校验、http 端口</Description>
+    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Hosting.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,11 +21,11 @@
     <!-- 编译用、不拷贝：aix.exe 进程里 Aix.Cmd.dll 已在加载表，输出目录里的副本是死文件；
          部署树(libs/apps)里多一份，aix 扫描就会报错、不启动，所以本工程的输出里不带它
          (标记不往下传：下游工程的输出里照样会带出一份 Aix.Cmd.dll，部署时别拷它) -->
-    <ProjectReference Include="..\..\Aix.Alc\src\Aix.Alc.csproj"/>
-    <ProjectReference Include="..\..\Aix.Cmd\src\Aix.Cmd.csproj" Private="false"/>
-    <ProjectReference Include="..\..\Aix.Conf\src\Aix.Conf.csproj"/>
-    <ProjectReference Include="..\..\Aix.Logging\src\Aix.Logging.csproj"/>
-    <ProjectReference Include="..\..\Aix.Core\src\Aix.Core.csproj"/>
+    <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
+    <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj" Private="false"/>
+    <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
+    <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
+    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
   </ItemGroup>
 
 </Project>
