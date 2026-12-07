@@ -1,10 +1,9 @@
-using Aix.Cmd;
-using Aix.Cmd.Runtime;
+using Aix.Cli.Runtime;
 using Xunit;
 
-namespace Aix.Cmd.Tests;
+namespace Aix.Cli.Tests;
 
-// 用法页文本:程序名由调用方给(本类库不认死是哪个程序)
+// 用法页文本:程序名由调用方给
 public class UsageTests
 {
     // 把测试 dll 里的夹具全部解析、建树(真实 Type 就够:这里只验文本拼法),取指定类的那个节点——可以是子命令,
@@ -12,7 +11,9 @@ public class UsageTests
     private static CommandInfo Node(Type type)
     {
         var commands = new Dictionary<string, CommandInfo>();
-        Discover.Scan(typeof(UsageTests).Assembly.GetTypes(), commands, new List<string>());
+        var problems = new List<string>();
+        Discover.Scan(typeof(Fixtures).Assembly.GetTypes(), commands, problems);
+        Assert.Empty(problems);
         return Discover.BuildTree(commands).Values.SelectMany(SelfAndSubs)
             .Single(c => c.Classname == type.FullName);
     }
@@ -27,13 +28,13 @@ public class UsageTests
     public void 整页_程序名用调用方给的()
     {
         // 多动作叶子命令:Usage 行落到 <action>;选项按动作分段,节头带"程序名 路径 动作名"
-        var page = Usage.Build(Node(typeof(CommandFixtures.CmdFull)), "mytool");
+        var page = Usage.Build(Node(typeof(Fixtures.CmdFull)), "mytool");
         Assert.StartsWith("Usage: mytool start-demo <action> [options]", page);
         Assert.Contains("Options for 'mytool start-demo Kickoff':", page);
 
         // 换个程序名只是换了一个词
         Assert.StartsWith("Usage: aix start-demo <action> [options]",
-            Usage.Build(Node(typeof(CommandFixtures.CmdFull)), "aix"));
+            Usage.Build(Node(typeof(Fixtures.CmdFull)), "aix"));
     }
 
     [Fact]
@@ -50,7 +51,7 @@ public class UsageTests
                 "  --name   名字 (string, required)",
                 "  --words  剩余词 (string[], optional, repeatable)"
             ],
-            Usage.Build(Node(typeof(CommandFixtures.CmdWords)), "mytool").Split(Environment.NewLine));
+            Usage.Build(Node(typeof(Fixtures.CmdWords)), "mytool").Split(Environment.NewLine));
     }
 
     [Fact]
@@ -58,14 +59,14 @@ public class UsageTests
     {
         // 多动作叶子 → <action>;分组节点 → <sub command>(不带动作)或 <sub command or action>(带动作)
         Assert.StartsWith("Usage: a start-demo <action> [options]",
-            Usage.Build(Node(typeof(CommandFixtures.CmdFull)), "a"));
+            Usage.Build(Node(typeof(Fixtures.CmdFull)), "a"));
         Assert.StartsWith("Usage: a group-demo <sub command> [options]",
-            Usage.Build(Node(typeof(CommandFixtures.Group)), "a"));
+            Usage.Build(Node(typeof(Fixtures.Group)), "a"));
         Assert.StartsWith("Usage: a mixed-demo <sub command or action> [options]",
-            Usage.Build(Node(typeof(CommandFixtures.Mixed)), "a"));
+            Usage.Build(Node(typeof(Fixtures.Mixed)), "a"));
 
         // 分组节点有子命令一节;纯分组(不带动作)没有 Actions 节
-        var group = Usage.Build(Node(typeof(CommandFixtures.Group)), "a");
+        var group = Usage.Build(Node(typeof(Fixtures.Group)), "a");
         Assert.Contains("Sub Commands:", group);
         Assert.DoesNotContain("Actions:", group);
     }
@@ -73,7 +74,7 @@ public class UsageTests
     [Fact]
     public void 动作页_只说这一条动作()
     {
-        var cmd = Node(typeof(CommandFixtures.CmdFull));
+        var cmd = Node(typeof(Fixtures.CmdFull));
         var page = Usage.Build(cmd, cmd.Actions.Single(a => a.Name == "Kickoff"), "mytool");
 
         // Usage 行直接落到动作;选项节头不带 "for ..." 前缀
@@ -101,26 +102,28 @@ public class UsageTests
                 "Options:",
                 "  --x   (int, required)"
             ],
-            Usage.Build(Node(typeof(CommandFixtures.CmdSolo)), "mytool").Split(Environment.NewLine));
+            Usage.Build(Node(typeof(Fixtures.CmdSolo)), "mytool").Split(Environment.NewLine));
     }
 
     [Fact]
     public void 整页_没有描述就不出描述行()
     {
         // 命令与动作都没写 Desc:Usage 行之后直接结束,不留空行
-        Assert.Equal("Usage: mytool bare [options]", Usage.Build(Node(typeof(CommandFixtures.CmdBare)), "mytool"));
+        Assert.Equal("Usage: mytool bare [options]", Usage.Build(Node(typeof(Fixtures.CmdBare)), "mytool"));
     }
 
     [Fact]
     public void 整页_选项默认值为null标optional_没有描述的选项右列以空格开头()
     {
-        // 默认值为 null:尾注 optional,不写 default;描述为空的选项右列从" (类型"起(比写了描述的行多一格空隙);
-        // 列宽 = 最宽的 --features(10 列)+ 两格
-        var page = Usage.Build(Node(typeof(CommandFixtures.CmdShapes)), "mytool");
+        // 列宽 = 最宽的 --features(10 列) + 两格；描述为空时右列还有一个前导空格。
+        var page = Usage.Build(Node(typeof(Fixtures.CmdShape)), "mytool");
         Assert.Contains("  --colors     (Red|Blue[], optional, repeatable)", page);
         Assert.Contains("  --features   (None|Fast|Safe, default: 3)", page);
-        Assert.Contains("  --flag       (bool, default: true)", page);
-        Assert.Contains("  --note       (string, optional)", page);
-        Assert.Contains("  --ratio      (float, default: 0.5)", page);
+        Assert.Contains("  --flag      开关 (bool, default: true)", page);
+        Assert.Contains("  --ratio     比例 (float, default: 0.5)", page);
+
+        // 默认值为 null 的标量标 optional，不写 default。
+        var nulls = Usage.Build(Node(typeof(Fixtures.Nulls)), "mytool");
+        Assert.Contains("  --note  备注 (string, optional)", nulls);
     }
 }

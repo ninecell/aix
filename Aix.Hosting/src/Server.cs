@@ -12,10 +12,17 @@ namespace Aix.Hosting;
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed class Server(Context ctx) : Command(ctx)
 {
-    // prepare the server config
-    private void Prepare(string conf, string mode)
+    private static string ResolveBasedir()
     {
-        Configure.Load(Context.Basedir, conf);
+        return Environment.GetEnvironmentVariable("BASEDIR") is { Length: > 0 } dir
+            ? Path.GetFullPath(dir)
+            : Directory.GetCurrentDirectory();
+    }
+
+    private static void Prepare(string basedir, string name, string mode, string? conf = null)
+    {
+        var cnf = conf ?? $"conf/{name}.toml";
+        Configure.Load(basedir, cnf);
         // mode 只从命令行来:写进配置,后面所有地方统一从配置读
         Node.SetMode(mode);
         Configure.TryGet<LoggerSection>(out var section);
@@ -33,10 +40,11 @@ public sealed class Server(Context ctx) : Command(ctx)
     {
         // --mode= 传成空串在这拦,别把空值写进配置
         if (string.IsNullOrWhiteSpace(mode)) throw new Exception("mode is required");
-        Prepare(conf ?? $"conf/{name}.toml", mode);
+        var basedir = ResolveBasedir();
+        Prepare(basedir, name, mode, conf);
 
         // Run 管节点的一辈子(boot → 挂住等停止信号 → 收尾);这里只管把日志冲干净
-        var booter = new Booter(Context.Basedir, name);
+        var booter = new Booter(basedir, name);
         try
         {
             return await booter.Run();
@@ -56,7 +64,8 @@ public sealed class Server(Context ctx) : Command(ctx)
         string? conf = null
     )
     {
-        Prepare(conf ?? $"conf/{name}.toml", Modes.Run);
+        var basedir = ResolveBasedir();
+        Prepare(basedir, name, Modes.Run, conf);
         throw new NotImplementedException();
     }
 

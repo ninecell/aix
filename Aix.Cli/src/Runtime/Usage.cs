@@ -1,10 +1,10 @@
-namespace Aix.Cmd.Runtime;
+namespace Aix.Cli.Runtime;
 
 // 单条命令的用法页:help <command> 与用法错的兜底输出共用同一份格式,
 // 内容全部来自扫描世界的 CommandInfo(只有字符串)。
 // 只拼文本、不碰输出流:谁拿到文本往哪写自己决定(help 走 stdout,报错兜底走 stderr)。
 // 程序名(Usage 行与 Options 节头里 command path 前面那个词)由调用方给:本类库不认死是哪个程序
-public static class Usage
+internal static class Usage
 {
     public static string Build(CommandInfo cmd, string program)
     {

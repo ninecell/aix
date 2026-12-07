@@ -12,12 +12,6 @@
           "Microsoft.TestPlatform.TestHost": "18.10.1"
         }
       },
-      "System.Reflection.MetadataLoadContext": {
-        "type": "Direct",
-        "requested": "[10.0.0, )",
-        "resolved": "10.0.0",
-        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
-      },
       "xunit": {
         "type": "Direct",
         "requested": "[2.9.3, )",

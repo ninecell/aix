@@ -4,14 +4,14 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <!-- samples/ 有自己的工程, 不并进测试 dll 编译(SDK 默认 glob 会把子目录全收):
-       并进来后样例类型同时活在测试 dll 与样例产物两处, 命令扫描的查重会当成撞型报错 -->
+  <!-- 样例单独生成 DLL；其源码不能再编进测试程序集。 -->
   <ItemGroup>
     <Compile Remove="samples\**\*.cs"/>
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+    <PackageReference Include="System.Reflection.MetadataLoadContext"/>
     <PackageReference Include="xunit"/>
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
   </ItemGroup>

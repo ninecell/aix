@@ -1,14 +1,19 @@
 using Aix.Cmd;
-using Aix.Cmd.Runtime;
+using Aix.Cli.Runtime;
 
 namespace Aix.Cli.Commands;
 
-// help 也是普通命令:走同一条扫描-分发管线,清单从 Context 的全量命令表现拼
+// help 也是普通命令:走同一条扫描-分发管线,清单从本次启动的命令表生成
 [Command("help", Desc = "print this usage", Extensible = false)]
-public class Help : Command
+internal sealed class Help : Command
 {
+    private readonly IReadOnlyDictionary<string, CommandInfo> _commands;
+
     public Help(Context ctx) : base(ctx)
     {
+        // Runner 用本次启动的 CliContext 构造命令；帮助页与分发读取同一张表。
+        _commands = ((CliContext)ctx).Commands;
+
         // 将传入的参数封装到 option 中, 如:
         // aix help server start
         while (ctx.PopWord() is { } w)
@@ -16,7 +21,7 @@ public class Help : Command
     }
 
     // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
-    private CommandInfo Self => Context.Commands["help"];
+    private CommandInfo Self => _commands["help"];
 
     // 'aix help server start' 的 [server, start]:构造时把剩下的路径裸词转成重复的 --commands 选项
     // (见上面的构造函数),直接敲 --commands=server 效果相同;没给 = 空数组 = 根清单。
@@ -35,11 +40,11 @@ public class Help : Command
         WriteLine("Commands:");
         // 列宽 = 全表最宽名字 + 两格空隙(名字恰好占满列宽也留得出空隙),
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
-        var width = Context.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
+        var width = _commands.Values.Max(c => Display.Width(c.Name)) + 2;
         // 按名字排序输出:Dictionary 的遍历顺序不稳定(字符串哈希每进程随机),不排的话每次输出都不一样。
         // 只列根命令,子命令住父节点的用法页里
         foreach (var cmd in
-                 Context.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
+                 _commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
         {
             var subs = cmd.Subs.Count > 0
                 ? $" (subs: {string.Join(", ", cmd.Subs.Select(s => s.Name))})"
@@ -78,7 +83,7 @@ public class Help : Command
     // 子命令与动作名不许同名(建树时已拦),同一段是子命令还是动作没有歧义
     private (CommandInfo Cmd, ActionInfo? Action)? Find(string[] commands)
     {
-        if (!Context.Commands.TryGetValue(commands[0], out var cmd)) return null;
+        if (!_commands.TryGetValue(commands[0], out var cmd)) return null;
         for (var i = 1; i < commands.Length; i++)
         {
             var sub = cmd.Subs.FirstOrDefault(s =>

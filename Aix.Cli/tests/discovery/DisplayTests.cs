@@ -1,7 +1,7 @@
-using Aix.Cmd.Runtime;
+using Aix.Cli.Runtime;
 using Xunit;
 
-namespace Aix.Cmd.Tests;
+namespace Aix.Cli.Tests;
 
 // 显示宽度与垫宽:CJK/全角占 2 列,帮助页的列对齐全靠它
 public class DisplayTests

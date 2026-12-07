@@ -2,7 +2,6 @@ using System.Reflection;
 using Aix.Alc;
 using Aix.Cli.Runtime;
 using Aix.Cmd;
-using Aix.Cmd.Runtime;
 
 namespace Aix.Cli;
 
@@ -13,18 +12,10 @@ namespace Aix.Cli;
 // 过程中抛出的用法错、运行错都回到 Run 里，收口成一行错误和退出码。
 internal static class Aix
 {
-    private const string BasedirEnv = "BASEDIR";
     private const string DebugEnv = "AIX_DEBUG";
 
     // 程序名:报错行的前缀、用法页里命令路径开头那个词(形如 "aix help [options]")都用它
     internal const string ProgramName = "aix";
-
-    // basedir:环境变量 BASEDIR(设了就按当前目录补全成绝对路径),没设就是脚下目录;
-    // 它同时是业务命令的扫描根——设了环境变量,命令也跟着去那个目录找
-    private static string Basedir =>
-        Environment.GetEnvironmentVariable(BasedirEnv) is { Length: > 0 } env
-            ? Path.GetFullPath(env)
-            : Directory.GetCurrentDirectory();
 
     // args 规则:
     // option: 使用 -- 前缀, 同键可重复, 重复即数组 (如 --items=a --items=b)
@@ -40,10 +31,7 @@ internal static class Aix
 
     internal static async Task<int> Run(string[] args)
     {
-        // AppContext.BaseDirectory: aix.exe 所在目录
-        // basedir: aix.exe 运行时所在目录(一般来说是应用所在目录)
-        var basedir = Basedir;
-        var ctx = new Context(basedir, args);
+        var ctx = new CliContext(args);
         try
         {
             // aix 自加载
@@ -56,7 +44,7 @@ internal static class Aix
         {
             // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
             // 经 Command.WriteError 写 stderr——输出不依赖 Context
-            if (e.Command is { } cmd)
+            if (e is CommandUsageException { Command: var cmd })
             {
                 Command.WriteError(
                     $"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
@@ -87,26 +75,26 @@ internal static class Aix
     }
 
     // aix 自己的命令(help/version)在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
-    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 Context.AddCommands)。
+    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 CliContext.AddCommands)。
     // 用扫描侧同一个 BuildTree 建树,完整路径(Path)在建树时回填。
     // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径。
     // aix 自己的命令违反契约是 aix 自身的错:Resolve 抛了直接冒到 Run 收口,不进扫描的问题单子
-    private static void SelfLoad(Context ctx)
+    private static void SelfLoad(CliContext ctx)
     {
         var commands = new Dictionary<string, CommandInfo>();
         foreach (var type in typeof(Aix).Assembly.GetTypes())
             if (Discover.Resolve(type) is { } cmd)
                 commands.Add(cmd.Classname, cmd);
 
-        ctx.AddCommands([.. Discover.BuildTree(commands).Values]);
+        ctx.AddCommands(Discover.BuildTree(commands).Values);
     }
 
     // 扫描部署目录里全部 dll 的命令:各 dll 认出的命令收进同一张表,查出的问题收进同一张单子——
     // 全部扫完一次报(一个问题一行),有问题就不启动;没问题才建树,只有根命令进命令表(子命令住父节点的 Subs)
-    private static void DiscoverCommands(Context ctx)
+    private static void DiscoverCommands(CliContext ctx)
     {
         // 扫描本次启动要加载的程序集，建立基本信息；部署有问题（同一个程序集带了不止一份等）直接报错，不启动
-        var metas = Metadata.Scan([AppContext.BaseDirectory, ctx.Basedir]);
+        var metas = Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
         var pool = metas.Select(m => m.Dll).Concat(Defaults.FrameworkAssemblies());
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
 
@@ -117,7 +105,7 @@ internal static class Aix
 
         if (problems.Count > 0) throw new ScanProblemsException(problems);
 
-        ctx.AddCommands([.. Discover.BuildTree(commands).Values]);
+        ctx.AddCommands(Discover.BuildTree(commands).Values);
     }
 
     // 读一个 dll 的类型交给 Discover:类型读不出来的 dll 记一条问题,不耽误别的 dll 继续扫

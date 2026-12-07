@@ -7,7 +7,7 @@ namespace Aix.Cli.Runtime;
 
 // 执行器:扫描只读元数据,这里才逐词下钻找到命令、真加载命令 dll、造实例、挑动作、绑参数、调用。
 // 扫描侧交过来的只有 CommandInfo 里的 AsmName、Classname 等字符串,不带扫描时的 Type/Assembly 对象
-public static partial class Runner
+internal static partial class Runner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
     private const string HelpCommand = "help";
@@ -16,7 +16,7 @@ public static partial class Runner
     // 造实例时命令可以在构造里吃自己的词(help 把剩下的路径词全转成 --commands);PickAction 最后吃动作词。
     // 顺序不能换:先挑动作的话,aix help server 里的 server 会被当成 help 的动作名,报 unknown action。
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
-    public static async Task<int> Execute(Context ctx)
+    internal static async Task<int> Execute(CliContext ctx)
     {
         var cmd = FindCommand(ctx);
 
@@ -28,7 +28,7 @@ public static partial class Runner
         var action = PickAction(cmd, ctx);
         // 动作词之后不许再有裸词:命令行只有路径段与选项,数组走重复键,裸词没有去处
         if (ctx.PeekWord() is { } extra)
-            throw new UsageException($"unexpected argument '{extra}'", cmd);
+            throw new CommandUsageException($"unexpected argument '{extra}'", cmd);
 
         var method = ResolveMethod(instance, action);
         var args = BindOptions(cmd, action, method, ctx.Options);
@@ -54,13 +54,13 @@ public static partial class Runner
         // 零词 = 没点动作,走默认动作;有动作但没有一个标了默认才是错(纯分组节点已在 FindCommand 拦下)
         if (head is null)
             return cmd.Actions.FirstOrDefault(a => a.Default)
-                   ?? throw new UsageException(
+                   ?? throw new CommandUsageException(
                        cmd.Subs.Count > 0
                            ? $"command '{cmd.Path}' requires a sub command or an action"
                            : $"command '{cmd.Path}' requires an action", cmd);
 
         // 有词但对不上任何动作名:子命令已在 FindCommand 下钻完,这里就是敲错
-        throw new UsageException(
+        throw new CommandUsageException(
             cmd.Subs.Count > 0
                 ? $"unknown sub command or action '{head}' for command '{cmd.Path}'"
                 : $"unknown action '{head}' for command '{cmd.Path}'", cmd);
@@ -75,8 +75,9 @@ public static partial class Runner
         var asm = Assemblies.Require(meta.Dll);
         var type = asm.GetType(cmd.Classname) ??
                    throw new Exception($"command class '{cmd.Classname}' not found in {meta.Dll}");
-        return Unwrap(() => Activator.CreateInstance(type, ctx)) as Command
-               ?? throw new Exception($"class '{cmd.Classname}' is not a Command");
+        var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
+            null, [typeof(Context)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
+        return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 
     // 执行侧按扫描侧同一口径换回方法:public 实例、声明在本类、带 [Action] 注解、名字精确相等
@@ -127,7 +128,7 @@ public static partial class Runner
 
 
     // 逐词下钻:第一个裸词是命令,后面连续对上子命令名的词逐级往下吃,返回最后落定的节点
-    private static CommandInfo FindCommand(Context ctx)
+    private static CommandInfo FindCommand(CliContext ctx)
     {
         // 零词 = 没问任何事,默认给 help 的根清单
         //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
@@ -159,6 +160,6 @@ public static partial class Runner
             ? $"unknown sub command '{word}' for command '{cmd.Path}'"
             : $"command '{cmd.Path}' requires a sub command";
 
-        throw new UsageException(message, cmd);
+        throw new CommandUsageException(message, cmd);
     }
 }

@@ -8,9 +8,6 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk"/>
     <PackageReference Include="xunit"/>
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>
-    <!-- Aix.Cmd 只吃 Type,不认 Type 从哪来;exe 喂给它的是 MetadataLoadContext 从文件读出的类型。
-         测试要走同一条路(元数据世界的 Type 与运行时的 Type 不相等,发现逻辑按全名比),所以测试工程自己引这个包 -->
-    <PackageReference Include="System.Reflection.MetadataLoadContext"/>
   </ItemGroup>
 
   <ItemGroup>

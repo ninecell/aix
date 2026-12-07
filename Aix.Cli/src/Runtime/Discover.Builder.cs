@@ -1,6 +1,6 @@
-﻿namespace Aix.Cmd.Runtime;
+﻿namespace Aix.Cli.Runtime;
 
-public static partial class Discover
+internal static partial class Discover
 {
     // 构建 command tree:
     // 每个节点沿 ParentType 挂到父节点的 Subs 下,查孤儿/环/兄弟重名/与父动作撞名,回填完整路径;

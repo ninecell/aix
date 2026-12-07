@@ -5,12 +5,21 @@ namespace Aix.Cli.Tests;
 
 // 夹具:只活在测试 dll 里的样例命令。aix 启动时扫 exe 旁目录(测试进程里 = 测试输出目录)把它们发现出来,
 // 扫描 + 执行两用,须 public 可构造;动作方法体写得能在输出里认出来,测试按 stdout 断言。
-// 违约的命令只在 Aix.Cmd.Tests 那边:放进这边会被 aix 扫到,它就起不来
+// 违约命令夹具与本工程隔离，否则正常命令也会在部署扫描时报错
 public static class Fixtures
 {
     [Command("start-demo", Desc = "演示命令")]
-    public sealed class CmdFull(Context ctx) : Command(ctx)
+    public sealed class CmdFull : Command
     {
+        public CmdFull(Context ctx) : base(ctx)
+        {
+            // 命令自己的简写：#42 转成 --userid=42，后面的动作词仍由 Runner 解析。
+            if (ctx.PeekWord() is not { } word || !word.StartsWith('#')) return;
+            if (word.Length == 1) throw new UsageException("expected user id after '#'");
+            ctx.PopWord();
+            ctx.AddOption("userid", word[1..]);
+        }
+
         [Action(true, Desc = "默认动作")]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
         {
@@ -116,7 +125,8 @@ public static class Fixtures
             }
         }
 
-        [Command("leaf-b")]
+        // 嵌套与 Parent 同时指向 Group，仍是同一个父命令。
+        [Command("leaf-b", Parent = typeof(Group))]
         public sealed class LeafB(Context ctx) : Command(ctx)
         {
             [Action(true)]
@@ -143,11 +153,17 @@ public static class Fixtures
     // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
     // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
     [Command("ctor-boom")]
-    public sealed class CmdCtorBoom : Command
+    internal sealed class CmdCtorBoom : Command
     {
         public CmdCtorBoom(Context ctx) : base(ctx)
         {
             throw new InvalidOperationException("ctor boom");
+        }
+
+        // 即使实参是 CliContext，也只能调用扫描时验证过的 Context 构造函数。
+        public CmdCtorBoom(Runtime.CliContext ctx) : base(ctx)
+        {
+            throw new InvalidOperationException("wrong constructor");
         }
 
         [Action(true)]
@@ -275,14 +291,18 @@ public static class Fixtures
     [Command("svc-demo", Desc = "服务")]
     public static class Svc
     {
-        [Command("start", Desc = "启动")]
-        public sealed class Start(Context ctx) : Command(ctx)
+        // 普通类只组织代码：发现 Start 时越过 Middle，直接挂到 Svc 下。
+        public static class Middle
         {
-            [Action(true)]
-            public int Run(int port)
+            [Command("start", Desc = "启动")]
+            public sealed class Start(Context ctx) : Command(ctx)
             {
-                WriteLine($"svc start port={port}");
-                return 0;
+                [Action(true)]
+                public int Run(int port)
+                {
+                    WriteLine($"svc start port={port}");
+                    return 0;
+                }
             }
         }
     }
@@ -322,9 +342,18 @@ public static class Fixtures
             Blue
         }
 
-        // 数组参数不带默认值(C# 规矩:可选参数排在必填之后),数组天然可选
+        [Flags]
+        public enum Features
+        {
+            None = 0,
+            Fast = 1,
+            Safe = 2
+        }
+
+        // 数组天然可选；组合枚举默认值没有对应的成员名，用法页显示底层数值。
         [Action(true)]
-        public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f)
+        public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f,
+            Features features = Features.Fast | Features.Safe)
         {
             WriteLine($"flag={flag} ratio={ratio.ToString(CultureInfo.InvariantCulture)} colors={string.Join(",", colors)}");
             return 0;

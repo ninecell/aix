@@ -1,9 +1,10 @@
 ﻿using System.Reflection;
+using global::Aix.Cmd;
 
-namespace Aix.Cmd.Runtime;
+namespace Aix.Cli.Runtime;
 
 // [Command] 类的解析模块:识别一个类型是不是命令、读出命令信息(Resolve);建树在 Discover.Builder.cs
-public static partial class Discover
+internal static partial class Discover
 {
     // 识别一个类型:不是命令给 null;是命令就读注解、记父命令、校验,返回命令信息,由调用方收集
     public static CommandInfo? Resolve(Type type)

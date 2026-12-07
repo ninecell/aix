@@ -1,7 +1,7 @@
-using Aix.Cmd.Runtime;
+using Aix.Cli.Runtime;
 using Xunit;
 
-namespace Aix.Cmd.Tests;
+namespace Aix.Cli.Tests;
 
 // 建树:报错情形为主,外带 Extensible 放行的两条;拿手搓的节点直接喂 BuildTree(这些形状用夹具造不出来——真造出来整个测试 dll 的扫描都得废)
 public class BuildTreeTests

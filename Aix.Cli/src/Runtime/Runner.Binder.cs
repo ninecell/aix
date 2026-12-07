@@ -1,10 +1,9 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Reflection;
-using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
-public static partial class Runner
+internal static partial class Runner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
@@ -33,13 +32,13 @@ public static partial class Runner
             }
             else
             {
-                throw new UsageException(
+                throw new CommandUsageException(
                     $"missing required option --{p.Name} for '{Scope(cmd, action)}'", cmd);
             }
         }
 
         foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
-            throw new UsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
+            throw new CommandUsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
         return args;
     }
 
@@ -65,7 +64,7 @@ public static partial class Runner
         }
 
         if (values.Count > 1)
-            throw new UsageException($"option --{p.Name} given multiple times", cmd);
+            throw new CommandUsageException($"option --{p.Name} given multiple times", cmd);
         return ConvertScalar(cmd, p, t, values[0]);
     }
 
@@ -79,7 +78,7 @@ public static partial class Runner
             var names = Enum.GetNames(t);
             var hit = names.FirstOrDefault(n => string.Equals(n, raw, StringComparison.OrdinalIgnoreCase));
             if (hit is null)
-                throw new UsageException(
+                throw new CommandUsageException(
                     $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", names)})", cmd);
             return Enum.Parse(t, hit);
         }
@@ -93,6 +92,6 @@ public static partial class Runner
         if (t == typeof(double)
             && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
         if (t == typeof(bool) && bool.TryParse(raw, out var b)) return b;
-        throw new UsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
+        throw new CommandUsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
     }
 }

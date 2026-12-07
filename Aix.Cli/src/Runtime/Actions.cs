@@ -1,9 +1,10 @@
 ﻿using System.Reflection;
+using global::Aix.Cmd;
 
-namespace Aix.Cmd;
+namespace Aix.Cli.Runtime;
 
 // 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
-public sealed record ActionInfo(
+internal sealed record ActionInfo(
     // action 名字
     string Name,
     // action 描述

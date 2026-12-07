@@ -18,6 +18,8 @@ cd artifacts/demo
 ./aix server start --name=demo   # 节点名 demo -> 默认读 conf/demo.toml
 ```
 
+`aix` 从可执行文件所在目录和当前工作目录发现命令。`BASEDIR` 只指定 `server` 读取配置和启动节点的根目录，不改变命令扫描范围。
+
 排障：`AIX_DEBUG=1` 环境变量出完整堆栈；`./aix help` 看全部命令；日志按 `conf/demo.toml` 的 [logging] 段配置输出。
 
 ## 现在能看到什么

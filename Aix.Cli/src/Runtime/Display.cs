@@ -1,9 +1,9 @@
-namespace Aix.Cmd.Runtime;
+namespace Aix.Cli.Runtime;
 
 // 终端排字按"显示列"算,不按字符数:CJK 汉字/全角标点占 2 列,ASCII 占 1 列。
 // 帮助页的表格靠垫空格对齐列,必须按显示宽度垫,否则中英文混排时列会错位。
 // BMP 里的 emoji(✅⚽ 等)按 1 列算是有意的近似:主流终端渲染成 2 列,真出现了再补区段
-public static class Display
+internal static class Display
 {
     // East Asian Width 的"宽字符"区段(近似);零宽/组合字符不追究,帮助页场景碰不到
     private static readonly (int Lo, int Hi)[] Wide =

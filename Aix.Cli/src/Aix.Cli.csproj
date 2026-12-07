@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- L3 工具链：aix 命令行工具本体，程序集名 aix（装好后命令名就是 aix）。
-       命令的注解、基类、上下文与发现逻辑在 Aix.Cmd；本工程带程序入口、执行器(Runner)和 aix.dll 里的命令(help/version)，
-       按部署目录里扫到的 [Command] 分发 -->
+       Aix.Cmd 提供命令注解、基类与输入上下文；本工程发现部署目录里的 [Command]，负责分发与执行，
+       并提供内置命令 help/version。 -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -7,7 +7,7 @@ using Aix.Cli;
 using Aix.Cmd;
 using Xunit;
 
-// 这些测试共享进程级的状态(Metadata 名册·Assemblies 现役表/BASEDIR·AIX_DEBUG 环境变量/控制台流),
+// 这些测试共享进程级的状态(程序集名册、工作目录、环境变量、控制台流),
 // 没法隔离, 关掉 xunit 的并行, 串行跑(Alc 侧测试同一理由)
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -18,19 +18,8 @@ public class AixTests : IDisposable
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
 
-#if DEBUG
-    private const string Config = "debug";
-#else
-    private const string Config = "release";
-#endif
-
     // 热侧样例产物: SampleHot 不在测试进程的依赖清单里, 文件不归 Default 侧
-    private static string HotDll =>
-        Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleHot", Config, "SampleHot.dll");
-
-    // 违约样例产物: 一个参数类型不支持的命令, 给"业务 dll 里查出契约问题"的测试当素材
-    private static string BrokenDll =>
-        Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleBroken", Config, "SampleBroken.dll");
+    private static string HotDll => SampleFiles.Dll("SampleHot");
 
     // 部署目录: 临时目录里只放业务 dll(SampleHot.dll), 用完调用方删掉。样例的产物目录不能直接当部署目录用:
     // 它还带着 Aix.Cmd.dll(构建输出拷引用; 这个名字在 aix 的依赖清单里), 扫描会按"部署里另带了一份"报错
@@ -51,44 +40,31 @@ public class AixTests : IDisposable
         Assemblies.Clear();
     }
 
-    // 命令输出经 Logger 现取 Console.Out/Error 写终端:
-    // 跑之前把控制台换成内存写入器,跑完换回来。测试里所有终端输出都发生在 Run 期间
-    //(夹具动作也在 Run 里执行),不会漏出捕获窗口。
+    // 默认从测试输出目录启动，不依赖测试运行器的工作目录，也不会递归扫进整个仓库。
+    private static Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args) =>
+        RunIn(AppContext.BaseDirectory, args);
+
     // 扫描一个进程只许做一次(启动时): 每次跑之前清场, 相当于一次新的启动
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args)
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir, params string[] args)
     {
         Assemblies.Clear();
+        var oldDir = Directory.GetCurrentDirectory();
         var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        Console.SetOut(stdout);
-        Console.SetError(stderr);
         try
         {
+            Directory.SetCurrentDirectory(dir);
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
             var exitCode = await Aix.Run(args);
             return (exitCode, stdout.ToString(), stderr.ToString());
         }
         finally
         {
+            Directory.SetCurrentDirectory(oldDir);
             Console.SetOut(oldOut);
             Console.SetError(oldErr);
-        }
-    }
-
-    // BASEDIR 指到给定目录跑一次:扫描范围 = exe 旁目录 + 这个目录。用完还原成进测试前的值
-    //(没有就是 null = 删掉), 不吃掉外部设过的 BASEDIR
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir,
-        params string[] args)
-    {
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
-        Environment.SetEnvironmentVariable("BASEDIR", dir);
-        try
-        {
-            return await Run(args);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
         }
     }
 
@@ -426,6 +402,24 @@ public class AixTests : IDisposable
         Assert.Equal(0, code3);
         Assert.Empty(err3);
         Assert.Contains("echo name=n words=solo", out3);
+    }
+
+    [Fact]
+    public async Task 运行_命令构造时解析自己的简写_剩余动作词照常分发()
+    {
+        var (code, stdout, stderr) = await Run("start-demo", "#42", "kickoff");
+        Assert.Equal(0, code);
+        Assert.Equal($"kickoff 42{Environment.NewLine}", stdout);
+        Assert.Empty(stderr);
+    }
+
+    [Fact]
+    public async Task 运行_命令自己报告用法错_按用法错退出()
+    {
+        var (code, stdout, stderr) = await Run("start-demo", "#", "kickoff");
+        Assert.Equal(Command.Invalid, code);
+        Assert.Empty(stdout);
+        Assert.Equal($"aix: expected user id after '#', try 'aix help'{Environment.NewLine}", stderr);
     }
 
     [Fact]
@@ -897,8 +891,7 @@ public class AixTests : IDisposable
     [Fact]
     public async Task 运行_业务命令dll按需装载不进Default()
     {
-        // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir): SampleHot 不在测试进程的依赖清单里,
-        // 文件不归 Default 侧, 执行它时才装进自己的可卸载 ALC
+        // 工作目录里只放 SampleHot.dll；它不在测试进程的依赖清单里，执行时才装进自己的可卸载 ALC。
         var dir = HotDeployDir();
         try
         {
@@ -923,7 +916,6 @@ public class AixTests : IDisposable
     public async Task 运行_help零装载()
     {
         // 按需装载: help 只读元数据(扫描登记名册 + MLC 发现命令), 业务 dll 一个都不真装。
-        // BASEDIR 指到只放了 SampleHot.dll 的部署目录(见 HotDeployDir), 让业务 dll 也进扫描范围
         var dir = HotDeployDir();
         try
         {
@@ -980,22 +972,23 @@ public class AixTests : IDisposable
     [Fact]
     public async Task 运行_部署目录业务dll里的违约命令_报问题不启动()
     {
-        // 问题不只有登记侧(Metadata.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约(这里是动作参数类型不支持),
+        // 问题不只有登记侧(Metadata.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约,
         // 命令发现(Discover)同样记进问题单子——一次报全(一个问题一行), 有问题就不启动: version 也不执行, 按运行错退 1
         var dir = Path.Combine(Path.GetTempPath(), "aix-brokencmd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            Assert.True(File.Exists(BrokenDll), $"sample dll not found: {BrokenDll}, build the solution first");
-            File.Copy(BrokenDll, Path.Combine(dir, "SampleBroken.dll"));
+            File.Copy(BrokenSample.DllPath, Path.Combine(dir, "SampleBroken.dll"));
 
             var (exitCode, stdout, stderr) = await RunIn(dir, "version");
             Assert.Equal((int)Command.Error, exitCode);
             Assert.Empty(stdout);
 
             // 一条问题一行: 带 aix: 前缀、不带异常类型名, 句子与命令发现那边(Resolve 抛的)同一句
-            var line = Assert.Single(stderr.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
-            Assert.Equal("aix: SampleBroken.Broken.Run: parameter 'address' type System.Uri is not supported", line);
+            var lines = stderr.Split(Environment.NewLine);
+            Assert.Equal("", lines[^1]); // 最后一条也以换行结尾
+            Assert.Equal(BrokenSample.Contracts.Values.Select(p => $"aix: {p}").Order(StringComparer.Ordinal),
+                lines[..^1].Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -1072,31 +1065,35 @@ public class AixTests : IDisposable
     }
 
     [Fact]
-    public async Task 运行_BASEDIR指到空目录_exe旁的命令照常()
+    public async Task 运行_只扫描工作目录和exe旁目录_忽略BASEDIR()
     {
-        // 部署目录里一个业务 dll 都没有(业务侧没部署命令): 空目录不是问题, exe 旁的命令(help/version)照常能用
-        var dir = Path.Combine(Path.GetTempPath(), "aix-empty-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        var root = Directory.CreateTempSubdirectory("aix-scan-");
+        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
         try
         {
-            var (exitCode, stdout, stderr) = await RunIn(dir, "version");
+            var cwd = root.CreateSubdirectory("work");
+            var server = root.CreateSubdirectory("server");
+            File.WriteAllText(Path.Combine(server.FullName, "bad.dll"), "not a managed dll");
+            Environment.SetEnvironmentVariable("BASEDIR", server.FullName);
+
+            File.Copy(HotDll, Path.Combine(cwd.FullName, "SampleHot.dll"));
+            var (exitCode, stdout, stderr) = await RunIn(cwd.FullName, "help");
             Assert.Equal(0, exitCode);
             Assert.Empty(stderr);
-            Assert.Matches(SemVerStart, stdout.Trim());
+            Assert.Contains("hot-demo", stdout);
+            Assert.Contains("start-demo", stdout);
         }
         finally
         {
-            Directory.Delete(dir, true);
+            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
+            root.Delete(true);
         }
     }
 
     [Fact]
     public void aix自己dll里的命令_都关了扩展()
     {
-        // aix.dll 里的命令会登记两次,留下的是入口先登记的那份(见 Context.AddCommands),它没有别的程序集挂过来的子命令:
-        // 开放了扩展的话, 挂靠会被悄悄丢掉。所以 aix.dll 里的命令都写 Extensible = false; 新增命令忘了写, 这里就红。
-        // 读注解而不是 CommandInfo: 后者的 Extensible 是 internal(业务用不着, 不为一条测试开 IVT),
-        // 注解到 CommandInfo 的拷贝在 Aix.Cmd.Tests 那边验
+        // 入口先登记内置命令，留下的命令树不含外部子命令，所以这些命令不能接受别的程序集挂靠。
         var builtins = typeof(Aix).Assembly.GetTypes()
             .Where(t => t.IsDefined(typeof(CommandAttribute), false))
             .ToList();

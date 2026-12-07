@@ -1,9 +1,9 @@
-﻿namespace Aix.Cmd.Runtime;
+﻿namespace Aix.Cli.Runtime;
 
 // [Command] 的发现与建树:Resolve 认单个类型(Discover.Resolver.cs),Scan 把一组类型收进收集表(本文件),
 // BuildTree 把收集表建成命令树(Discover.Builder.cs)。只读 Type 上的元数据:真实 Type 与 MetadataLoadContext 读出的 Type 一视同仁
 
-public static partial class Discover
+internal static partial class Discover
 {
     // 从一组类型里找出 [Command],收进调用方的收集表(按类全名建键:ParentType 记的是父类型全名,建树按同一口径找父节点;
     // 命令名可以在不同父节点下重复,留给 BuildTree 按层级检查)。
