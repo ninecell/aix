@@ -5,6 +5,28 @@ namespace Aix.Cmd.Tests;
 public class ContextTests
 {
     [Fact]
+    public void Args_保留原始顺序和值_不随解析或调用方修改()
+    {
+        string[] input = ["server", "--flag", "two words", "--flag=true", "", "two words"];
+        var ctx = new Context(input);
+        input[0] = "changed";
+        Assert.Equal("server", ctx.PopWord());
+        ctx.AddOption("extra", "value");
+
+        Assert.Equal(["server", "--flag", "two words", "--flag=true", "", "two words"], ctx.Args);
+        if (ctx.Args is IList<string> list)
+            Assert.Throws<NotSupportedException>(() => list[0] = "changed");
+        if (ctx.Args is System.Collections.ICollection collection)
+        {
+            // 有的只读包装会经 SyncRoot 暴露底层数组。不支持同步根也是合法的。
+            object? root = null;
+            var error = Record.Exception(() => { root = collection.SyncRoot; });
+            if (error is not null) Assert.IsType<NotSupportedException>(error);
+            Assert.False(root is string[]);
+        }
+    }
+
+    [Fact]
     public void 切词_选项与裸词分开收_选项键不分大小写()
     {
         // --key=value / 裸 --key(当 true)进选项表,同键重复追加;其余全是裸词,相对顺序保留

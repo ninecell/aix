@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Aix.Cmd;
 
 // 一次调用的输入。命令可以在构造时取走自己的路径词，或将它们转成选项；
@@ -10,9 +12,16 @@ public class Context
     // 同一个选项可重复，值按出现顺序绑定；不向命令公开可变字典。
     internal Dictionary<string, List<string>> Options { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public Context(string[] args)
+    // 程序名之后的完整参数序列；独立于调用方的数组和下面用于分发的切词状态。
+    public IReadOnlyList<string> Args { get; }
+
+    public Context(string[] args) : this(args, args.Length) { }
+
+    internal Context(string[] args, int parseCount)
     {
-        foreach (var arg in args)
+        var snapshot = ImmutableArray.CreateRange(args);
+        Args = snapshot;
+        foreach (var arg in snapshot.AsSpan(0, parseCount))
         {
             if (!arg.StartsWith(OptionPrefix, StringComparison.Ordinal))
             {
