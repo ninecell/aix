@@ -122,11 +122,65 @@ public class BuildTreeTests
     {
         var nodes = new Dictionary<string, CommandDeclaration>
         {
-            ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("sys", "", [])),
+            ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("Sys", "", [])),
             ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
         };
         var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
-        Assert.Contains("conflicts with action 'sys'", e.Message);
+        Assert.Equal("sub command 'sys' conflicts with action 'Sys' of command 'demo'", e.Message);
+    }
+
+    [Fact]
+    public void 建树_子命令可与默认方法同名_也可与显式Raw动作并存()
+    {
+        var nodes = new Dictionary<string, CommandDeclaration>
+        {
+            ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("Run", "", []) { Default = true },
+                new ActionInfo("Forward", "", []) { Raw = true }),
+            ["Ns.Run"] = Node("run", "Ns.Run", "Ns.Group", new ActionInfo("Go", "", []))
+        };
+        var root = Discover.BuildTree(nodes)["demo"];
+        Assert.Equal("Run", root.Actions.Single(a => a.Default).Name);
+        Assert.Equal("Forward", root.Actions.Single(a => a.Raw).Name);
+        Assert.Equal("demo run", Assert.Single(root.Subs).Path);
+    }
+
+    [Fact]
+    public void 建树_Raw默认动作不可有同级动作()
+    {
+        var nodes = new Dictionary<string, CommandDeclaration>
+        {
+            ["Ns.Group"] = Node("demo", "Ns.Group"),
+            ["Ns.Leaf"] = Node("leaf", "Ns.Leaf", "Ns.Group", new ActionInfo("Other", "", []),
+                new ActionInfo("Forward", "", []) { Default = true, Raw = true })
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Equal("command 'demo leaf' (Ns.Leaf) with default raw action 'Forward' cannot have other actions or sub commands", e.Message);
+    }
+
+    [Theory]
+    [InlineData("ParentAsm")]
+    [InlineData("ChildAsm")]
+    public void 建树_Raw默认动作不可有子命令(string childAsm)
+    {
+        var nodes = Attach(true, childAsm);
+        nodes["Ns.Parent"] = nodes["Ns.Parent"] with
+        {
+            Actions = [new ActionInfo("Forward", "", []) { Default = true, Raw = true }]
+        };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Equal("command 'parent' (Ns.Parent) with default raw action 'Forward' cannot have other actions or sub commands", e.Message);
+    }
+
+    [Fact]
+    public void 建树_Raw默认动作可独占叶子()
+    {
+        var nodes = new Dictionary<string, CommandDeclaration>
+        {
+            ["Ns.Leaf"] = Node("leaf", "Ns.Leaf", null, new ActionInfo("Forward", "", []) { Default = true, Raw = true })
+        };
+        var leaf = Discover.BuildTree(nodes)["leaf"];
+        Assert.True(leaf.IsSole);
+        Assert.True(Assert.Single(leaf.Actions).Raw);
     }
 
     [Fact]

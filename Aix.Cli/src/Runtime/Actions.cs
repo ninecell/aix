@@ -1,12 +1,15 @@
 ﻿using System.Reflection;
-using global::Aix.Cmd;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
 // [Action] 方法的发现模块:命令类的动作表(Resolve)在这
 internal static class Actions
 {
-    // 动作=类上带 [Action] 的 public 方法;动作名就是方法名,命令行按它匹配(忽略大小写)
+    // 默认动作没有命令行名字，只有显式动作按方法名匹配。
+    internal static ActionInfo? FindNamedAction(this CommandInfo cmd, string name) =>
+        cmd.Actions.FirstOrDefault(a => !a.Default && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+
     internal static List<ActionInfo> Resolve(Type type, string name)
     {
         var actionFullname = typeof(ActionAttribute).FullName!;
@@ -17,12 +20,14 @@ internal static class Actions
                 .FirstOrDefault(a => a.AttributeType.FullName == actionFullname);
             if (attr is null) continue;
 
-            // def 走构造参数([Action(true)]),Desc 走命名参数
             var def = (bool)attr.ConstructorArguments[0].Value!;
             var desc = "";
+            var raw = false;
             foreach (var arg in attr.NamedArguments)
-                if (arg.MemberName == "Desc")
+                if (arg.MemberName == nameof(ActionAttribute.Desc))
                     desc = (string)arg.TypedValue.Value!;
+                else if (arg.MemberName == nameof(ActionAttribute.Raw))
+                    raw = (bool)arg.TypedValue.Value!;
 
             // 泛型方法没有命令行形态:执行侧调用时定不了泛型参数,Invoke 直接炸,扫描期就拦
             if (m.IsGenericMethodDefinition)
@@ -33,37 +38,33 @@ internal static class Actions
                 throw new ContractException(
                     $"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
-            actions.Add(new ActionInfo(m.Name, desc, Params.Resolve(type, m))
-                { Default = def });
+            // GetParameters 只列固定参数，看不到 string[] 之后的 __arglist。
+            if (raw && ((m.CallingConvention & CallingConventions.VarArgs) != 0
+                        || m.GetParameters() is not [{ ParameterType.FullName: "System.String[]" }]))
+                throw new ContractException(
+                    $"{type.FullName}.{m.Name}: raw action must take exactly one string[] parameter");
+
+            actions.Add(new ActionInfo(m.Name, desc, raw ? [] : Params.Resolve(type, m))
+                { Default = def, Raw = raw });
         }
 
+        // 先排序，让动作表和报错都不依赖反射顺序；同名时默认动作在前。
+        actions.Sort((a, b) => a.Name == b.Name ? b.Default.CompareTo(a.Default) : string.CompareOrdinal(a.Name, b.Name));
         CheckNames(name, type, actions);
-
-        // 动作可以为空：分组节点只有子命令。动作在声明里已按名字排序，建树时不必再排。
-        actions.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return actions;
     }
 
-    // 同名动作(重载、仅大小写不同)报错:动作名是命令行敲的词,命令行分不出它们;
-    // 用法页的参数表与执行时绑定的方法也会各挑各的重载,对不上。
-    // 两个拼写都报出来:大小写变体时另一个长什么样得让写的人看见。
-    // 两个拼写、默认动作清单都按名字排好再报:反射给出方法的顺序没有约定,排过报错文本才稳定、可以逐字断言
     private static void CheckNames(string name, Type type, List<ActionInfo> actions)
     {
-        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var a in actions)
-            if (!seen.TryAdd(a.Name, a.Name))
-                throw new ContractException(
-                    $"command '{name}' ({type.FullName}) has duplicate action {Pair(seen[a.Name], a.Name)}");
-
         var defaults = actions.Where(a => a.Default).Select(a => a.Name).ToList();
-        defaults.Sort(string.CompareOrdinal);
         if (defaults.Count > 1)
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) has multiple default actions: {string.Join(", ", defaults)}");
-    }
 
-    // 两个拼写按 ordinal 排好再拼成 'a' and 'b'
-    private static string Pair(string a, string b) =>
-        string.CompareOrdinal(a, b) <= 0 ? $"'{a}' and '{b}'" : $"'{b}' and '{a}'";
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in actions)
+            if (!a.Default && !seen.TryAdd(a.Name, a.Name))
+                throw new ContractException(
+                    $"command '{name}' ({type.FullName}) has duplicate action '{seen[a.Name]}' and '{a.Name}'");
+    }
 }

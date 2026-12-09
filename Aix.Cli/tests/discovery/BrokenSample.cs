@@ -19,9 +19,12 @@ internal static class BrokenSample
         ["SampleBroken.WrongCtor"] = "command 'no-ctor-demo' (SampleBroken.WrongCtor) must have a public constructor taking a Context",
         ["SampleBroken.GenericAction"] = "SampleBroken.GenericAction.Run: action must be a non-generic method",
         ["SampleBroken.VoidAction"] = "SampleBroken.VoidAction.Run: action must return int or Task<int>",
+        ["SampleBroken.RawType"] = "SampleBroken.RawType.Run: raw action must take exactly one string[] parameter",
+        ["SampleBroken.RawExtra"] = "SampleBroken.RawExtra.Run: raw action must take exactly one string[] parameter",
         ["SampleBroken.DupActions"] = "command 'dup-action-demo' (SampleBroken.DupActions) has duplicate action 'Run' and 'Run'",
         ["SampleBroken.DupCaseActions"] = "command 'dup-case-action-demo' (SampleBroken.DupCaseActions) has duplicate action 'RUN' and 'Run'",
         ["SampleBroken.TwoDefaults"] = "command 'two-defaults-demo' (SampleBroken.TwoDefaults) has multiple default actions: Alpha, Beta",
+        ["SampleBroken.OverloadedDefaults"] = "command 'overloaded-defaults-demo' (SampleBroken.OverloadedDefaults) has multiple default actions: Run, Run",
         ["SampleBroken.DupParams"] = "SampleBroken.DupParams.Run: duplicate parameter 'x' and 'X'",
         ["SampleBroken.GridAction"] = "SampleBroken.GridAction.Run: parameter 'grid' type System.Int32[,] is not supported",
         ["SampleBroken.JaggedAction"] = "SampleBroken.JaggedAction.Run: parameter 'grid' type System.Int32[][] is not supported"

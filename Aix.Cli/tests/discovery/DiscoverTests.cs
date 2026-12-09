@@ -27,7 +27,7 @@ public class DiscoverTests
         typeof(Fixtures.Gate), typeof(Fixtures.Gate.LeafC), typeof(Fixtures.Deep),
         typeof(Fixtures.Deep.Mid), typeof(Fixtures.Deep.Mid.LeafD), typeof(Fixtures.Svc),
         typeof(Fixtures.Svc.Middle.Start), typeof(Fixtures.Nulls), typeof(Fixtures.CmdShape),
-        typeof(Fixtures.CrlfBoom)
+        typeof(Fixtures.CrlfBoom), typeof(Fixtures.CmdCaseOverload)
     ];
 
     // 解析池与 exe 扫描时同一个形状:部署目录里的全部 dll(测试进程里 = 测试输出目录)+ 运行时自带的全部 dll。
@@ -139,6 +139,7 @@ public class DiscoverTests
             cmd.Actions.Select(a => (a.Name, a.Default)));
 
         var run = cmd.Actions.Single(a => a.Name == "Run");
+        Assert.False(run.Raw);
         Assert.Equal("默认动作", run.Desc);
         // 参数即选项:名字/类型来自参数声明,描述来自 [Desc],没写补 "";
         // Required=没有默认值,Default=默认值的字符串形式(bool 小写);
@@ -155,6 +156,44 @@ public class DiscoverTests
         var userid = Assert.Single(cmd.Actions.Single(a => a.Name == "Kickoff").Args);
         Assert.True(userid.Required);
         Assert.Equal("", userid.Default);
+    }
+
+    [Fact]
+    public void 扫描_Raw读取命名参数_尾参不登记为选项()
+    {
+        var cli = typeof(Aix).Assembly;
+        var metadata = ScanMetadata(cli.Location);
+        Assert.Empty(metadata.Problems);
+        foreach (var type in new[] { typeof(Commands.Help), typeof(Commands.Build) })
+        {
+            var real = Assert.Single(Discover.Resolve(type)!.Actions);
+            var scanned = Assert.Single(metadata.Commands[type.FullName!].Actions);
+            foreach (var action in new[] { real, scanned })
+            {
+                Assert.True(action.Raw);
+                Assert.True(action.Default);
+                Assert.Empty(action.Args);
+            }
+        }
+    }
+
+    private sealed class RawVarArgs
+    {
+        [Action(true, Raw = true)]
+        public int Run(string[] args, __arglist) => 0;
+    }
+
+    [Fact]
+    public void 扫描_Raw拒绝固定参数之后的可变参数()
+    {
+        var real = typeof(RawVarArgs);
+        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
+        var metadata = mlc.LoadFromAssemblyPath(TestAsm.Location).GetType(real.FullName!, throwOnError: true)!;
+        foreach (var type in new[] { real, metadata })
+        {
+            var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo"));
+            Assert.Equal($"{real.FullName}.Run: raw action must take exactly one string[] parameter", error.Message);
+        }
     }
 
     [Fact]
@@ -210,14 +249,18 @@ public class DiscoverTests
         Assert.Equal("mixed-demo inner", cmd.Subs[0].Path);
     }
 
-    [Fact]
-    public void 扫描_同名重载只认带注解的方法()
+    [Theory]
+    [InlineData(typeof(Fixtures.CmdOverload), "Run")]
+    [InlineData(typeof(Fixtures.CmdCaseOverload), "RUN")]
+    public void 扫描_默认动作与显式动作可以同名(Type type, string namedMethod)
     {
-        // [Action] 只标在带参重载上:动作表只此一条,同名无参重载与静态同名方法都不是动作
-        var cmd = Find(typeof(Fixtures.CmdOverload));
-        var run = Assert.Single(cmd.Actions);
-        Assert.Equal(("Run", true), (run.Name, run.Default));
-        var arg = Assert.Single(run.Args);
+        var actions = Find(type).Actions;
+        var def = Assert.Single(actions, a => a.Default);
+        Assert.Equal("Run", def.Name);
+        Assert.Empty(def.Args);
+        var named = Assert.Single(actions, a => !a.Default);
+        Assert.Equal(namedMethod, named.Name);
+        var arg = Assert.Single(named.Args);
         Assert.Equal(("x", "int", true), (arg.Name, arg.Type, arg.Required));
     }
 

@@ -20,16 +20,25 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     public IReadOnlyList<CommandInfo> Subs
     {
         get;
-        init => field = value.ToImmutableArray();
+        init => field = [.. value];
     } = ImmutableArray<CommandInfo>.Empty;
 
     // 没有子命令且只有一个默认动作时，命令名本身已足以选中动作。
-    public bool Sole => Subs.Count == 0 && Actions.Count == 1 && Actions[0].Default;
+    public bool IsSole => Subs.Count == 0 && Actions is [{ Default: true }];
 
-    public override string ToString() => $"{{Name:{Name}, Type:{Classname}, Desc:{Desc}}}";
+    public override string ToString()
+    {
+        return $"{{Name:{Name}, Type:{Classname}, Desc:{Desc}}}";
+    }
 
-    public override bool Equals(object? obj) => obj is CommandInfo other
-        && Name == other.Name && Classname == other.Classname && AsmName == other.AsmName;
+    public override bool Equals(object? obj)
+    {
+        return obj is CommandInfo other
+               && Name == other.Name && Classname == other.Classname && AsmName == other.AsmName;
+    }
 
-    public override int GetHashCode() => HashCode.Combine(Name, Classname, AsmName);
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Name, Classname, AsmName);
+    }
 }

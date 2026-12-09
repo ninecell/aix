@@ -21,8 +21,8 @@ public class CommandInfoTests
         Assert.Same(arg, Assert.Single(run.Args));
         Assert.Same(run, Assert.Single(leaf.Actions));
         Assert.Same(leaf, Assert.Single(root.Subs));
-        Assert.True(leaf.Sole);
-        Assert.False(root.Sole);
+        Assert.True(leaf.IsSole);
+        Assert.False(root.IsSole);
 
         AssertCannotReplace(run.Args);
         AssertCannotReplace(leaf.Actions);

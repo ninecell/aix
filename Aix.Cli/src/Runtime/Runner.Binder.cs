@@ -8,17 +8,16 @@ internal static partial class Runner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
-    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method, Context ctx)
+    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method, IEnumerable<string> tail)
     {
+        var options = ParseOptions(cmd, tail);
         var parameters = method.GetParameters();
         var args = new object?[parameters.Length];
-        var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
-            if (ctx.GetOption(p.Name!) is { } values)
+            if (p.Name is { } name && options.Remove(name, out var values))
             {
-                bound.Add(p.Name!);
                 args[i] = Convert(cmd, p, values);
             }
             else if (p.HasDefaultValue)
@@ -37,17 +36,33 @@ internal static partial class Runner
             }
         }
 
-        foreach (var key in ctx.OptionNames)
-            if (!bound.Contains(key))
-                throw new CommandUsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
+        if (options.Count != 0)
+            throw new CommandUsageException($"unknown option --{options.Keys.First()} for '{Scope(cmd, action)}'", cmd);
         return args;
     }
 
-    // 错误消息里的定位:多动作命令带上动作名消歧;单动作命令只有一份选项,
-    // 没有可消歧的对象,带动作名只是噪音
+    private static Dictionary<string, List<string>> ParseOptions(CommandInfo cmd, IEnumerable<string> tail)
+    {
+        const string prefix = "--";
+        var options = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var arg in tail)
+        {
+            if (!arg.StartsWith(prefix, StringComparison.Ordinal))
+                throw new CommandUsageException($"unexpected argument '{arg}'", cmd);
+
+            var pos = arg.IndexOf('=');
+            var key = pos < 0 ? arg[prefix.Length..] : arg[prefix.Length..pos];
+            if (!options.TryGetValue(key, out var values))
+                options.Add(key, values = []);
+            values.Add(pos < 0 ? "true" : arg[(pos + 1)..]);
+        }
+        return options;
+    }
+
+    // 默认动作的调用路径就是命令路径；单动作命令也不需要用动作名消歧。
     private static string Scope(CommandInfo cmd, ActionInfo action)
     {
-        return cmd.Actions.Count == 1 ? cmd.Path : $"{cmd.Path} {action.Name}";
+        return action.Default || cmd.Actions.Count == 1 ? cmd.Path : $"{cmd.Path} {action.Name}";
     }
 
     // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错。

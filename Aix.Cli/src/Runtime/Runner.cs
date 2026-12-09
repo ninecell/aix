@@ -5,62 +5,105 @@ using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
-// 执行器:扫描只读元数据,这里才逐词下钻找到命令、真加载命令 dll、造实例、挑动作、绑参数、调用。
+// 执行器按命令行顺序选定命令和动作，再加载程序集、构造实例、绑定参数并调用。
 // 扫描侧交过来的只有 CommandInfo 里的 AsmName、Classname 等字符串,不带扫描时的 Type/Assembly 对象
 internal static partial class Runner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
     private const string HelpCommand = "help";
 
-    // ctx 带本次执行的全部状态,裸词按顺序被吃掉(PeekWord/PopWord):FindCommand 吃命令词/子命令词下钻;
-    // 造实例时命令可以在构造里吃自己的词(help 把剩下的路径词全转成 --commands);PickAction 最后吃动作词。
-    // 顺序不能换:先挑动作的话,aix help server 里的 server 会被当成 help 的动作名,报 unknown action。
-    // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
+    // 路径必须是连续的前缀；选定动作以后再也不拿输入去查子命令或动作名。
     internal static async Task<int> Execute(Context ctx)
     {
-        var cmd = FindCommand(ctx);
+        var index = 0;
+        var cmd = FindCommand(ctx, ref index);
+        var action = PickAction(cmd, ctx, ref index);
+        var tail = ctx.Args.Skip(index);
 
         var instance = CreateInstance(cmd, ctx, ResolveAssembly(cmd));
-
-        var action = PickAction(cmd, ctx);
-        // 动作词之后不许再有裸词:命令行只有路径段与选项,数组走重复键,裸词没有去处
-        if (ctx.PeekWord() is { } extra)
-            throw new CommandUsageException($"unexpected argument '{extra}'", cmd);
-
         var method = ResolveMethod(instance, action);
-        var args = BindOptions(cmd, action, method, ctx);
+        var args = action.Raw ? [tail.ToArray()] : BindOptions(cmd, action, method, tail);
         return await Invoke(instance, method, args);
     }
 
-    // 挑动作:头词对上动作名就吃头返回;零词走默认动作(没有默认动作就报缺动作);
-    // 有词但对不上任何动作名 = 敲错。命令词/子命令词已在 FindCommand 下钻完,
-    // 如 aix server start: server 是 [Command],start 在这里按 [Action] 挑
-    private static ActionInfo PickAction(CommandInfo cmd, Context ctx)
+    // 从命令行输入的一堆参数中，查找 [Command]
+    // 如: aix server start --name=game
+    private static CommandInfo FindCommand(Context ctx, ref int index)
     {
-        var head = ctx.PeekWord();
+        var input = ctx.Args;
+        // 如果没有任何输入，则默认调用 help 命令，即:
+        // 输入 aix -> help.cs
+        var name = input.Count == 0 ? HelpCommand : input[index++];
+        if (IsOption(name)) throw new UsageException($"expected a command before '{name}'");
+        if (!ctx.Commands.TryGetValue(name, out var cmd))
+            throw new UsageException($"unknown command '{name}'");
 
-        // 头词对上动作名:挑中并吃头(忽略大小写,与命令/子命令同一口径)
-        if (head is not null
-            && cmd.Actions.FirstOrDefault(a =>
-                string.Equals(a.Name, head, NoCase)) is { } named)
+        while (index < input.Count)
         {
-            ctx.PopWord();
-            return named;
+            var nextWord = input[index];
+            // 选项标志着命令路径结束，不能越过它继续找子命令。
+            if (IsOption(nextWord)) break;
+
+            var subCommands = cmd.Subs;
+            if (subCommands.Count == 0) break;
+
+            var matchingSub = subCommands.FirstOrDefault(sub => string.Equals(sub.Name, nextWord, NoCase));
+            // 没匹配到的词可能是动作名；只有确认它是子命令才消耗它。
+            if (matchingSub is null) break;
+
+            cmd = matchingSub;
+            index++;
         }
 
-        // 零词 = 没点动作,走默认动作;有动作但没有一个标了默认才是错(纯分组节点已在 FindCommand 拦下)
-        if (head is null)
-            return cmd.Actions.FirstOrDefault(a => a.Default)
-                   ?? throw new CommandUsageException(
-                       cmd.Subs.Count > 0
-                           ? $"command '{cmd.Path}' requires a sub command or an action"
-                           : $"command '{cmd.Path}' requires an action", cmd);
+        if (cmd.Actions.Count != 0) return cmd;
+        var message = index == input.Count || IsOption(input[index])
+            ? $"command '{cmd.Path}' requires a sub command"
+            : $"unknown sub command '{input[index]}' for command '{cmd.Path}'";
+        throw new CommandUsageException(message, cmd);
+    }
 
-        // 有词但对不上任何动作名:子命令已在 FindCommand 下钻完,这里就是敲错
-        throw new CommandUsageException(
-            cmd.Subs.Count > 0
-                ? $"unknown sub command or action '{head}' for command '{cmd.Path}'"
-                : $"unknown action '{head}' for command '{cmd.Path}'", cmd);
+    // index 指向命令路径之后第一个尚未消费的词。只有显式动作名会推进它。
+    private static ActionInfo PickAction(CommandInfo cmd, Context ctx, ref int index)
+    {
+        // 命令本身已经唯一确定默认动作；后面的词全是输入，即使恰好与方法同名。
+        if (cmd.IsSole) return cmd.Actions[0];
+
+        var nextWord = index < ctx.Args.Count ? ctx.Args[index] : null;
+        if (nextWord is null) return RequireDefaultAction(cmd);
+        // 选项标志着参数已经开始，留给绑定器，不从后面再找动作词。
+        if (IsOption(nextWord)) return RequireDefaultAction(cmd);
+
+        // 有裸词就是在点名动作；名字不对要报错，不能退回默认动作。
+        var action = RequireNamedAction(cmd, nextWord);
+        index++;
+        return action;
+    }
+
+    private static ActionInfo RequireDefaultAction(CommandInfo cmd)
+    {
+        var action = cmd.Actions.FirstOrDefault(a => a.Default);
+        if (action is not null) return action;
+
+        var message = cmd.Subs.Count == 0
+            ? $"command '{cmd.Path}' requires an action"
+            : $"command '{cmd.Path}' requires a sub command or an action";
+        throw new CommandUsageException(message, cmd);
+    }
+
+    private static ActionInfo RequireNamedAction(CommandInfo cmd, string word)
+    {
+        var action = cmd.FindNamedAction(word);
+        if (action is not null) return action;
+
+        var message = cmd.Subs.Count == 0
+            ? $"unknown action '{word}' for command '{cmd.Path}'"
+            : $"unknown sub command or action '{word}' for command '{cmd.Path}'";
+        throw new CommandUsageException(message, cmd);
+    }
+
+    private static bool IsOption(string word)
+    {
+        return word.StartsWith("--", StringComparison.Ordinal);
     }
 
     private static Assembly ResolveAssembly(CommandInfo cmd)
@@ -83,10 +126,7 @@ internal static partial class Runner
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 
-    // 执行侧按扫描侧同一口径换回方法:public 实例、声明在本类、带 [Action] 注解、名字精确相等
-    //(名字与 ActionInfo 来自同一份 dll,不须忽略大小写)。没标 [Action] 的同名重载、静态同名
-    // 方法、基类同名方法都不领——help 的参数表按注解方法生成,绑定的必须是同一个方法。
-    // 注解查找显式 inherit: false 钉死:[Action] 不继承,基类标的不会落到派生类方法上
+    // 名字来自同一份程序集，按原拼写匹配；同名的两个动作靠 [Action] 的默认标记区分。
     private static MethodInfo ResolveMethod(Command instance, ActionInfo action)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
@@ -94,7 +134,7 @@ internal static partial class Runner
                    .GetMethods(flags)
                    .FirstOrDefault(m =>
                        m.Name == action.Name
-                       && m.GetCustomAttribute<ActionAttribute>(false) is not null)
+                       && m.GetCustomAttribute<ActionAttribute>(false)?.Default == action.Default)
                ?? throw new Exception(
                    $"action method '{action.Name}' not found on '{instance.GetType().FullName}'");
     }
@@ -127,42 +167,5 @@ internal static partial class Runner
             ExceptionDispatchInfo.Capture(e.InnerException).Throw();
             throw; // 不会执行到
         }
-    }
-
-
-    // 逐词下钻:第一个裸词是命令,后面连续对上子命令名的词逐级往下吃,返回最后落定的节点
-    private static CommandInfo FindCommand(Context ctx)
-    {
-        // 零词 = 没问任何事,默认给 help 的根清单
-        //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
-        var command = ctx.PopWord() ?? HelpCommand;
-
-        // 未知命令 = 用法错;没有具体命令,附不了用法页
-        if (!ctx.Commands.TryGetValue(command, out var cmd))
-            throw new UsageException($"unknown command '{command}'");
-        // 逐词吃头，下钻到最深一级命令/子命令；剩下的词留给 PickAction 认动作
-        // 用来支持: aix admin sys info 这种无限层级的命令风格
-        // 在上面例子中 admin, sys 都是 Command, info 是 action
-        while (
-            ctx.PeekWord() is { } head
-            && cmd.Subs.FirstOrDefault(s =>
-                string.Equals(s.Name, head, NoCase)
-            ) is { } sub
-        )
-        {
-            ctx.PopWord();
-            cmd = sub;
-        }
-
-        // 因为最终被执行的必须是 [Command] 类的某个具体 [Action] 方法
-        // 如果挑选出来的 [Command] 没有 [Action] 方法，则会无法执行
-        // 所以这里要判断挑选出来的 [Command] 的 Action 数量，进行前置判断
-        if (cmd.Actions.Count != 0) return cmd;
-
-        var message = ctx.PeekWord() is { } word
-            ? $"unknown sub command '{word}' for command '{cmd.Path}'"
-            : $"command '{cmd.Path}' requires a sub command";
-
-        throw new CommandUsageException(message, cmd);
     }
 }

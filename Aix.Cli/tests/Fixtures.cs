@@ -9,16 +9,8 @@ namespace Aix.Cli.Tests;
 public static class Fixtures
 {
     [Command("start-demo", Desc = "演示命令")]
-    public sealed class CmdFull : Command
+    public sealed class CmdFull(Context ctx) : Command(ctx)
     {
-        public CmdFull(Context ctx) : base(ctx)
-        {
-            // 命令自己的简写：#42 转成 --userid=42，后面的动作词仍由 Runner 解析。
-            if (ctx.PeekWord() is not { } word || !word.StartsWith('#')) return;
-            if (word.Length == 1) throw new UsageException("expected user id after '#'");
-            ctx.PopWord();
-            ctx.AddOption("userid", word[1..]);
-        }
 
         [Action(true, Desc = "默认动作")]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
@@ -129,12 +121,8 @@ public static class Fixtures
         [Command("leaf-b", Parent = typeof(Group))]
         public sealed class LeafB(Context ctx) : Command(ctx)
         {
-            [Action(true)]
-            public int Run()
-            {
-                WriteLine("leaf-b run");
-                return 0;
-            }
+            [Action(true, Raw = true)]
+            public int Run(string[] args) => PrintArguments(args);
         }
     }
 
@@ -142,7 +130,7 @@ public static class Fixtures
     [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
     public sealed class Parented(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(false)]
         public int Run()
         {
             WriteLine("parented run");
@@ -150,7 +138,7 @@ public static class Fixtures
         }
     }
 
-    internal sealed class DerivedContext(string[] args, IEnumerable<CommandInfo> commands) : Context(args, commands);
+    internal sealed class DerivedContext(string[] args, Dictionary<string, CommandInfo> commands) : Context(args, commands);
 
     // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
     // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
@@ -168,18 +156,20 @@ public static class Fixtures
             throw new InvalidOperationException("wrong constructor");
         }
 
-        [Action(true)]
+        [Action(false)]
         public int Run()
         {
             return 0;
         }
     }
 
-    // 同名重载夹具:[Action] 只标在带参重载上——同名无参重载与静态同名方法都不是动作,
-    // 扫描侧忽略它们,执行侧也按注解挑方法
+    // 两个同名动作靠默认标记区分，未标注的重载不参与扫描和执行。
     [Command("overload")]
     public sealed class CmdOverload(Context ctx) : Command(ctx)
     {
+        public int Run(bool helper) => throw new InvalidOperationException("not an action");
+
+        [Action(true)]
         public int Run()
         {
             WriteLine("plain run");
@@ -191,12 +181,22 @@ public static class Fixtures
             return 0;
         }
 
-        [Action(true, Desc = "带参重载才是动作")]
+        [Action(false, Desc = "显式动作")]
         public int Run(int x)
         {
             WriteLine($"run x={x}");
             return 0;
         }
+    }
+
+    [Command("case-demo")]
+    public sealed class CmdCaseOverload(Context ctx) : Command(ctx)
+    {
+        [Action(false)]
+        public int RUN(int x) => x;
+
+        [Action(true)]
+        public int Run() => 0;
     }
 
     // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
@@ -222,10 +222,24 @@ public static class Fixtures
         }
     }
 
+    // 一行一个带界标的参数：空串、重复值和参数边界都可在输出里断言。
+    private static int PrintArguments(string[] args)
+    {
+        foreach (var arg in args) Command.WriteLine($"[{arg}]");
+        return Command.Ok;
+    }
+
     // 退出码夹具:动作返回的 int / Task<int> 就是退出码,0 以外的值原样往上传
     [Command("exit-demo", Desc = "退出码")]
     public sealed class CmdExit(Context ctx) : Command(ctx)
     {
+        // Forward 是显式动作；选中后才把后续词原样交给它。
+        [Action(false, Raw = true)]
+        public int Forward(string[] args) => PrintArguments(args);
+
+        [Action(false)]
+        public int Bound(string[] args) => PrintArguments(args);
+
         [Action(false)]
         public int Seven()
         {
@@ -243,6 +257,15 @@ public static class Fixtures
     [Command("gate-demo", Desc = "二选一")]
     public sealed class Gate(Context ctx) : Command(ctx)
     {
+        [Action(false, Raw = true)]
+        public int Kick(string[] args)
+        {
+            if (args is not [var id] || !id.StartsWith('#') || id.Length == 1)
+                throw new UsageException("expected user id after '#'");
+            WriteLine($"kickoff {id[1..]}");
+            return Ok;
+        }
+
         [Action(false, Desc = "动作甲")]
         public int Alpha()
         {
@@ -271,8 +294,12 @@ public static class Fixtures
 
     // 三层嵌套:下钻循环要走第二轮(根 → mid-demo → leaf-d)
     [Command("deep-demo", Desc = "三层")]
-    public static class Deep
+    public sealed class Deep(Context ctx) : Command(ctx)
     {
+        // Forward 与子命令并列，两条路径都要点名。
+        [Action(false, Raw = true)]
+        public int Forward(string[] args) => PrintArguments(args);
+
         [Command("mid-demo", Desc = "中层")]
         public static class Mid
         {

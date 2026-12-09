@@ -1,7 +1,7 @@
 ﻿namespace Aix.Cmd;
 
 // 将一个类标记为命令类:命令名必填,get-only 堵死命名参数二次赋值。
-// 类里的 [Action] 方法即命令的动作,方法参数即命令行选项。
+// 类里的 [Action] 方法即命令的动作；除 Raw 动作外，方法参数即命令行选项。
 // 子命令两条来路(可以并存):
 //   嵌套——子命令类声明在父命令类的身体里(同一个 dll 内);
 //   Parent——显式指认父命令类,跨 dll 把命令挂到别的 dll 声明的树下(父命令得开放扩展,见 Extensible)。
@@ -49,13 +49,16 @@ public sealed class CommandAttribute(string name) : Attribute
     public const bool DefaultExtensible = true;
 }
 
-// 将一个 [Command] 类的方法标记为 action:命令路径后的首词按方法名匹配(忽略大小写);
-// 构造参数标记是否默认动作——默认动作每类至多一个,裸调用(不带动作词)时执行
+// 每个命令最多声明一个默认动作，由命令路径直接选中；只有非默认动作按方法名点选（忽略大小写）。
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class ActionAttribute(bool def) : Attribute
 {
     // 标记是否该方法是 command 的默认 action
     public bool Default { get; } = def;
+
+    // 原样接收动作之后的所有词，不按选项绑定。方法必须恰有一个 string[] 参数。
+    // 若同时标为默认，必须是本命令唯一的动作，且不能有子命令；否则尾参可能被误认成路径。
+    public bool Raw { get; set; }
 
     // action 描述
     public string Desc { get; set; } = "";

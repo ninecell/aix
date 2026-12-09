@@ -1,4 +1,4 @@
-﻿using global::Aix.Cmd;
+﻿using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
@@ -19,7 +19,8 @@ internal static partial class Discover
     // 命令名可以在不同父节点下重复,留给 BuildTree 按层级检查)。
     // 认得出的进表,认不出的不抛:每条问题(一行)记进 problems,调用方扫完全部程序集再决定怎么报。
     // 收集表跨程序集共用:一个类全名只能有一条,再出现只能来自另一个程序集,记一条问题
-    public static void Scan(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands, List<string> problems)
+    public static void Scan(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands,
+        List<string> problems)
     {
         foreach (var type in types)
         {

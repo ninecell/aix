@@ -119,11 +119,26 @@ public sealed class VoidAction(Context ctx) : Command(ctx)
     }
 }
 
+// Raw 只接收一个 string[]，既不转换其他数组，也不能混入普通选项。
+[Command("raw-type-demo")]
+public sealed class RawType(Context ctx) : Command(ctx)
+{
+    [Action(true, Raw = true)]
+    public int Run(int[] args) => 0;
+}
+
+[Command("raw-extra-demo")]
+public sealed class RawExtra(Context ctx) : Command(ctx)
+{
+    [Action(false, Raw = true)]
+    public int Run(string[] args, bool verbose) => 0;
+}
+
 // 同名动作(重载):命令行分不出
 [Command("dup-action-demo")]
 public sealed class DupActions(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(false)]
     public int Run() => 0;
 
     [Action(false)]
@@ -134,7 +149,7 @@ public sealed class DupActions(Context ctx) : Command(ctx)
 [Command("dup-case-action-demo")]
 public sealed class DupCaseActions(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(false)]
     public int Run() => 0;
 
     [Action(false)]
@@ -150,6 +165,23 @@ public sealed class TwoDefaults(Context ctx) : Command(ctx)
 
     [Action(true)]
     public int Alpha() => 0;
+}
+
+// 显式动作也重名时，仍先报多个默认动作，不能按同名合并两个默认重载。
+[Command("overloaded-defaults-demo")]
+public sealed class OverloadedDefaults(Context ctx) : Command(ctx)
+{
+    [Action(false)]
+    public int Show() => 0;
+
+    [Action(false)]
+    public int Show(int x) => 0;
+
+    [Action(true)]
+    public int Run() => 0;
+
+    [Action(true)]
+    public int Run(int x) => 0;
 }
 
 // 仅大小写不同的参数名:--key 不分大小写,抢同一个键

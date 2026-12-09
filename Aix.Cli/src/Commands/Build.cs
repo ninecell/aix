@@ -5,15 +5,13 @@ using Aix.Cmd;
 
 namespace Aix.Cli.Commands;
 
-[Command(Build.Name, Desc = "build with dotnet; arguments after 'build' are passed to dotnet build (see 'aix build --help')", Extensible = false)]
+[Command("build", Desc = "build with dotnet; arguments after 'build' are passed to dotnet build (see 'aix build --help')", Extensible = false)]
 internal sealed class Build(Context ctx) : Command(ctx)
 {
-    internal const string Name = "build";
-
-    [Action(true)]
-    public async Task<int> Run()
+    [Action(true, Raw = true)]
+    public async Task<int> Run(string[] args)
     {
-        using var process = new Process { StartInfo = StartInfo(Context.Args.Skip(1), DateTime.Now) };
+        using var process = new Process { StartInfo = StartInfo(args, DateTime.Now) };
         if (!StartFromPath(process))
         {
             WriteError("aix: cannot find dotnet on PATH; install the .NET SDK to build projects");

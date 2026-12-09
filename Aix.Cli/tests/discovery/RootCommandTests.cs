@@ -18,11 +18,10 @@ public class RootCommandTests
     {
         var roots = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
         var first = Node("demo", "Ns.A", "asm");
-        Discover.MergeRoots(roots, [first]);
+        Discover.Merge(roots, new() { [first.Name] = first });
 
-        // 同一批里再给一次、另一批里再给一次,都一样
-        Discover.MergeRoots(roots, [Node("demo", "Ns.A", "asm"), Node("demo", "Ns.A", "asm")]);
-        Discover.MergeRoots(roots, [Node("demo", "Ns.A", "asm")]);
+        // 另一份命令表里再次出现相同身份，保留原先的对象
+        Discover.Merge(roots, new() { ["demo"] = Node("demo", "Ns.A", "asm") });
 
         Assert.Single(roots);
         Assert.Same(first, roots["demo"]);
@@ -32,10 +31,10 @@ public class RootCommandTests
     public void 登记_同名不同命令报错_与建树的重名报错同一句()
     {
         var roots = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
-        Discover.MergeRoots(roots, [Node("demo", "Ns.A", "asm")]);
+        Discover.Merge(roots, new() { ["demo"] = Node("demo", "Ns.A", "asm") });
 
         // 名字仅大小写不同、类和程序集都不同:重名。名字取 ordinal 小的拼写,类名排好
-        var e = Assert.Throws<Exception>(() => Discover.MergeRoots(roots, [Node("Demo", "Ns.B", "other")]));
+        var e = Assert.Throws<Exception>(() => Discover.Merge(roots, new() { ["Demo"] = Node("Demo", "Ns.B", "other") }));
         Assert.Equal("duplicate command 'Demo' found in Ns.A and Ns.B", e.Message);
     }
 

@@ -1,4 +1,4 @@
-using global::Aix.Cmd;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
@@ -10,29 +10,23 @@ internal static class Usage
 {
     public static string Build(CommandInfo cmd, string program)
     {
-        // 整条命令就是单个默认动作(Sole):动作词永远不用敲,不占 Usage 行的位、
-        // 不列动作节(没有可挑的,列了只有噪音);
-        // 命令没写 Desc 时拿动作的 Desc 顶上——单动作命令的说明通常写在动作上
-        var sole = cmd.Sole;
+        var def = cmd.Actions.FirstOrDefault(a => a.Default);
+        var named = cmd.Actions.Where(a => !a.Default).ToArray();
+        var lines = CommandSyntax(cmd, program, def, named);
 
-        // Usage 行的下一个词:叶子命令是动作;分组节点可能是子命令也可能是动作,两边都写
-        var next = "";
-        if (cmd.Subs.Count > 0)
-            next = cmd.Actions.Count > 0 ? "<sub command or action>" : "<sub command>";
-        else if (!sole)
-            next = "<action>";
-        var lines = new List<string?>
-            { next == "" ? $"Usage: {program} {cmd.Path} [options]" : $"Usage: {program} {cmd.Path} {next} [options]" };
-
-        var desc = cmd.Desc;
-        if (desc == "" && sole) desc = cmd.Actions[0].Desc;
-        if (desc != "") lines.Add(desc);
+        if (cmd.Desc != "") lines.Add(cmd.Desc);
+        // 默认动作没有动作词；混合节点单列说明，独占叶节点则沿用命令摘要的位置。
+        if (def is not null && def.Desc != "")
+        {
+            if (!cmd.IsSole) lines.Add($"Default: {def.Desc}");
+            else if (def.Desc != cmd.Desc) lines.Add(def.Desc);
+        }
 
         // 子命令与动作两节共用一列宽(描述起点上下对齐):全表最宽 + 两格空隙,
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
         var nameWidth = cmd.Subs.Select(s => s.Name)
-            .Concat(cmd.Actions.Select(a => a.Name))
-            .Max(Display.Width) + 2;
+            .Concat(named.Select(a => a.Name))
+            .Select(Display.Width).DefaultIfEmpty().Max() + 2;
 
         // 分组节点先列子命令;不带动作的分组节点(纯 static 容器)没有 Actions 节
         if (cmd.Subs.Count > 0)
@@ -42,11 +36,11 @@ internal static class Usage
             lines.AddRange(cmd.Subs.Select(s => Row(s.Name, s.Desc, nameWidth)));
         }
 
-        if (cmd.Actions.Count > 0 && !sole)
+        if (named.Length > 0)
         {
             lines.Add(null);
             lines.Add("Actions:");
-            lines.AddRange(cmd.Actions.Select(a => Row(a.Name, a.Desc, nameWidth)));
+            lines.AddRange(named.Select(a => Row(a.Name, a.Desc, nameWidth)));
         }
 
         // 选项挂在动作身上(方法参数),有参数的动作各给一段;
@@ -56,7 +50,7 @@ internal static class Usage
             lines.Add(null);
             lines.Add(cmd.Actions.Count == 1
                 ? "Options:"
-                : $"Options for '{program} {cmd.Path} {a.Name}':");
+                : $"Options for '{program} {ActionPath(cmd, a)}':");
             lines.AddRange(OptionLines(a));
         }
 
@@ -67,7 +61,7 @@ internal static class Usage
     // Usage 行直接落到动作,选项节不带 "for ..." 前缀
     public static string Build(CommandInfo cmd, ActionInfo action, string program)
     {
-        var lines = new List<string?> { $"Usage: {program} {cmd.Path} {action.Name} [options]" };
+        var lines = new List<string?> { $"Usage: {program} {ActionPath(cmd, action)} {TailSyntax(action.Raw)}" };
         if (action.Desc != "") lines.Add(action.Desc);
 
         if (action.Args.Count <= 0) return string.Join(Environment.NewLine, lines);
@@ -76,6 +70,32 @@ internal static class Usage
         lines.AddRange(OptionLines(action));
 
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string ActionPath(CommandInfo cmd, ActionInfo action) =>
+        action.Default ? cmd.Path : $"{cmd.Path} {action.Name}";
+
+    private static List<string?> CommandSyntax(CommandInfo cmd, string program, ActionInfo? def, ActionInfo[] named)
+    {
+        var prefix = $"Usage: {program} {cmd.Path}";
+        var lines = new List<string?>();
+        if (def is not null) lines.Add($"{prefix} {TailSyntax(def.Raw)}");
+        // 子命令可能还有下一级、动作或原样尾参；不能用本层的动作语法描述它。
+        if (cmd.Subs.Count > 0) lines.Add($"{prefix} <sub command> ...");
+        if (named.Length == 0) return lines;
+
+        if (named.Any(a => a.Raw))
+        {
+            foreach (var action in named)
+                lines.Add($"{prefix} {action.Name} {TailSyntax(action.Raw)}");
+        }
+        else lines.Add($"{prefix} <action> [options]");
+        return lines;
+    }
+
+    private static string TailSyntax(bool raw)
+    {
+        return raw ? "[arguments...]" : "[options]";
     }
 
     // 一行两列:两格缩进 + 左列垫到全表列宽;右列为空时左侧不再垫尾随空格

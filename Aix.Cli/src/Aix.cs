@@ -1,15 +1,14 @@
 using System.Reflection;
 using Aix.Alc;
 using Aix.Cli.Runtime;
-using Aix.Cli.Commands;
 using Aix.Cmd;
 
 namespace Aix.Cli;
 
 // aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 // 按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-// Run 负责准备和兜底：自加载 aix.dll 里的命令，按需扫描部署目录，再把本次命令表和输入交给 Context，
-// 然后交给 Runner：逐词吃头下钻到命令/子命令 → 创建 → 挑动作 → 绑参数 → 执行，输出经 Command.WriteError 写到控制台；
+// Run 负责准备和兜底：自加载 aix.dll 里的命令，扫描部署目录，再把本次命令表和输入交给 Context，
+// 然后交给 Runner：逐词吃头下钻到命令/子命令 → 挑动作 → 创建 → 绑参数 → 执行，输出经 Command.WriteError 写到控制台；
 // 过程中抛出的用法错、运行错都回到 Run 里，收口成一行错误和退出码。
 internal static class Aix
 {
@@ -22,8 +21,8 @@ internal static class Aix
     // option: 使用 -- 前缀, 同键可重复, 重复即数组 (如 --items=a --items=b)
     // command: 无前缀的单词
     // 例子:
-    // aix server --name=game start
-    // aix help server start (help 的路径词由 help 自己在构造时转成 --commands 选项,最后一段可以是动作)
+    // aix server start --name=game
+    // aix help server start (help 自己解释目标路径，最后一段可以是动作)
     public static Task<int> Main(string[] args)
     {
         Logo.Print();
@@ -73,19 +72,13 @@ internal static class Aix
 
     internal static Context CreateContext(string[] args)
     {
-        var commandIndex = Array.FindIndex(args, a => !a.StartsWith("--", StringComparison.Ordinal));
-        var isBuild = commandIndex >= 0 && string.Equals(args[commandIndex], Build.Name, StringComparison.OrdinalIgnoreCase);
-        // 构建参数由 dotnet 解析；把选项放在 build 前属于用法错，应在部署扫描前报告。
-        if (isBuild && commandIndex != 0)
-            throw new UsageException("specify 'build' before its arguments");
-
         var roots = SelfLoad();
-        if (!isBuild && !Help.IsBuildHelp(args)) Discover.MergeRoots(roots, DiscoverCommands().Values);
-        return new Context(args, roots.Values, isBuild ? 1 : args.Length);
+        Discover.Merge(roots, DiscoverCommands());
+        return new Context(args, roots);
     }
 
     // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
-    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 Discover.MergeRoots)。
+    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 Discover.Merge)。
     // 用扫描侧同一个 BuildTree 建树,完整路径(Path)在建树时回填。
     // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径。
     // aix 自己的命令违反契约是 aix 自身的错:Resolve 抛了直接冒到 Run 收口,不进扫描的问题单子

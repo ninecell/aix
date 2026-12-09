@@ -28,14 +28,16 @@ public class UsageTests
     [Fact]
     public void 整页_程序名用调用方给的()
     {
-        // 多动作叶子命令:Usage 行落到 <action>;选项按动作分段,节头带"程序名 路径 动作名"
-        var page = Usage.Build(Node(typeof(Fixtures.CmdFull)), "mytool");
-        Assert.StartsWith("Usage: mytool start-demo <action> [options]", page);
+        var cmd = Node(typeof(Fixtures.CmdFull));
+        var page = Usage.Build(cmd, "mytool");
+        Assert.StartsWith("Usage: mytool start-demo [options]" + Environment.NewLine +
+                          "Usage: mytool start-demo <action> [options]", page);
+        Assert.Contains("Options for 'mytool start-demo':", page);
         Assert.Contains("Options for 'mytool start-demo Kickoff':", page);
+        Assert.DoesNotContain("Run", page);
 
-        // 换个程序名只是换了一个词
-        Assert.StartsWith("Usage: aix start-demo <action> [options]",
-            Usage.Build(Node(typeof(Fixtures.CmdFull)), "aix"));
+        // 换个程序名只是换了一个词，包括默认动作和具名动作的选项节头。
+        Assert.Equal(page.Replace("mytool", "aix"), Usage.Build(cmd, "aix"));
     }
 
     [Fact]
@@ -55,21 +57,107 @@ public class UsageTests
             Usage.Build(Node(typeof(Fixtures.CmdWords)), "mytool").Split(Environment.NewLine));
     }
 
+    [Theory]
+    [InlineData(false, "[options]")]
+    [InlineData(true, "[arguments...]")]
+    public void 整页_单默认动作保留不同描述_相同描述只显示一次(bool raw, string tail)
+    {
+        var action = new ActionInfo("Run", "Action details", []) { Default = true, Raw = raw };
+        var cmd = new CommandInfo("tool", "Tool", "Command summary", [action]);
+        var usage = $"Usage: a tool {tail}";
+        Assert.Equal([usage, "Command summary", "Action details"], Usage.Build(cmd, "a").Split(Environment.NewLine));
+
+        var same = new CommandInfo("tool", "Tool", action.Desc, [action]);
+        Assert.Equal([usage, "Action details"], Usage.Build(same, "a").Split(Environment.NewLine));
+    }
+
     [Fact]
     public void 整页_Usage行按节点形状落下个词()
     {
-        // 多动作叶子 → <action>;分组节点 → <sub command>(不带动作)或 <sub command or action>(带动作)
-        Assert.StartsWith("Usage: a start-demo <action> [options]",
-            Usage.Build(Node(typeof(Fixtures.CmdFull)), "a"));
-        Assert.StartsWith("Usage: a group-demo <sub command> [options]",
+        // 没有默认动作的叶子只能选具名动作；纯分组只能下钻。
+        Assert.StartsWith("Usage: a no-default <action> [options]",
+            Usage.Build(Node(typeof(Fixtures.CmdNoDefault)), "a"));
+        Assert.StartsWith("Usage: a group-demo <sub command> ...",
             Usage.Build(Node(typeof(Fixtures.Group)), "a"));
-        Assert.StartsWith("Usage: a mixed-demo <sub command or action> [options]",
-            Usage.Build(Node(typeof(Fixtures.Mixed)), "a"));
+        // 默认动作不占一个路径词；这一级除了命令本身只可选子命令。
+        Assert.Equal(
+            [
+                "Usage: a mixed-demo [options]",
+                "Usage: a mixed-demo <sub command> ...",
+                "混合",
+                "Default: 容器自己的动作",
+                "",
+                "Sub Commands:",
+                "  inner  内层"
+            ],
+            Usage.Build(Node(typeof(Fixtures.Mixed)), "a").Split(Environment.NewLine));
 
         // 分组节点有子命令一节;纯分组(不带动作)没有 Actions 节
         var group = Usage.Build(Node(typeof(Fixtures.Group)), "a");
         Assert.Contains("Sub Commands:", group);
         Assert.DoesNotContain("Actions:", group);
+    }
+
+    [Fact]
+    public void 整页_有子命令和具名动作时默认方法名不参与列表和列宽()
+    {
+        var def = new ActionInfo("VeryLongInternalMethod", "check status", []) { Default = true };
+        var cmd = new CommandInfo("tool", "Tool", "", [def, new ActionInfo("Stop", "stop tool", [])])
+        {
+            Subs = [new CommandInfo("child", "Child", "child tool", [def])]
+        };
+        Assert.Equal(
+            [
+                "Usage: a tool [options]",
+                "Usage: a tool <sub command> ...",
+                "Usage: a tool <action> [options]",
+                "Default: check status",
+                "",
+                "Sub Commands:",
+                "  child  child tool",
+                "",
+                "Actions:",
+                "  Stop   stop tool"
+            ],
+            Usage.Build(cmd, "a").Split(Environment.NewLine));
+    }
+
+    [Fact]
+    public void Raw动作页显示尾参而非选项_整命令页保留动作自己的用法说明()
+    {
+        var raw = new ActionInfo("Forward", "Pass each argument through unchanged.", []) { Default = true, Raw = true };
+        var cmd = new CommandInfo("tool", "Tool", "Run tool", [raw]);
+        Assert.Equal(
+            ["Usage: a tool [arguments...]", "Run tool", raw.Desc],
+            Usage.Build(cmd, "a").Split(Environment.NewLine));
+
+        var mixed = new CommandInfo("tool", "Tool", "", [raw, new ActionInfo("Other", "", [])]);
+        Assert.Equal($"Usage: a tool [arguments...]{Environment.NewLine}{raw.Desc}",
+            Usage.Build(mixed, raw, "a"));
+        Assert.Equal("Usage: a tool Other [options]", Usage.Build(mixed, mixed.Actions[1], "a"));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void 混合动作整页分别列出尾参语法_默认动作永远不占路径词(bool typedDefault, bool hasChild)
+    {
+        var raw = new ActionInfo("Forward", "", []) { Raw = true, Default = !typedDefault };
+        var typed = new ActionInfo("Run", "", []) { Default = typedDefault };
+        var cmd = new CommandInfo("tool", "Tool", "", [raw, typed])
+            { Path = "parent tool", Subs = hasChild ? [new CommandInfo("child", "Child", "", [typed])] : [] };
+
+        var expected = new List<string>
+        {
+            typedDefault ? "Usage: a parent tool [options]" : "Usage: a parent tool [arguments...]"
+        };
+        if (hasChild) expected.Add("Usage: a parent tool <sub command> ...");
+        expected.Add(typedDefault ? "Usage: a parent tool Forward [arguments...]" : "Usage: a parent tool <action> [options]");
+        if (hasChild) expected.AddRange(["", "Sub Commands:", "  child"]);
+        expected.AddRange(["", "Actions:", typedDefault ? "  Forward" : "  Run"]);
+        Assert.Equal(expected, Usage.Build(cmd, "a").Split(Environment.NewLine));
     }
 
     [Fact]
@@ -85,6 +173,12 @@ public class UsageTests
         Assert.DoesNotContain("Options for", page);
         Assert.Contains("--userid", page);
         Assert.Contains("(int, required)", page);
+
+        var defaultPage = Usage.Build(cmd, cmd.Actions.Single(a => a.Default), "mytool");
+        Assert.StartsWith("Usage: mytool start-demo [options]" + Environment.NewLine, defaultPage);
+        Assert.Contains("--node", defaultPage);
+        Assert.DoesNotContain("Run", defaultPage);
+        Assert.DoesNotContain("--userid", defaultPage);
     }
 
     [Fact]

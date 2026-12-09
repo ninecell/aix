@@ -12,9 +12,15 @@
 
 2026-11-02 记录,源自 demo 观察场的重复 dll 发现与打包一致性讨论。
 
+## 命令行顺序
+
+先写命令路径，再写动作，最后写该动作的参数。例如 `aix server start --name=game` 合法，`aix server --name=game start` 不合法。无参数运行 `aix` 显示根帮助。默认动作没有动作词：`aix version` 会调用 `Print()`，`aix version Print` 则是多给了一个参数。只有非默认动作按方法名点选。一旦开始填写参数，就不再回头选择其他动作或子命令。
+
+普通动作按方法签名绑定选项；重复的键可绑定数组。`[Action(false, Raw = true)]` 的动作声明一个 `string[]` 参数，接收动作词之后未经转换的所有参数。原样动作若标为默认，必须是唯一动作且没有子命令；此时命令词后的一切都是数据，例如 `aix build Run` 把 `Run` 原样传给 dotnet，并不是在点选 C# 方法。`aix help server start` 中的 `server start` 就是 Help 的输入。
+
 ## `aix build`（已实现）
 
-从业务源码目录执行 `aix build`，或显式指定目标，例如 `aix build Game.slnx -c Release -p:BuildNumber=37`。`build` 必须是第一个参数；其后的参数原样交给 PATH 上的 `dotnet build`，由 dotnet 选择工程、解释选项并返回退出码。构建不扫描部署 DLL。
+从业务源码目录执行 `aix build`，或显式指定目标，例如 `aix build Game.slnx -c Release -p:BuildNumber=37`。`build` 必须是第一个参数；其后的参数原样交给 PATH 上的 `dotnet build`，由 dotnet 选择工程、解释选项并返回退出码。命令分发前照常扫描 DLL；源码目录中残留的损坏文件或重复程序集也会导致扫描失败。
 
 子进程未设置 `BuildNumber` 时，aix 取启动构建时的本地小时、分钟和秒相加作为默认值（0–141，可以重复）。项目可以读取 `$(BuildNumber)`；已设置的环境值或显式 MSBuild 属性仍生效。`aix help build` 看 aix 的用法，`aix build --help` 看 dotnet 的选项。
 

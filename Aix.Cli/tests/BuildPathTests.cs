@@ -1,3 +1,4 @@
+using Aix.Alc;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -14,6 +15,7 @@ public class BuildPathTests
         using var error = new StringWriter();
         try
         {
+            Assemblies.Clear();
             Environment.CurrentDirectory = source.FullName;
             Console.SetError(error);
             var name = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
@@ -31,6 +33,7 @@ public class BuildPathTests
             File.WriteAllText("probe.proj", """
                 <Project DefaultTargets="Build"><Target Name="Build"><Touch Files="built" AlwaysCreate="true" /></Target></Project>
                 """);
+            Assemblies.Clear();
             Environment.SetEnvironmentVariable("PATH", prefix + previousPath);
             Assert.Equal(0, await Aix.Run(["build", "probe.proj", "--no-restore"]));
             Assert.True(File.Exists("built"));
@@ -40,6 +43,7 @@ public class BuildPathTests
             Environment.SetEnvironmentVariable("PATH", previousPath);
             Console.SetError(previousError);
             Environment.CurrentDirectory = previousDir;
+            Assemblies.Clear();
             source.Delete(true);
         }
     }
