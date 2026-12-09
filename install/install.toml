@@ -1,0 +1,38 @@
+# aix 的安装脚本(install.ps1、install.sh)靠这个文件知道:要拿哪些文件、每个文件的校验值是多少。
+#
+# 这是仓库里的样例。发版时由发版的步骤改写它(换成当次的文件名和算出来的校验值),
+# 再和两个脚本一起拷到内网仓库。
+#
+# 怎么写:
+# - 文件名相对于本文件所在的目录,用 / 分隔。脚本按自己所在的目录找,所以这里不写内网地址。
+# - 键是"东西.平台.字段"三段:
+#     aix.<平台>.file / .sha512                    aix 的安装包和它的 SHA512(Secure Hash Algorithm,512 位)校验值
+#     dotnet.runtime.<平台>.file / .sha512         .NET 运行时的安装包和它的 SHA512 校验值(aix 跑起来只要这个)
+#     dotnet.sdk.<平台>.version / .file / .sha512  .NET SDK(Software Development Kit)的版本号、安装包和 SHA512 校验值(开发机装,脚本加 -Sdk 或 --sdk)
+# - 平台只有四种:win-x64、win-arm64、linux-x64、linux-arm64。哪个平台没有包,就不写它的键,
+#   脚本会报 "install.toml has no ..." 然后退出。
+# - 两个脚本只认"一行一个 键 = "值""这一种写法,不认 [段]、数组、多行字符串。
+# - SDK 的版本号跟仓库根目录 global.json 里的一致。
+# - .NET 四个文件的校验值取自微软官方的 .sha512 文件(2026-12-08 取的)。
+#   换 .NET 版本时到 https://builds.dotnet.microsoft.com/dotnet/Runtime/<版本>/ 和
+#   https://builds.dotnet.microsoft.com/dotnet/Sdk/<版本>/ 重新取。
+
+aix.win-x64.file = "aix-win-x64-<version>.zip"
+aix.win-x64.sha512 = "<SHA512 of the file, 128 hex characters>"
+
+aix.linux-x64.file = "aix-linux-x64-<version>.tar.gz"
+aix.linux-x64.sha512 = "<SHA512 of the file, 128 hex characters>"
+
+dotnet.runtime.win-x64.file = "dotnet/dotnet-runtime-10.0.11-win-x64.exe"
+dotnet.runtime.win-x64.sha512 = "694e0e0af26b2b8949b8eda8a3831ab31aeac79797d43d6ff8c8798eae642c0904852e641c47329d7d893408f25feab1530ca2b7a0c6ed0d991e0113466a4bf9"
+
+dotnet.runtime.linux-x64.file = "dotnet/dotnet-runtime-10.0.11-linux-x64.tar.gz"
+dotnet.runtime.linux-x64.sha512 = "64c77a5f98d6dfc63393ed5d2fed47c2855c7cdd4322008b3b13e1d0b710aefc1fba7e56612f25f7e8a2b1b6cef5cf77cb3a834ff3685e723ad286703c3396d8"
+
+dotnet.sdk.win-x64.version = "10.0.400"
+dotnet.sdk.win-x64.file = "dotnet/dotnet-sdk-10.0.400-win-x64.exe"
+dotnet.sdk.win-x64.sha512 = "fb86b8fa66db46f9caa696fcde2f2d040ea8bd61264c040e11ff716160693961993b10df8a346dd3dac9a8b72939e3e632d9a6f519de02c99d84cd6f7df500dc"
+
+dotnet.sdk.linux-x64.version = "10.0.400"
+dotnet.sdk.linux-x64.file = "dotnet/dotnet-sdk-10.0.400-linux-x64.tar.gz"
+dotnet.sdk.linux-x64.sha512 = "1033977dd837150e0814cf0c5d5b17ceb63925fda7ba2158b47258a4bd7c048cf82eac3bc1166f3146f53124a3f5fba09db1de1260d2ce96399860303b404b48"
