@@ -45,24 +45,24 @@ public class DiscoverTests
         return [.. pool.Values];
     }
 
-    // 走 exe 扫描部署目录的同一条路:类型来自 MetadataLoadContext。返回的 CommandInfo 只装字符串,出得了这道门
-    private static (Dictionary<string, CommandInfo> Commands, List<string> Problems) ScanMetadata(
+    // 走 exe 扫描部署目录的同一条路:类型来自 MetadataLoadContext。返回的声明不持有类型对象,出得了这道门
+    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) ScanMetadata(
         string? path = null)
     {
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
         return Scan(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
     }
 
-    private static (Dictionary<string, CommandInfo> Commands, List<string> Problems) Scan(IEnumerable<Type> types)
+    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Scan(IEnumerable<Type> types)
     {
-        var commands = new Dictionary<string, CommandInfo>();
+        var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
         Discover.Scan(types, commands, problems);
         return (commands, problems);
     }
 
     // 合法夹具在收集表里的那一条
-    private static CommandInfo Find(Type type)
+    private static CommandDeclaration Find(Type type)
     {
         return ScanMetadata().Commands[type.FullName!];
     }
@@ -338,7 +338,7 @@ public class DiscoverTests
         // 收集表跨程序集共用:一个类全名只能有一条,再出现只能来自另一个程序集(两份 dll 里写了同一个类)——
         // 记一条问题,留下的是先到的那条。素材只有这一份测试 dll,所以句子两头是同一个程序集名
         var first = ScanMetadata().Commands[typeof(Fixtures.CmdFull).FullName!];
-        var commands = new Dictionary<string, CommandInfo> { [first.Classname] = first };
+        var commands = new Dictionary<string, CommandDeclaration> { [first.Classname] = first };
         var problems = new List<string>();
 
         Discover.Scan([typeof(Fixtures.CmdFull)], commands, problems);
@@ -366,9 +366,9 @@ public class DiscoverTests
         var (commands, problems) = Scan(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
         Assert.Empty(commands);
 
-        // 标了 [Command] 或继承 Command 的类型各一行（含未标注的业务基类），其余类型不记问题。
+        // 读取命令特性或解析基类需要 Aix.Cmd 的类型各报一行（包括没有标注特性的派生上下文）。
         var expected = assembly.GetTypes()
-            .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t))
+            .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t) || t.IsSubclassOf(typeof(Context)))
             .Select(t => $"cannot read type '{t.FullName}' of '{assembly.GetName().Name}': {missing.Message}");
         Assert.Contains(dependency.Name!, missing.Message);
         Assert.Equal(expected.Order(StringComparer.Ordinal), problems.Order(StringComparer.Ordinal));
@@ -384,7 +384,7 @@ public class DiscoverTests
         Assert.Equal(a, b);
         Assert.Equal(a.GetHashCode(), b.GetHashCode());
 
-        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错,见 CliContext.AddCommands);名字、类名同理
+        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错,见 Discover.MergeRoots);名字、类名同理
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.A", "", []) { AsmName = "other" });
         Assert.NotEqual(a, new CommandInfo("demo2", "Ns.A", "", []) { AsmName = "aix" });
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.B", "", []) { AsmName = "aix" });

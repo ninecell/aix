@@ -8,7 +8,7 @@ namespace Aix.Cli;
 
 // aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
 // 按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-// Run 负责准备和兜底：切词（纯词法，在 Context 里做）→ 自加载 aix.dll 里的命令 → 扫描登记 → 发现命令，
+// Run 负责准备和兜底：自加载 aix.dll 里的命令，按需扫描部署目录，再把本次命令表和输入交给 Context，
 // 然后交给 Runner：逐词吃头下钻到命令/子命令 → 创建 → 挑动作 → 绑参数 → 执行，输出经 Command.WriteError 写到控制台；
 // 过程中抛出的用法错、运行错都回到 Run 里，收口成一行错误和退出码。
 internal static class Aix
@@ -32,15 +32,9 @@ internal static class Aix
 
     internal static async Task<int> Run(string[] args)
     {
-        var ctx = new CliContext(args);
         try
         {
-            if (!ctx.IsBuild && string.Equals(ctx.PeekWord(), Build.Name, StringComparison.OrdinalIgnoreCase))
-                throw new UsageException("specify 'build' before its arguments");
-
-            SelfLoad(ctx);
-            // 源码目录可能还没有生成 DLL，也可能残留 obj 里的旧副本；构建不能以部署扫描成功为前提。
-            if (!ctx.IsBuild && !Help.IsBuildHelp(args)) DiscoverCommands(ctx);
+            var ctx = CreateContext(args);
             return await Runner.Execute(ctx);
         }
         catch (UsageException e)
@@ -77,43 +71,56 @@ internal static class Aix
         }
     }
 
+    internal static Context CreateContext(string[] args)
+    {
+        var commandIndex = Array.FindIndex(args, a => !a.StartsWith("--", StringComparison.Ordinal));
+        var isBuild = commandIndex >= 0 && string.Equals(args[commandIndex], Build.Name, StringComparison.OrdinalIgnoreCase);
+        // 构建参数由 dotnet 解析；把选项放在 build 前属于用法错，应在部署扫描前报告。
+        if (isBuild && commandIndex != 0)
+            throw new UsageException("specify 'build' before its arguments");
+
+        var roots = SelfLoad();
+        if (!isBuild && !Help.IsBuildHelp(args)) Discover.MergeRoots(roots, DiscoverCommands().Values);
+        return new Context(args, roots.Values, isBuild ? 1 : args.Length);
+    }
+
     // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
-    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 CliContext.AddCommands)。
+    // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 Discover.MergeRoots)。
     // 用扫描侧同一个 BuildTree 建树,完整路径(Path)在建树时回填。
     // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径。
     // aix 自己的命令违反契约是 aix 自身的错:Resolve 抛了直接冒到 Run 收口,不进扫描的问题单子
-    private static void SelfLoad(CliContext ctx)
+    private static Dictionary<string, CommandInfo> SelfLoad()
     {
-        var commands = new Dictionary<string, CommandInfo>();
+        var commands = new Dictionary<string, CommandDeclaration>();
         foreach (var type in typeof(Aix).Assembly.GetTypes())
             if (Discover.Resolve(type) is { } cmd)
                 commands.Add(cmd.Classname, cmd);
 
-        ctx.AddCommands(Discover.BuildTree(commands).Values);
+        return Discover.BuildTree(commands);
     }
 
     // 扫描部署目录里全部 dll 的命令:各 dll 认出的命令收进同一张表,查出的问题收进同一张单子——
     // 全部扫完一次报(一个问题一行),有问题就不启动;没问题才建树,只有根命令进命令表(子命令住父节点的 Subs)
-    private static void DiscoverCommands(CliContext ctx)
+    private static Dictionary<string, CommandInfo> DiscoverCommands()
     {
         // 扫描本次启动要加载的程序集，建立基本信息；部署有问题（同一个程序集带了不止一份等）直接报错，不启动
         var metas = Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
         var pool = metas.Select(m => m.Dll).Concat(Defaults.FrameworkAssemblies());
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
 
-        var commands = new Dictionary<string, CommandInfo>();
+        var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
         foreach (var meta in metas)
             ScanAssembly(mlc, meta, commands, problems);
 
         if (problems.Count > 0) throw new ScanProblemsException(problems);
 
-        ctx.AddCommands(Discover.BuildTree(commands).Values);
+        return Discover.BuildTree(commands);
     }
 
     // 读一个 dll 的类型交给 Discover:类型读不出来的 dll 记一条问题,不耽误别的 dll 继续扫
     private static void ScanAssembly(MetadataLoadContext mlc, Metadata meta,
-        Dictionary<string, CommandInfo> commands, List<string> problems)
+        Dictionary<string, CommandDeclaration> commands, List<string> problems)
     {
         Type[] types;
         try

@@ -13,4 +13,28 @@ public sealed class Hot(Context ctx) : Command(ctx)
         WriteLine("hot run");
         return 0;
     }
+
+    [Action(false, Desc = "显示命令元数据")]
+    public int Inspect(string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!Context.Commands.TryGetValue(name, out var command))
+                throw new UsageException($"unknown command '{name}'");
+            Describe(command);
+        }
+        return Ok;
+    }
+
+    private static void Describe(CommandInfo command)
+    {
+        WriteLine($"{command.Path}: {command.Name} ({command.AsmName}/{command.Classname})");
+        foreach (var action in command.Actions)
+        {
+            var args = string.Join(", ", action.Args.Select(arg => $"{arg.Name}: {arg.Type}"));
+            WriteLine($"  {action.Name}({args})");
+        }
+        foreach (var sub in command.Subs)
+            Describe(sub);
+    }
 }

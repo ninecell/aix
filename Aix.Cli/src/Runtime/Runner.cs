@@ -16,7 +16,7 @@ internal static partial class Runner
     // 造实例时命令可以在构造里吃自己的词(help 把剩下的路径词全转成 --commands);PickAction 最后吃动作词。
     // 顺序不能换:先挑动作的话,aix help server 里的 server 会被当成 help 的动作名,报 unknown action。
     // Options=-- 选项(同键可重复=数组)按动作方法的参数名绑定,绑完即弃
-    internal static async Task<int> Execute(CliContext ctx)
+    internal static async Task<int> Execute(Context ctx)
     {
         var cmd = FindCommand(ctx);
 
@@ -28,7 +28,7 @@ internal static partial class Runner
             throw new CommandUsageException($"unexpected argument '{extra}'", cmd);
 
         var method = ResolveMethod(instance, action);
-        var args = BindOptions(cmd, action, method, ctx.Options);
+        var args = BindOptions(cmd, action, method, ctx);
         return await Invoke(instance, method, args);
     }
 
@@ -131,14 +131,14 @@ internal static partial class Runner
 
 
     // 逐词下钻:第一个裸词是命令,后面连续对上子命令名的词逐级往下吃,返回最后落定的节点
-    private static CommandInfo FindCommand(CliContext ctx)
+    private static CommandInfo FindCommand(Context ctx)
     {
         // 零词 = 没问任何事,默认给 help 的根清单
         //(没有 --help 选项:help 是命令;零词带的选项没人认领,照常按用法错报)
         var command = ctx.PopWord() ?? HelpCommand;
 
         // 未知命令 = 用法错;没有具体命令,附不了用法页
-        if (ctx.FindCommand(command) is not { } cmd)
+        if (!ctx.Commands.TryGetValue(command, out var cmd))
             throw new UsageException($"unknown command '{command}'");
         // 逐词吃头，下钻到最深一级命令/子命令；剩下的词留给 PickAction 认动作
         // 用来支持: aix admin sys info 这种无限层级的命令风格

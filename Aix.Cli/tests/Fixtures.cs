@@ -150,6 +150,8 @@ public static class Fixtures
         }
     }
 
+    internal sealed class DerivedContext(string[] args, IEnumerable<CommandInfo> commands) : Context(args, commands);
+
     // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
     // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
     [Command("ctor-boom")]
@@ -160,8 +162,8 @@ public static class Fixtures
             throw new InvalidOperationException("ctor boom");
         }
 
-        // 即使实参是 CliContext，也只能调用扫描时验证过的 Context 构造函数。
-        public CmdCtorBoom(Runtime.CliContext ctx) : base(ctx)
+        // 其他重载不是命令的构造契约。
+        public CmdCtorBoom(DerivedContext ctx) : base(ctx)
         {
             throw new InvalidOperationException("wrong constructor");
         }

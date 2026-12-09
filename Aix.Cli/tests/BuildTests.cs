@@ -1,4 +1,5 @@
 using Aix.Alc;
+using Aix.Cmd;
 using Aix.Cli.Commands;
 using Aix.Cli.Runtime;
 using Xunit;
@@ -13,7 +14,7 @@ public class BuildTests
     public void Build_只解析命令词_原始参数完整保留()
     {
         string[] args = ["BuIlD", "--no-restore", "a b.csproj", "-p:X=1", "--", ""];
-        var ctx = new CliContext(args);
+        var ctx = Aix.CreateContext(args);
         Assert.Equal("BuIlD", ctx.PopWord());
         Assert.Null(ctx.PeekWord());
         Assert.Equal(args, ctx.Args);
@@ -62,11 +63,9 @@ public class BuildTests
     [Fact]
     public async Task 帮助_业务子命令也叫build_仍显示指定动作()
     {
-        var ctx = new CliContext([]);
-        var app = new CommandInfo("game", "Game", "", []);
         var sub = new CommandInfo("build", "Game.Build", "", [new ActionInfo("Publish", "", [])]) { Path = "game build" };
-        app.AddSub(sub);
-        ctx.AddCommands([Discover.Resolve(typeof(Help))!, Discover.Resolve(typeof(Build))!, app]);
+        var app = new CommandInfo("game", "Game", "", []) { Subs = [sub] };
+        var ctx = new Context([], [.. Aix.CreateContext(["help", "build"]).Commands.Values, app]);
         var previous = Console.Out;
         using var stdout = new StringWriter();
         try

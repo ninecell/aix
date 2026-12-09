@@ -10,10 +10,4 @@
     <NuGetLockFilePath>Aix.Cmd.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
-  <ItemGroup>
-    <!-- 执行器按动作签名绑定选项；业务命令不直接改选项字典。 -->
-    <InternalsVisibleTo Include="aix"/>
-    <InternalsVisibleTo Include="Aix.Cmd.Tests"/>
-  </ItemGroup>
-
 </Project>

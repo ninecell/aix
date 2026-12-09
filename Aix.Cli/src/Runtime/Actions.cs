@@ -3,19 +3,6 @@ using global::Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
-// 动作信息:Name=C# 方法名,Default=是否默认动作,Args 已按名字排序
-internal sealed record ActionInfo(
-    // action 名字
-    string Name,
-    // action 描述
-    string Desc,
-    // action 方法的参数(对外只读)
-    IReadOnlyList<ArgInfo> Args)
-{
-    // 是否是默认 action
-    public bool Default { get; internal init; }
-}
-
 // [Action] 方法的发现模块:命令类的动作表(Resolve)在这
 internal static class Actions
 {
@@ -52,8 +39,7 @@ internal static class Actions
 
         CheckNames(name, type, actions);
 
-        // 动作可以为空:分组节点只有子命令(BuildTree 那边查"既无动作又无子命令"的空节点)
-        // 动作按名字排好:将来无论谁显示,顺序都是定的
+        // 动作可以为空：分组节点只有子命令。动作在声明里已按名字排序，建树时不必再排。
         actions.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return actions;
     }

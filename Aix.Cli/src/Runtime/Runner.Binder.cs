@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
@@ -7,8 +8,7 @@ internal static partial class Runner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
-    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method,
-        Dictionary<string, List<string>> options)
+    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method, Context ctx)
     {
         var parameters = method.GetParameters();
         var args = new object?[parameters.Length];
@@ -16,7 +16,7 @@ internal static partial class Runner
         for (var i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
-            if (options.TryGetValue(p.Name!, out var values))
+            if (ctx.GetOption(p.Name!) is { } values)
             {
                 bound.Add(p.Name!);
                 args[i] = Convert(cmd, p, values);
@@ -37,8 +37,9 @@ internal static partial class Runner
             }
         }
 
-        foreach (var key in options.Keys.Where(key => !bound.Contains(key)))
-            throw new CommandUsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
+        foreach (var key in ctx.OptionNames)
+            if (!bound.Contains(key))
+                throw new CommandUsageException($"unknown option --{key} for '{Scope(cmd, action)}'", cmd);
         return args;
     }
 
@@ -52,7 +53,7 @@ internal static partial class Runner
     // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错。
     // 数组:重复键逐个转换再装袋(元素走同一套标量规则),不做任何分隔符拆分;
     // 标量给多次 = 敲多了,按用法错报(不静默取最后一个)
-    private static object Convert(CommandInfo cmd, ParameterInfo p, List<string> values)
+    private static object Convert(CommandInfo cmd, ParameterInfo p, IReadOnlyList<string> values)
     {
         var t = p.ParameterType;
         if (t.IsArray && t.GetElementType() is { } elem)

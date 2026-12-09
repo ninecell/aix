@@ -1,3 +1,5 @@
+using global::Aix.Cmd;
+
 namespace Aix.Cli.Runtime;
 
 // 单条命令的用法页:help <command> 与用法错的兜底输出共用同一份格式,

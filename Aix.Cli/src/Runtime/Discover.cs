@@ -1,4 +1,14 @@
-﻿namespace Aix.Cli.Runtime;
+﻿using global::Aix.Cmd;
+
+namespace Aix.Cli.Runtime;
+
+// 一个类型自己声明的命令信息。父类型用类全名记录，不引用类型对象，也不持有建树状态。
+internal sealed record CommandDeclaration(string Name, string Classname, string Desc, IReadOnlyList<ActionInfo> Actions)
+{
+    internal string? ParentType { get; init; }
+    internal string AsmName { get; init; } = "";
+    internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
+}
 
 // [Command] 的发现与建树:Resolve 认单个类型(Discover.Resolver.cs),Scan 把一组类型收进收集表(本文件),
 // BuildTree 把收集表建成命令树(Discover.Builder.cs)。只读 Type 上的元数据:真实 Type 与 MetadataLoadContext 读出的 Type 一视同仁
@@ -9,12 +19,12 @@ internal static partial class Discover
     // 命令名可以在不同父节点下重复,留给 BuildTree 按层级检查)。
     // 认得出的进表,认不出的不抛:每条问题(一行)记进 problems,调用方扫完全部程序集再决定怎么报。
     // 收集表跨程序集共用:一个类全名只能有一条,再出现只能来自另一个程序集,记一条问题
-    public static void Scan(IEnumerable<Type> types, Dictionary<string, CommandInfo> commands, List<string> problems)
+    public static void Scan(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands, List<string> problems)
     {
         foreach (var type in types)
         {
             // 没标 [Command] 的跳过;读不出来或违反契约的记一条问题,接着看下一个类型
-            CommandInfo? found;
+            CommandDeclaration? found;
             try
             {
                 found = Resolve(type);

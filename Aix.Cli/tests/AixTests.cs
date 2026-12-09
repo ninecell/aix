@@ -313,6 +313,25 @@ public class AixTests : IDisposable
     }
 
     [Fact]
+    public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
+    {
+        string[] args = ["ctor-boom"];
+        var oldDir = Directory.GetCurrentDirectory();
+        try
+        {
+            Assemblies.Clear();
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+            var ctx = new Fixtures.DerivedContext(args, Aix.CreateContext(args).Commands.Values);
+            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Runtime.Runner.Execute(ctx));
+            Assert.Equal("ctor boom", e.Message);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(oldDir);
+        }
+    }
+
+    [Fact]
     public async Task 运行_构造函数抛异常报真实异常()
     {
         // 造实例也走反射,异常同样被裹进 TargetInvocationException:拆开还原,
@@ -899,7 +918,7 @@ public class AixTests : IDisposable
             var (exitCode, stdout, stderr) = await RunIn(dir, "hot-demo");
             Assert.Equal(0, exitCode);
             Assert.Empty(stderr);
-            Assert.Contains("hot run", stdout);
+            Assert.Equal($"hot run{Environment.NewLine}", stdout);
         }
         finally
         {
@@ -910,6 +929,36 @@ public class AixTests : IDisposable
         Assert.NotNull(Assemblies.Get("SampleHot"));
         Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies,
             a => a.GetName().Name == "SampleHot");
+    }
+
+    [Fact]
+    public async Task 运行_外部命令通过Context读取内置命令与业务命令树()
+    {
+        var dir = HotDeployDir();
+        try
+        {
+            var (exitCode, stdout, stderr) = await RunIn(dir, "HOT-DEMO", "inspect",
+                "--names=HELP", "--names=VeRsIoN", "--names=HOT-DEMO", "--names=SVC-DEMO");
+            Assert.Empty(stderr);
+            Assert.Equal(Command.Ok, exitCode);
+            Assert.Equal(new[]
+            {
+                "help: help (aix/Aix.Cli.Commands.Help)",
+                "  ShowUsage(commands: string[])",
+                "version: version (aix/Aix.Cli.Commands.Version)",
+                "  Print()",
+                "hot-demo: hot-demo (SampleHot/SampleHot.Hot)",
+                "  Inspect(names: string[])",
+                "  Run()",
+                "svc-demo: svc-demo (Aix.Cli.Tests/Aix.Cli.Tests.Fixtures+Svc)",
+                "svc-demo start: start (Aix.Cli.Tests/Aix.Cli.Tests.Fixtures+Svc+Middle+Start)",
+                "  Run(port: int)"
+            }, stdout.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]

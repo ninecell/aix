@@ -4,19 +4,6 @@ using global::Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
-// 方法参数信息:Name=参数名(即选项名),Type=类型名(string/int/long/float/double/bool,bool 即开关,
-// 不带值;枚举直接列合法值如 Debug|Release;数组是"元素名[]",值走重复键),Desc 来自 [Desc],
-// Required=没有默认值即必填,Default=默认值的字符串形式("" = 默认为 null 或空串)。
-// 只装字符串:MetadataLoadContext 的类型对象出不了扫描这扇门
-internal sealed record ArgInfo(
-    string Name,
-    string Desc,
-    string Type,
-    bool Required,
-    string Default,
-    // 数组参数:同键可重复给值(--k=a --k=b),用法页标 repeatable
-    bool Repeatable = false);
-
 // [Action] 方法的解析模块:参数表(Resolve)与返回形状(IsIntOrTaskInt)都在这
 internal static class Params
 {

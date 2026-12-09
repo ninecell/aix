@@ -7,7 +7,7 @@ namespace Aix.Cli.Runtime;
 internal static partial class Discover
 {
     // 识别一个类型:不是命令给 null;是命令就读注解、记父命令、校验,返回命令信息,由调用方收集
-    public static CommandInfo? Resolve(Type type)
+    public static CommandDeclaration? Resolve(Type type)
     {
         // 注解按编译期规矩只能挂类,这里按运行期形状再挡一道(手搓 IL 绕得过编译器)
         if (!type.IsClass) return null;
@@ -47,7 +47,7 @@ internal static partial class Discover
         // static class 容器想写也写不出构造函数
         if (actions.Count > 0) ValidateContract(type, name);
 
-        return new CommandInfo(name, type.FullName!, desc, actions)
+        return new CommandDeclaration(name, type.FullName!, desc, actions)
         {
             ParentType = ParentName(type, cmd),
             AsmName = type.Assembly.GetName().Name ?? "",

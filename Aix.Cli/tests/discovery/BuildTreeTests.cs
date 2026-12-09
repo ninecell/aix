@@ -1,4 +1,5 @@
 using Aix.Cli.Runtime;
+using Aix.Cmd;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -7,16 +8,40 @@ namespace Aix.Cli.Tests;
 public class BuildTreeTests
 {
     // 手搓一个节点:名字/类名/父类名 + 动作表。所在程序集不写:建树只在"别的程序集往它下面挂子命令"时才看它
-    private static CommandInfo Node(string name, string typeName, string? parent = null,
+    private static CommandDeclaration Node(string name, string typeName, string? parent = null,
         params ActionInfo[] actions)
     {
-        return new CommandInfo(name, typeName, "", [.. actions]) { ParentType = parent };
+        return new CommandDeclaration(name, typeName, "", [.. actions]) { ParentType = parent };
+    }
+
+    [Fact]
+    public void 建树_同一批声明重复建树_输出有序且彼此独立()
+    {
+        var actions = new List<ActionInfo> { new("A", "", []), new("Z", "", []) };
+        var nodes = new Dictionary<string, CommandDeclaration>
+        {
+            ["Ns.B"] = Node("beta", "Ns.B", "Ns.Root", new ActionInfo("Run", "", [])),
+            ["Ns.Root"] = new("group", "Ns.Root", "", actions),
+            ["Ns.A"] = Node("alpha", "Ns.A", "Ns.Root", new ActionInfo("Run", "", []))
+        };
+
+        var first = Discover.BuildTree(nodes)["GROUP"];
+        var second = Discover.BuildTree(nodes)["group"];
+        Assert.NotSame(first, second);
+        Assert.Equal(["A", "Z"], actions.Select(a => a.Name));
+        actions.Clear();
+        foreach (var root in new[] { first, second })
+        {
+            Assert.Equal("group", root.Path);
+            Assert.Equal(["A", "Z"], root.Actions.Select(a => a.Name));
+            Assert.Equal(["group alpha", "group beta"], root.Subs.Select(s => s.Path));
+        }
     }
 
     [Fact]
     public void 建树_根命令同名不同类报错()
     {
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
@@ -29,7 +54,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_父类型不在扫描结果里报孤儿()
     {
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.A"] = Node("demo", "Ns.A", "Ns.Missing")
         };
@@ -40,7 +65,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_父链成环报错()
     {
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.A"] = Node("a", "Ns.A", "Ns.B", new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
@@ -53,7 +78,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_兄弟子命令重名报错()
     {
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.Group"] = Node("demo", "Ns.Group"),
             ["Ns.A"] = Node("x", "Ns.A", "Ns.Group"),
@@ -69,7 +94,7 @@ public class BuildTreeTests
     {
         // 名字匹配全库忽略大小写,仅大小写不同的两条根命令没有共存余地。
         // 大写拼写的那条故意先给:报错里写哪个拼写、两个类名谁先谁后,都不跟着收集表的枚举顺序走
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", [])),
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", []))
@@ -82,7 +107,7 @@ public class BuildTreeTests
     public void 建树_兄弟子命令仅大小写不同报重名()
     {
         // 大写拼写的那条故意先给(理由同根命令那条)
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.Group"] = Node("demo", "Ns.Group"),
             ["Ns.B"] = Node("CASE-A", "Ns.B", "Ns.Group"),
@@ -95,7 +120,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_子命令名撞父命令动作名报错()
     {
-        var nodes = new Dictionary<string, CommandInfo>
+        var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("sys", "", [])),
             ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
@@ -107,15 +132,15 @@ public class BuildTreeTests
     [Fact]
     public void 建树_既无动作又无子命令的空节点报错()
     {
-        var nodes = new Dictionary<string, CommandInfo> { ["Ns.A"] = Node("demo", "Ns.A") };
+        var nodes = new Dictionary<string, CommandDeclaration> { ["Ns.A"] = Node("demo", "Ns.A") };
         var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 
     // ParentAsm 程序集里的 parent 节点(按 extensible 开放或关闭扩展) + 挂在它下面、来自 childAsm 程序集的 child 节点
-    private static Dictionary<string, CommandInfo> Attach(bool extensible, string childAsm)
+    private static Dictionary<string, CommandDeclaration> Attach(bool extensible, string childAsm)
     {
-        return new Dictionary<string, CommandInfo>
+        return new Dictionary<string, CommandDeclaration>
         {
             ["Ns.Parent"] = new("parent", "Ns.Parent", "", [new ActionInfo("Run", "", [])])
                 { AsmName = "ParentAsm", Extensible = extensible },

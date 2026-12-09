@@ -1,4 +1,5 @@
 using Aix.Cli.Runtime;
+using Aix.Cmd;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -10,7 +11,7 @@ public class UsageTests
     // 所以要整棵树一起建
     private static CommandInfo Node(Type type)
     {
-        var commands = new Dictionary<string, CommandInfo>();
+        var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
         Discover.Scan(typeof(Fixtures).Assembly.GetTypes(), commands, problems);
         Assert.Empty(problems);

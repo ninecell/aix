@@ -46,7 +46,7 @@ public sealed class CommandAttribute(string name) : Attribute
     public bool Extensible { get; set; } = DefaultExtensible;
 
     // Extensible 的默认值:扫描侧读的是元数据,没写这个命名参数时元数据里没有它,按这个值算
-    internal const bool DefaultExtensible = true;
+    public const bool DefaultExtensible = true;
 }
 
 // 将一个 [Command] 类的方法标记为 action:命令路径后的首词按方法名匹配(忽略大小写);
