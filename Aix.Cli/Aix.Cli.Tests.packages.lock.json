@@ -98,6 +98,7 @@
         "dependencies": {
           "Aix.Alc": "[2026.12.8, )",
           "Aix.Cmd": "[2026.12.8, )",
+          "Aix.Conf": "[2026.12.8, )",
           "Aix.Utils": "[2026.12.8, )",
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
@@ -111,8 +112,20 @@
       "aix.cmd": {
         "type": "Project"
       },
+      "aix.conf": {
+        "type": "Project",
+        "dependencies": {
+          "Tomlyn": "[2.10.1, )"
+        }
+      },
       "aix.utils": {
         "type": "Project"
+      },
+      "Tomlyn": {
+        "type": "CentralTransitive",
+        "requested": "[2.10.1, )",
+        "resolved": "2.10.1",
+        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
       }
     }
   }
