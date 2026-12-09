@@ -7,12 +7,12 @@ namespace Aix.Cli.Commands;
 [Command("help", Desc = "print this usage", Extensible = false)]
 internal sealed class Help(Context ctx) : Command(ctx)
 {
-    [Action(true, Raw = true, Desc = """
-                                     Give path segments as words or as --commands=name, in order.
+    [Action("""
+        Give path segments as words or as --commands=name, in order.
 
-                                     Options:
-                                       --commands  command names (string[], optional, repeatable)
-                                     """)]
+        Options:
+          --commands  command names (string[], optional, repeatable)
+        """, Default = true, Raw = true)]
     public Task<int> ShowUsage(string[] args)
     {
         return args.Length == 0 ? ListAll() : ShowOne(ParsePath(args));

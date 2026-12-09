@@ -16,7 +16,7 @@
 
 先写命令路径，再写动作，最后写该动作的参数。例如 `aix server start --name=game` 合法，`aix server --name=game start` 不合法。无参数运行 `aix` 显示根帮助。默认动作没有动作词：`aix version` 会调用 `Print()`，`aix version Print` 则是多给了一个参数。只有非默认动作按方法名点选。一旦开始填写参数，就不再回头选择其他动作或子命令。
 
-普通动作按方法签名绑定选项；重复的键可绑定数组。`[Action(false, Raw = true)]` 的动作声明一个 `string[]` 参数，接收动作词之后未经转换的所有参数。原样动作若标为默认，必须是唯一动作且没有子命令；此时命令词后的一切都是数据，例如 `aix build Run` 把 `Run` 原样传给 dotnet，并不是在点选 C# 方法。`aix help server start` 中的 `server start` 就是 Help 的输入。
+普通动作按方法签名绑定选项；重复的键可绑定数组。`[Action(Raw = true)]` 的动作声明一个 `string[]` 参数，接收动作词之后未经转换的所有参数。原样动作若标为默认，必须是唯一动作且没有子命令；此时命令词后的一切都是数据，例如 `aix build Run` 把 `Run` 原样传给 dotnet，并不是在点选 C# 方法。`aix help server start` 中的 `server start` 就是 Help 的输入。
 
 ## `aix build`（已实现）
 

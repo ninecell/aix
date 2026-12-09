@@ -30,7 +30,7 @@ public sealed class Server(Context ctx) : Command(ctx)
     }
 
     // 启动服务器
-    [Action(false, Desc = "start server")]
+    [Action("start server")]
     public async Task<int> Start(
         [Desc("server name")] string name,
         [Desc("start mode")] string mode = Modes.Run,
@@ -57,7 +57,7 @@ public sealed class Server(Context ctx) : Command(ctx)
     }
 
     // 停止服务器
-    [Action(false, Desc = "stop server")]
+    [Action("stop server")]
     public Task<int> Stop(
         [Desc("server name")] string name,
         [Desc("server config, default: conf/<server>.toml")]
@@ -69,7 +69,7 @@ public sealed class Server(Context ctx) : Command(ctx)
         throw new NotImplementedException();
     }
 
-    [Action(false, Desc = "server admin")]
+    [Action("server admin")]
     public Task<int> Admin(
         [Desc("server name")] string name,
         [Desc("action and params")] params string[] args)

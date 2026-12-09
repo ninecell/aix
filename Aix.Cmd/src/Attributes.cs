@@ -9,10 +9,10 @@
 // [Command("user", Desc = "user operations")]
 // public sealed class User(Context ctx) : Command(ctx)
 // {
-//     [Action(false, Desc = "踢人下线")]
+//     [Action("踢人下线")]
 //     public Task<int> Kickoff([Desc("user id")] int userid) => ...;
 //
-//     [Action(true)]
+//     [Action(Default = true)]
 //     public int Run() => 0;   // 默认动作:裸 aix user 时执行
 // }
 //
@@ -51,17 +51,16 @@ public sealed class CommandAttribute(string name) : Attribute
 
 // 每个命令最多声明一个默认动作，由命令路径直接选中；只有非默认动作按方法名点选（忽略大小写）。
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
-public sealed class ActionAttribute(bool def) : Attribute
+public sealed class ActionAttribute(string desc = "") : Attribute
 {
+    public string Desc { get; } = desc;
+
     // 标记是否该方法是 command 的默认 action
-    public bool Default { get; } = def;
+    public bool Default { get; set; }
 
     // 原样接收动作之后的所有词，不按选项绑定。方法必须恰有一个 string[] 参数。
     // 若同时标为默认，必须是本命令唯一的动作，且不能有子命令；否则尾参可能被误认成路径。
     public bool Raw { get; set; }
-
-    // action 描述
-    public string Desc { get; set; } = "";
 }
 
 // 给方法参数(即命令行选项)添加说明;选项的名字/类型/默认值来自参数声明自身

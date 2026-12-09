@@ -133,7 +133,7 @@ public class DiscoverTests
     public void 扫描_动作来自方法_参数即选项()
     {
         var cmd = Find(typeof(Fixtures.CmdFull));
-        // 动作名=C# 方法名,按名字排序;[Action(true)] 标记默认动作
+        // 动作名=C# 方法名,按名字排序;[Action(Default = true)] 标记默认动作
         Assert.Equal(
             [("Boom", false), ("BoomLines", false), ("Kickoff", false), ("Run", true)],
             cmd.Actions.Select(a => (a.Name, a.Default)));
@@ -179,7 +179,7 @@ public class DiscoverTests
 
     private sealed class RawVarArgs
     {
-        [Action(true, Raw = true)]
+        [Action(Default = true, Raw = true)]
         public int Run(string[] args, __arglist) => 0;
     }
 

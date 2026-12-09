@@ -7,7 +7,7 @@ namespace SampleBroken;
 [Command("broken-demo")]
 public sealed class Broken(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run(Uri address)
     {
         return 0;
@@ -18,7 +18,7 @@ public sealed class Broken(Context ctx) : Command(ctx)
 [Command("has space")]
 public sealed class SpaceName(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 }
 
@@ -26,7 +26,7 @@ public sealed class SpaceName(Context ctx) : Command(ctx)
 [Command("")]
 public sealed class EmptyName(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 }
 
@@ -37,7 +37,7 @@ public static class RootA
     [Command("root-b")]
     public sealed class RootB(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run() => 0;
     }
 
@@ -45,7 +45,7 @@ public static class RootA
     [Command("conflict", Parent = typeof(RootB))]
     public sealed class Conflict(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run() => 0;
     }
 }
@@ -54,7 +54,7 @@ public static class RootA
 [Command("abstract-demo")]
 public abstract class AbstractDemo(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public abstract int Run();
 }
 
@@ -62,7 +62,7 @@ public abstract class AbstractDemo(Context ctx) : Command(ctx)
 [Command("generic-demo")]
 public sealed class OpenGeneric<T>(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 }
 
@@ -73,7 +73,7 @@ public static class GenericHolder<T>
     [Command("nested-generic-demo")]
     public sealed class NestedGeneric(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run() => 0;
     }
 }
@@ -85,7 +85,7 @@ public sealed class NotCommand
     // 构造函数照常收 Context:只犯没继承这一条
     public NotCommand(Context ctx) { }
 
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 }
 
@@ -97,7 +97,7 @@ public sealed class WrongCtor : Command
     {
     }
 
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 }
 
@@ -105,7 +105,7 @@ public sealed class WrongCtor : Command
 [Command("generic-action-demo")]
 public sealed class GenericAction(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run<T>(int x) => 0;
 }
 
@@ -113,7 +113,7 @@ public sealed class GenericAction(Context ctx) : Command(ctx)
 [Command("void-action-demo")]
 public sealed class VoidAction(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public void Run()
     {
     }
@@ -123,14 +123,14 @@ public sealed class VoidAction(Context ctx) : Command(ctx)
 [Command("raw-type-demo")]
 public sealed class RawType(Context ctx) : Command(ctx)
 {
-    [Action(true, Raw = true)]
+    [Action(Default = true, Raw = true)]
     public int Run(int[] args) => 0;
 }
 
 [Command("raw-extra-demo")]
 public sealed class RawExtra(Context ctx) : Command(ctx)
 {
-    [Action(false, Raw = true)]
+    [Action(Raw = true)]
     public int Run(string[] args, bool verbose) => 0;
 }
 
@@ -138,10 +138,10 @@ public sealed class RawExtra(Context ctx) : Command(ctx)
 [Command("dup-action-demo")]
 public sealed class DupActions(Context ctx) : Command(ctx)
 {
-    [Action(false)]
+    [Action]
     public int Run() => 0;
 
-    [Action(false)]
+    [Action]
     public int Run(int x) => 0;
 }
 
@@ -149,10 +149,10 @@ public sealed class DupActions(Context ctx) : Command(ctx)
 [Command("dup-case-action-demo")]
 public sealed class DupCaseActions(Context ctx) : Command(ctx)
 {
-    [Action(false)]
+    [Action]
     public int Run() => 0;
 
-    [Action(false)]
+    [Action]
     public int RUN() => 0;
 }
 
@@ -160,10 +160,10 @@ public sealed class DupCaseActions(Context ctx) : Command(ctx)
 [Command("two-defaults-demo")]
 public sealed class TwoDefaults(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Beta() => 0;
 
-    [Action(true)]
+    [Action(Default = true)]
     public int Alpha() => 0;
 }
 
@@ -171,16 +171,16 @@ public sealed class TwoDefaults(Context ctx) : Command(ctx)
 [Command("overloaded-defaults-demo")]
 public sealed class OverloadedDefaults(Context ctx) : Command(ctx)
 {
-    [Action(false)]
+    [Action]
     public int Show() => 0;
 
-    [Action(false)]
+    [Action]
     public int Show(int x) => 0;
 
-    [Action(true)]
+    [Action(Default = true)]
     public int Run() => 0;
 
-    [Action(true)]
+    [Action(Default = true)]
     public int Run(int x) => 0;
 }
 
@@ -188,7 +188,7 @@ public sealed class OverloadedDefaults(Context ctx) : Command(ctx)
 [Command("dup-param-demo")]
 public sealed class DupParams(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run(int x, int X) => 0;
 }
 
@@ -196,7 +196,7 @@ public sealed class DupParams(Context ctx) : Command(ctx)
 [Command("grid-action-demo")]
 public sealed class GridAction(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run(int[,] grid) => 0;
 }
 
@@ -204,6 +204,6 @@ public sealed class GridAction(Context ctx) : Command(ctx)
 [Command("jagged-action-demo")]
 public sealed class JaggedAction(Context ctx) : Command(ctx)
 {
-    [Action(true)]
+    [Action(Default = true)]
     public int Run(int[][] grid) => 0;
 }

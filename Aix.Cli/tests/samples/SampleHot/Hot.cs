@@ -7,14 +7,14 @@ namespace SampleHot;
 [Command("hot-demo", Desc = "热侧样例")]
 public sealed class Hot(Context ctx) : Command(ctx)
 {
-    [Action(true, Desc = "默认动作")]
+    [Action("默认动作", Default = true)]
     public int Run()
     {
         WriteLine("hot run");
         return 0;
     }
 
-    [Action(false, Desc = "显示命令元数据")]
+    [Action("显示命令元数据")]
     public int Inspect(string[] names)
     {
         foreach (var name in names)

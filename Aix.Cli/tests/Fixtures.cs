@@ -12,14 +12,14 @@ public static class Fixtures
     public sealed class CmdFull(Context ctx) : Command(ctx)
     {
 
-        [Action(true, Desc = "默认动作")]
+        [Action("默认动作", Default = true)]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
         {
             WriteLine($"run node={node} port={port} debug={debug}");
             return 0;
         }
 
-        [Action(false, Desc = "踢人下线")]
+        [Action("踢人下线")]
         public Task<int> Kickoff(int userid)
         {
             WriteLine($"kickoff {userid}");
@@ -27,14 +27,14 @@ public static class Fixtures
         }
 
         // 演示运行错:动作执行中抛异常,由入口(Aix.Run)兜底收口
-        [Action(false)]
+        [Action]
         public int Boom()
         {
             throw new InvalidOperationException("boom");
         }
 
         // 演示多行的运行错:消息里带换行(长得和扫描的问题清单一样),类型名不能因此被吃掉
-        [Action(false)]
+        [Action]
         public int BoomLines()
         {
             throw new InvalidOperationException("boom line 1\nboom line 2");
@@ -44,7 +44,7 @@ public static class Fixtures
     [Command("bare")]
     public sealed class CmdBare(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run()
         {
             return 0;
@@ -55,13 +55,13 @@ public static class Fixtures
     [Command("no-default", Desc = "无默认动作")]
     public sealed class CmdNoDefault(Context ctx) : Command(ctx)
     {
-        [Action(false, Desc = "动作甲")]
+        [Action("动作甲")]
         public int Alpha()
         {
             return 0;
         }
 
-        [Action(false, Desc = "动作乙")]
+        [Action("动作乙")]
         public int Beta()
         {
             return 0;
@@ -72,7 +72,7 @@ public static class Fixtures
     [Command("words-demo")]
     public sealed class CmdWords(Context ctx) : Command(ctx)
     {
-        [Action(true, Desc = "回声")]
+        [Action("回声", Default = true)]
         public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
         {
             WriteLine($"echo name={name} words={string.Join(",", words)}");
@@ -90,7 +90,7 @@ public static class Fixtures
             Release
         }
 
-        [Action(true, Desc = "类型演示")]
+        [Action("类型演示", Default = true)]
         public int Run(int[] ids, Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
         {
             // ids 故意不带默认值:数组天然可选(没给 = 空数组),标量的"没默认值 = 必填"不适用于它
@@ -109,7 +109,7 @@ public static class Fixtures
         [Command("leaf-a", Desc = "叶子甲")]
         public sealed class LeafA(Context ctx) : Command(ctx)
         {
-            [Action(true, Desc = "跑")]
+            [Action("跑", Default = true)]
             public int Run()
             {
                 WriteLine("leaf-a run");
@@ -121,7 +121,7 @@ public static class Fixtures
         [Command("leaf-b", Parent = typeof(Group))]
         public sealed class LeafB(Context ctx) : Command(ctx)
         {
-            [Action(true, Raw = true)]
+            [Action(Default = true, Raw = true)]
             public int Run(string[] args) => PrintArguments(args);
         }
     }
@@ -130,7 +130,7 @@ public static class Fixtures
     [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
     public sealed class Parented(Context ctx) : Command(ctx)
     {
-        [Action(false)]
+        [Action]
         public int Run()
         {
             WriteLine("parented run");
@@ -156,7 +156,7 @@ public static class Fixtures
             throw new InvalidOperationException("wrong constructor");
         }
 
-        [Action(false)]
+        [Action]
         public int Run()
         {
             return 0;
@@ -169,7 +169,7 @@ public static class Fixtures
     {
         public int Run(bool helper) => throw new InvalidOperationException("not an action");
 
-        [Action(true)]
+        [Action(Default = true)]
         public int Run()
         {
             WriteLine("plain run");
@@ -181,7 +181,7 @@ public static class Fixtures
             return 0;
         }
 
-        [Action(false, Desc = "显式动作")]
+        [Action("显式动作")]
         public int Run(int x)
         {
             WriteLine($"run x={x}");
@@ -192,10 +192,10 @@ public static class Fixtures
     [Command("case-demo")]
     public sealed class CmdCaseOverload(Context ctx) : Command(ctx)
     {
-        [Action(false)]
+        [Action]
         public int RUN(int x) => x;
 
-        [Action(true)]
+        [Action(Default = true)]
         public int Run() => 0;
     }
 
@@ -203,7 +203,7 @@ public static class Fixtures
     [Command("mixed-demo", Desc = "混合")]
     public sealed class Mixed(Context ctx) : Command(ctx)
     {
-        [Action(true, Desc = "容器自己的动作")]
+        [Action("容器自己的动作", Default = true)]
         public int Run()
         {
             WriteLine("mixed run");
@@ -213,7 +213,7 @@ public static class Fixtures
         [Command("inner", Desc = "内层")]
         public sealed class Inner(Context ctx) : Command(ctx)
         {
-            [Action(true)]
+            [Action(Default = true)]
             public int Run()
             {
                 WriteLine("inner run");
@@ -234,19 +234,19 @@ public static class Fixtures
     public sealed class CmdExit(Context ctx) : Command(ctx)
     {
         // Forward 是显式动作；选中后才把后续词原样交给它。
-        [Action(false, Raw = true)]
+        [Action(Raw = true)]
         public int Forward(string[] args) => PrintArguments(args);
 
-        [Action(false)]
+        [Action]
         public int Bound(string[] args) => PrintArguments(args);
 
-        [Action(false)]
+        [Action]
         public int Seven()
         {
             return 7;
         }
 
-        [Action(false)]
+        [Action]
         public Task<int> Five()
         {
             return Task.FromResult(5);
@@ -257,7 +257,7 @@ public static class Fixtures
     [Command("gate-demo", Desc = "二选一")]
     public sealed class Gate(Context ctx) : Command(ctx)
     {
-        [Action(false, Raw = true)]
+        [Action(Raw = true)]
         public int Kick(string[] args)
         {
             if (args is not [var id] || !id.StartsWith('#') || id.Length == 1)
@@ -266,14 +266,14 @@ public static class Fixtures
             return Ok;
         }
 
-        [Action(false, Desc = "动作甲")]
+        [Action("动作甲")]
         public int Alpha()
         {
             WriteLine("gate alpha");
             return 0;
         }
 
-        [Action(false, Desc = "动作乙")]
+        [Action("动作乙")]
         public int Beta()
         {
             WriteLine("gate beta");
@@ -283,7 +283,7 @@ public static class Fixtures
         [Command("leaf-c", Desc = "叶子丙")]
         public sealed class LeafC(Context ctx) : Command(ctx)
         {
-            [Action(true)]
+            [Action(Default = true)]
             public int Run()
             {
                 WriteLine("leaf-c run");
@@ -297,7 +297,7 @@ public static class Fixtures
     public sealed class Deep(Context ctx) : Command(ctx)
     {
         // Forward 与子命令并列，两条路径都要点名。
-        [Action(false, Raw = true)]
+        [Action(Raw = true)]
         public int Forward(string[] args) => PrintArguments(args);
 
         [Command("mid-demo", Desc = "中层")]
@@ -306,7 +306,7 @@ public static class Fixtures
             [Command("leaf-d", Desc = "叶子丁")]
             public sealed class LeafD(Context ctx) : Command(ctx)
             {
-                [Action(true)]
+                [Action(Default = true)]
                 public int Run()
                 {
                     WriteLine("deep run");
@@ -326,7 +326,7 @@ public static class Fixtures
             [Command("start", Desc = "启动")]
             public sealed class Start(Context ctx) : Command(ctx)
             {
-                [Action(true)]
+                [Action(Default = true)]
                 public int Run(int port)
                 {
                     WriteLine($"svc start port={port}");
@@ -340,7 +340,7 @@ public static class Fixtures
     [Command("solo-demo", Desc = "单动作")]
     public sealed class CmdSolo(Context ctx) : Command(ctx)
     {
-        [Action(false, Desc = "唯一动作")]
+        [Action("唯一动作")]
         public int Run(int x)
         {
             WriteLine($"solo x={x}");
@@ -352,7 +352,7 @@ public static class Fixtures
     [Command("null-demo", Desc = "空默认")]
     public sealed class Nulls(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run([Desc("备注")] string? note = null, int[]? ids = null)
         {
             WriteLine($"null note={(note ?? "<null>")} ids={(ids is null ? "<null>" : string.Join(",", ids))}");
@@ -380,7 +380,7 @@ public static class Fixtures
         }
 
         // 数组天然可选；组合枚举默认值没有对应的成员名，用法页显示底层数值。
-        [Action(true)]
+        [Action(Default = true)]
         public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f,
             Features features = Features.Fast | Features.Safe)
         {
@@ -393,7 +393,7 @@ public static class Fixtures
     [Command("crlf-boom", Desc = "回车")]
     public sealed class CrlfBoom(Context ctx) : Command(ctx)
     {
-        [Action(true)]
+        [Action(Default = true)]
         public int Run()
         {
             throw new InvalidOperationException("line1\r\nline2");

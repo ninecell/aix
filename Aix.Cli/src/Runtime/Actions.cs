@@ -20,12 +20,12 @@ internal static class Actions
                 .FirstOrDefault(a => a.AttributeType.FullName == actionFullname);
             if (attr is null) continue;
 
-            var def = (bool)attr.ConstructorArguments[0].Value!;
-            var desc = "";
+            var desc = (string?)attr.ConstructorArguments[0].Value ?? "";
+            var def = false;
             var raw = false;
             foreach (var arg in attr.NamedArguments)
-                if (arg.MemberName == nameof(ActionAttribute.Desc))
-                    desc = (string)arg.TypedValue.Value!;
+                if (arg.MemberName == nameof(ActionAttribute.Default))
+                    def = (bool)arg.TypedValue.Value!;
                 else if (arg.MemberName == nameof(ActionAttribute.Raw))
                     raw = (bool)arg.TypedValue.Value!;
 

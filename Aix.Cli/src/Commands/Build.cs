@@ -8,7 +8,7 @@ namespace Aix.Cli.Commands;
 [Command("build", Desc = "build with dotnet; arguments after 'build' are passed to dotnet build (see 'aix build --help')", Extensible = false)]
 internal sealed class Build(Context ctx) : Command(ctx)
 {
-    [Action(true, Raw = true)]
+    [Action(Default = true, Raw = true)]
     public async Task<int> Run(string[] args)
     {
         using var process = new Process { StartInfo = StartInfo(args, DateTime.Now) };
