@@ -24,16 +24,16 @@ internal static class Usage
 
         // 子命令与动作两节共用一列宽(描述起点上下对齐):全表最宽 + 两格空隙,
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
-        var nameWidth = cmd.Subs.Select(s => s.Name)
+        var nameWidth = cmd.Children.Select(s => s.Name)
             .Concat(named.Select(a => a.Name))
             .Select(Display.Width).DefaultIfEmpty().Max() + 2;
 
         // 分组节点先列子命令;不带动作的分组节点(纯 static 容器)没有 Actions 节
-        if (cmd.Subs.Count > 0)
+        if (cmd.Children.Count > 0)
         {
             lines.Add(null);
             lines.Add("Sub Commands:");
-            lines.AddRange(cmd.Subs.Select(s => Row(s.Name, s.Desc, nameWidth)));
+            lines.AddRange(cmd.Children.Select(s => Row(s.Name, s.Desc, nameWidth)));
         }
 
         if (named.Length > 0)
@@ -81,7 +81,7 @@ internal static class Usage
         var lines = new List<string?>();
         if (def is not null) lines.Add($"{prefix} {TailSyntax(def.Raw)}");
         // 子命令可能还有下一级、动作或原样尾参；不能用本层的动作语法描述它。
-        if (cmd.Subs.Count > 0) lines.Add($"{prefix} <sub command> ...");
+        if (cmd.Children.Count > 0) lines.Add($"{prefix} <sub command> ...");
         if (named.Length == 0) return lines;
 
         if (named.Any(a => a.Raw))

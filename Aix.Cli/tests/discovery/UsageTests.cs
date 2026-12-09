@@ -22,7 +22,7 @@ public class UsageTests
     private static IEnumerable<CommandInfo> SelfAndSubs(CommandInfo cmd)
     {
         yield return cmd;
-        foreach (var sub in cmd.Subs.SelectMany(SelfAndSubs)) yield return sub;
+        foreach (var sub in cmd.Children.SelectMany(SelfAndSubs)) yield return sub;
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class UsageTests
         var def = new ActionInfo("VeryLongInternalMethod", "check status", []) { Default = true };
         var cmd = new CommandInfo("tool", "Tool", "", [def, new ActionInfo("Stop", "stop tool", [])])
         {
-            Subs = [new CommandInfo("child", "Child", "child tool", [def])]
+            Children = [new CommandInfo("child", "Child", "child tool", [def])]
         };
         Assert.Equal(
             [
@@ -147,7 +147,7 @@ public class UsageTests
         var raw = new ActionInfo("Forward", "", []) { Raw = true, Default = !typedDefault };
         var typed = new ActionInfo("Run", "", []) { Default = typedDefault };
         var cmd = new CommandInfo("tool", "Tool", "", [raw, typed])
-            { Path = "parent tool", Subs = hasChild ? [new CommandInfo("child", "Child", "", [typed])] : [] };
+            { Path = "parent tool", Children = hasChild ? [new CommandInfo("child", "Child", "", [typed])] : [] };
 
         var expected = new List<string>
         {

@@ -13,20 +13,20 @@ public class CommandInfoTests
         var actions = new List<ActionInfo> { run };
         var leaf = new CommandInfo("leaf", "App.Leaf", "", actions);
         var subs = new List<CommandInfo> { leaf };
-        var root = new CommandInfo("app", "App", "", actions) { Subs = subs };
+        var root = new CommandInfo("app", "App", "", actions) { Children = subs };
 
         args.Clear();
         actions.Clear();
         subs.Clear();
         Assert.Same(arg, Assert.Single(run.Args));
         Assert.Same(run, Assert.Single(leaf.Actions));
-        Assert.Same(leaf, Assert.Single(root.Subs));
+        Assert.Same(leaf, Assert.Single(root.Children));
         Assert.True(leaf.IsSole);
         Assert.False(root.IsSole);
 
         AssertCannotReplace(run.Args);
         AssertCannotReplace(leaf.Actions);
-        AssertCannotReplace(root.Subs);
+        AssertCannotReplace(root.Children);
     }
 
     private static void AssertCannotReplace<T>(IReadOnlyList<T> values)

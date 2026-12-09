@@ -34,7 +34,7 @@ public class BuildTreeTests
         {
             Assert.Equal("group", root.Path);
             Assert.Equal(["A", "Z"], root.Actions.Select(a => a.Name));
-            Assert.Equal(["group alpha", "group beta"], root.Subs.Select(s => s.Path));
+            Assert.Equal(["group alpha", "group beta"], root.Children.Select(s => s.Path));
         }
     }
 
@@ -141,7 +141,7 @@ public class BuildTreeTests
         var root = Discover.BuildTree(nodes)["demo"];
         Assert.Equal("Run", root.Actions.Single(a => a.Default).Name);
         Assert.Equal("Forward", root.Actions.Single(a => a.Raw).Name);
-        Assert.Equal("demo run", Assert.Single(root.Subs).Path);
+        Assert.Equal("demo run", Assert.Single(root.Children).Path);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class BuildTreeTests
     public void 建树_别的程序集往开放扩展的命令下挂子命令照常()
     {
         var roots = Discover.BuildTree(Attach(true, "ChildAsm"));
-        Assert.Equal(["child"], roots["parent"].Subs.Select(s => s.Name));
+        Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
     }
 
     [Fact]
@@ -223,6 +223,6 @@ public class BuildTreeTests
     {
         // Extensible 只管别的程序集:同一个程序集里的嵌套/Parent 不受限
         var roots = Discover.BuildTree(Attach(false, "ParentAsm"));
-        Assert.Equal(["child"], roots["parent"].Subs.Select(s => s.Name));
+        Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
     }
 }

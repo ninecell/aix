@@ -54,7 +54,7 @@ public class BuildTests
     {
         var publish = new ActionInfo("Publish", "", []);
         var sub = new CommandInfo("build", "Game.Build", "", [publish]) { Path = "game build" };
-        var app = new CommandInfo("game", "Game", "", []) { Subs = [sub] };
+        var app = new CommandInfo("game", "Game", "", []) { Children = [sub] };
         var ctx = new Context([], new Dictionary<string, CommandInfo> { [app.Name] = app });
         var previous = Console.Out;
         using var stdout = new StringWriter();

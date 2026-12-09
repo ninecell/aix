@@ -55,8 +55,8 @@ internal sealed class Help(Context ctx) : Command(ctx)
         foreach (var cmd in
                  Context.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
         {
-            var subs = cmd.Subs.Count > 0
-                ? $" (subs: {string.Join(", ", cmd.Subs.Select(s => s.Name))})"
+            var subs = cmd.Children.Count > 0
+                ? $" (subs: {string.Join(", ", cmd.Children.Select(s => s.Name))})"
                 : "";
             // 单动作命令(help/version 自己)不列动作清单,列了只有噪音
             var actions = cmd.Actions.Count > 1
@@ -95,7 +95,7 @@ internal sealed class Help(Context ctx) : Command(ctx)
         if (!Context.Commands.TryGetValue(commands[0], out var cmd)) return null;
         for (var i = 1; i < commands.Length; i++)
         {
-            var sub = cmd.Subs.FirstOrDefault(s =>
+            var sub = cmd.Children.FirstOrDefault(s =>
                 string.Equals(s.Name, commands[i], StringComparison.OrdinalIgnoreCase));
             if (sub is not null)
             {

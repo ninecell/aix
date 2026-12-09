@@ -44,7 +44,7 @@ internal static partial class Runner
             // 选项标志着命令路径结束，不能越过它继续找子命令。
             if (IsOption(nextWord)) break;
 
-            var subCommands = cmd.Subs;
+            var subCommands = cmd.Children;
             if (subCommands.Count == 0) break;
 
             var matchingSub = subCommands.FirstOrDefault(sub => string.Equals(sub.Name, nextWord, NoCase));
@@ -84,7 +84,7 @@ internal static partial class Runner
         var action = cmd.Actions.FirstOrDefault(a => a.Default);
         if (action is not null) return action;
 
-        var message = cmd.Subs.Count == 0
+        var message = cmd.Children.Count == 0
             ? $"command '{cmd.Path}' requires an action"
             : $"command '{cmd.Path}' requires a sub command or an action";
         throw new CommandUsageException(message, cmd);
@@ -95,7 +95,7 @@ internal static partial class Runner
         var action = cmd.FindNamedAction(word);
         if (action is not null) return action;
 
-        var message = cmd.Subs.Count == 0
+        var message = cmd.Children.Count == 0
             ? $"unknown action '{word}' for command '{cmd.Path}'"
             : $"unknown sub command or action '{word}' for command '{cmd.Path}'";
         throw new CommandUsageException(message, cmd);

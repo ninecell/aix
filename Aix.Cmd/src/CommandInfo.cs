@@ -17,14 +17,14 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     // 从根到本节点的完整命令路径，如 "admin sys"。
     public string Path { get; init; } = name;
 
-    public IReadOnlyList<CommandInfo> Subs
+    public IReadOnlyList<CommandInfo> Children
     {
         get;
         init => field = [.. value];
     } = ImmutableArray<CommandInfo>.Empty;
 
     // 没有子命令且只有一个默认动作时，命令名本身已足以选中动作。
-    public bool IsSole => Subs.Count == 0 && Actions is [{ Default: true }];
+    public bool IsSole => Children.Count == 0 && Actions is [{ Default: true }];
 
     public override string ToString()
     {

@@ -67,7 +67,7 @@ public class DiscoverTests
         return ScanMetadata().Commands[type.FullName!];
     }
 
-    // 合法夹具建好的根表(子命令住父节点的 Subs 里,不在根表里)
+    // 合法夹具建好的根表(子命令住父节点的 Children 里,不在根表里)
     private static Dictionary<string, CommandInfo> Roots()
     {
         return Discover.BuildTree(ScanMetadata().Commands);
@@ -88,7 +88,7 @@ public class DiscoverTests
             $"{a.Name}{(a.Default ? "*" : "")}({a.Desc})[" + string.Join(", ", a.Args.Select(p =>
                 $"{p.Name}:{p.Type}{(p.Required ? "!" : "")}={p.Default}{(p.Repeatable ? "[]" : "")}")) + "]"));
         lines.Add($"{cmd.Path} | {cmd.Classname} | {cmd.AsmName} | {cmd.Desc} | extensible={cmd.Extensible} | {actions}");
-        foreach (var sub in cmd.Subs) DumpNode(sub, lines);
+        foreach (var sub in cmd.Children) DumpNode(sub, lines);
     }
 
     // 沿父链找 Command(真实 Type,可以直接比)
@@ -222,11 +222,11 @@ public class DiscoverTests
     {
         var group = Roots()["group-demo"];
         // 子命令按名字排序;嵌套来的、Parent 来的、两条来路都给的混在同一棵子树里不分先后
-        Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Subs.Select(s => s.Name));
-        Assert.Equal(typeof(Fixtures.Group.LeafA).FullName, group.Subs[0].Classname);
+        Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Children.Select(s => s.Name));
+        Assert.Equal(typeof(Fixtures.Group.LeafA).FullName, group.Children[0].Classname);
         // 完整路径:根节点等于自己,子节点是"父路径 + 空格 + 自己"
         Assert.Equal("group-demo", group.Path);
-        Assert.Equal("group-demo leaf-a", group.Subs[0].Path);
+        Assert.Equal("group-demo leaf-a", group.Children[0].Path);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public class DiscoverTests
         // Parented 类不住在 Group 身体里(跨 dll 挂树的等价姿势),不该出现在根表
         var roots = Roots();
         Assert.DoesNotContain("parented", roots.Keys);
-        var parented = roots["group-demo"].Subs.Single(s => s.Name == "parented");
+        var parented = roots["group-demo"].Children.Single(s => s.Name == "parented");
         Assert.Equal(typeof(Fixtures.Parented).FullName, parented.Classname);
         Assert.Equal("group-demo parented", parented.Path);
     }
@@ -245,8 +245,8 @@ public class DiscoverTests
     {
         var cmd = Roots()["mixed-demo"];
         Assert.Equal(["Run"], cmd.Actions.Select(a => a.Name));
-        Assert.Equal(["inner"], cmd.Subs.Select(s => s.Name));
-        Assert.Equal("mixed-demo inner", cmd.Subs[0].Path);
+        Assert.Equal(["inner"], cmd.Children.Select(s => s.Name));
+        Assert.Equal("mixed-demo inner", cmd.Children[0].Path);
     }
 
     [Theory]
@@ -299,7 +299,7 @@ public class DiscoverTests
         // 没写 = 默认开放;group-demo 写了 Extensible = false(同 dll 的 parented 照样挂得上)
         Assert.True(Find(typeof(Fixtures.CmdFull)).Extensible);
         Assert.False(Find(typeof(Fixtures.Group)).Extensible);
-        Assert.Equal(["leaf-a", "leaf-b", "parented"], Roots()["group-demo"].Subs.Select(s => s.Name));
+        Assert.Equal(["leaf-a", "leaf-b", "parented"], Roots()["group-demo"].Children.Select(s => s.Name));
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public class DiscoverTests
         // 中间那层只是代码组织,不是命令:叶子挂到最外层的命令下,路径隔过它
         var outer = Roots()["svc-demo"];
         Assert.Equal(typeof(Fixtures.Svc).FullName, outer.Classname);
-        var leaf = Assert.Single(outer.Subs);
+        var leaf = Assert.Single(outer.Children);
         Assert.Equal(typeof(Fixtures.Svc.Middle.Start).FullName, leaf.Classname);
         Assert.Equal("svc-demo start", leaf.Path);
     }
@@ -318,7 +318,7 @@ public class DiscoverTests
     {
         // 两条来路都给、指向同一个类 = 一致;记下的父类型就是它,挂进树里与别的子命令一样
         Assert.Equal(typeof(Fixtures.Group).FullName, Find(typeof(Fixtures.Group.LeafB)).ParentType);
-        Assert.Equal("group-demo leaf-b", Roots()["group-demo"].Subs.Single(s => s.Name == "leaf-b").Path);
+        Assert.Equal("group-demo leaf-b", Roots()["group-demo"].Children.Single(s => s.Name == "leaf-b").Path);
     }
 
     [Fact]

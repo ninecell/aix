@@ -34,7 +34,7 @@ public sealed class Hot(Context ctx) : Command(ctx)
             var args = string.Join(", ", action.Args.Select(arg => $"{arg.Name}: {arg.Type}"));
             WriteLine($"  {action.Name}({args})");
         }
-        foreach (var sub in command.Subs)
+        foreach (var sub in command.Children)
             Describe(sub);
     }
 }

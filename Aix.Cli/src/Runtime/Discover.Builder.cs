@@ -83,7 +83,7 @@ internal static partial class Discover
             Path = path,
             AsmName = node.AsmName,
             Extensible = node.Extensible,
-            Subs = subs is null
+            Children = subs is null
                 ? ImmutableArray<CommandInfo>.Empty
                 : subs.Values.OrderBy(s => s.Name, StringComparer.Ordinal)
                     .Select(s => BuildNode(s, $"{path} {s.Name}", children, seen)).ToImmutableArray()
