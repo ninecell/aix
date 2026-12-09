@@ -37,6 +37,13 @@
     <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
   </PropertyGroup>
 
+
+  <PropertyGroup>
+    <MinVerSkip>true</MinVerSkip>
+    <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
+    <Version>$([System.DateTime]::Now.ToString('yyyy.M.d')).$(BuildNumber)</Version>
+  </PropertyGroup>
+
   <!--
     还原 NuGet 包时生成锁文件（文件名带工程名，和工程文件放在一起），记下直接依赖和间接依赖的确切版本；每个项目都把它提交进仓库，
     各台机器还原出的版本完全一样。验证时用锁定模式还原（dotnet restore 加 locked-mode 参数）：锁文件和项目依赖对不上就直接失败；

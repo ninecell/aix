@@ -37,7 +37,7 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Utils": "[1.0.0, )"
+          "Aix.Utils": "[2026.12.8, )"
         }
       },
       "aix.cmd": {

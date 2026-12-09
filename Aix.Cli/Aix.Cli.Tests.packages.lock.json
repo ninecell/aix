@@ -96,16 +96,16 @@
       "aix": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[1.0.0, )",
-          "Aix.Cmd": "[1.0.0, )",
-          "Aix.Utils": "[1.0.0, )",
+          "Aix.Alc": "[2026.12.8, )",
+          "Aix.Cmd": "[2026.12.8, )",
+          "Aix.Utils": "[2026.12.8, )",
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Utils": "[1.0.0, )"
+          "Aix.Utils": "[2026.12.8, )"
         }
       },
       "aix.cmd": {
