@@ -12,7 +12,13 @@
 
 2026-11-02 记录,源自 demo 观察场的重复 dll 发现与打包一致性讨论。
 
-## `aix build / release / patch / watch` 内置编译、构建命令(研究必要性和做法)
+## `aix build`（已实现）
+
+从业务源码目录执行 `aix build`，或显式指定目标，例如 `aix build Game.slnx -c Release -p:BuildNumber=37`。`build` 必须是第一个参数；其后的参数原样交给 PATH 上的 `dotnet build`，由 dotnet 选择工程、解释选项并返回退出码。构建不扫描部署 DLL。
+
+子进程未设置 `BuildNumber` 时，aix 取启动构建时的本地小时、分钟和秒相加作为默认值（0–141，可以重复）。项目可以读取 `$(BuildNumber)`；已设置的环境值或显式 MSBuild 属性仍生效。`aix help build` 看 aix 的用法，`aix build --help` 看 dotnet 的选项。
+
+## `release / patch / watch` 及构建属性检查（待研究）
 
 主要目的:编译、发版、打补丁、开发时监视都走 aix 自己的命令,先检查必要的编译属性有没有设对,再去调 dotnet。
 设错了往往不报错,要到运行时才露出来,比如:

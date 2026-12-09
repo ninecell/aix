@@ -1,6 +1,7 @@
 using System.Reflection;
 using Aix.Alc;
 using Aix.Cli.Runtime;
+using Aix.Cli.Commands;
 using Aix.Cmd;
 
 namespace Aix.Cli;
@@ -34,10 +35,12 @@ internal static class Aix
         var ctx = new CliContext(args);
         try
         {
-            // aix 自加载
+            if (!ctx.IsBuild && string.Equals(ctx.PeekWord(), Build.Name, StringComparison.OrdinalIgnoreCase))
+                throw new UsageException("specify 'build' before its arguments");
+
             SelfLoad(ctx);
-            // 加载其他命令
-            DiscoverCommands(ctx);
+            // 源码目录可能还没有生成 DLL，也可能残留 obj 里的旧副本；构建不能以部署扫描成功为前提。
+            if (!ctx.IsBuild && !Help.IsBuildHelp(args)) DiscoverCommands(ctx);
             return await Runner.Execute(ctx);
         }
         catch (UsageException e)
@@ -74,7 +77,7 @@ internal static class Aix
         }
     }
 
-    // aix 自己的命令(help/version)在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
+    // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
     // 之后扫描 exe 旁目录时 aix.dll 照样被读到,同一条命令再登记一次,按命令身份相等跳过(见 CliContext.AddCommands)。
     // 用扫描侧同一个 BuildTree 建树,完整路径(Path)在建树时回填。
     // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径。

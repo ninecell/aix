@@ -20,6 +20,20 @@ internal sealed class Help : Command
             ctx.AddOption("commands", w);
     }
 
+    internal static bool IsBuildHelp(string[] args)
+    {
+        const StringComparison cmp = StringComparison.OrdinalIgnoreCase;
+        const string option = "--commands=" + Build.Name;
+        return args switch
+        {
+            [var only] => string.Equals(only, option, cmp),
+            [var first, var second] => string.Equals(first, "help", cmp)
+                ? string.Equals(second, Build.Name, cmp) || string.Equals(second, option, cmp)
+                : string.Equals(first, option, cmp) && string.Equals(second, "help", cmp),
+            _ => false
+        };
+    }
+
     // 根表里的自己:Find 里认出"解析到的就是 help 命令"用——比名字,是身份
     private CommandInfo Self => _commands["help"];
 
@@ -95,13 +109,12 @@ internal sealed class Help : Command
             }
 
             // 不是子命令:只有最后一段才可能是动作,中间段对不上就是敲错。
-            // help 命令自己除外:它的裸词全是路径数据(构造时已全部转成 --commands),
-            // 动作词重启不了根表,动作页的 Usage 行只会教人敲一个敲不出来的调用形态
-            //(aix help ShowUsage 实际敲不通)——退回整命令页;拼错的词照常按未知报
+            // help 和根命令 build 的裸词都是数据，不能把它们的方法名教成动作词。
             if (i == commands.Length - 1
                 && cmd.Actions.FirstOrDefault(a =>
                     string.Equals(a.Name, commands[i], StringComparison.OrdinalIgnoreCase)) is { } action)
-                return ReferenceEquals(cmd, Self) ? (cmd, null) : (cmd, action);
+                return ReferenceEquals(cmd, Self) || ReferenceEquals(cmd, _commands.GetValueOrDefault(Build.Name))
+                    ? (cmd, null) : (cmd, action);
 
             return null;
         }

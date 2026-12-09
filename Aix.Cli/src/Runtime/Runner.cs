@@ -20,10 +20,7 @@ internal static partial class Runner
     {
         var cmd = FindCommand(ctx);
 
-        var meta = Metadata.Get(cmd.AsmName);
-        if (meta is null) throw new Exception($"command '{cmd.Path}' assembly not found: {cmd.AsmName}");
-
-        var instance = CreateInstance(cmd, ctx, meta);
+        var instance = CreateInstance(cmd, ctx, ResolveAssembly(cmd));
 
         var action = PickAction(cmd, ctx);
         // 动作词之后不许再有裸词:命令行只有路径段与选项,数组走重复键,裸词没有去处
@@ -66,15 +63,21 @@ internal static partial class Runner
                 : $"unknown action '{head}' for command '{cmd.Path}'", cmd);
     }
 
-    // 命令 dll 走可卸载 ALC（AssemblyLoadContext）: 执行到才经 Assemblies.Require 装进它自己的 ALC,
-    // 同一个 dll 再要拿到的是同一份; 它引用的程序集要到第一次用到时才装, 交给谁装见 AssemblyContext.Load。
-    // 名字归 Default 侧的命令(help/version 这些住在 aix 自己身上的)由 Require 内部交给 Default 装载。
-    // Context 经构造函数进基类;命令类契约见扫描侧 ValidateContract
-    private static Command CreateInstance(CommandInfo cmd, Context ctx, Metadata meta)
+    private static Assembly ResolveAssembly(CommandInfo cmd)
     {
-        var asm = Assemblies.Require(meta.Dll);
+        // 自加载阶段直接读取这份程序集；构建前不依赖部署扫描的名册。
+        var own = typeof(Aix).Assembly;
+        if (string.Equals(cmd.AsmName, own.GetName().Name, NoCase)) return own;
+
+        var meta = Metadata.Get(cmd.AsmName)
+                   ?? throw new Exception($"command '{cmd.Path}' assembly not found: {cmd.AsmName}");
+        return Assemblies.Require(meta.Dll);
+    }
+
+    private static Command CreateInstance(CommandInfo cmd, Context ctx, Assembly asm)
+    {
         var type = asm.GetType(cmd.Classname) ??
-                   throw new Exception($"command class '{cmd.Classname}' not found in {meta.Dll}");
+                   throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
             null, [typeof(Context)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
