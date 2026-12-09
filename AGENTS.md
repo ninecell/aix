@@ -41,6 +41,9 @@ dotnet test Aix.slnx --no-restore      # 测试
    （如 `artifacts/bin/Aix.Conf/debug/`、`artifacts/package/release/`），整个目录不入库；
    包目录里只放源码，不应出现 `bin/`、`obj/`。项目文件里不要设置 `OutputPath`、`BaseOutputPath`、
    `BaseIntermediateOutputPath` 等输出路径。
+7. **XML 注释里不能出现 `--`**：`Directory.*.props`、`.csproj`、`.slnx` 都是 XML 文件，注释（`<!-- -->`）里不能出现连续两个减号，
+   否则整个文件解析不了；坏的是 `Directory.Build.props` 这种所有工程共用的文件时，全仓的还原、构建一起失败。
+   带 `--` 的命令参数不要原样写进注释（如 `--force`、`--locked-mode`），写成"加 force 参数"；改完这类文件，先检查一遍注释再构建。
 
 ## 代码规范
 
