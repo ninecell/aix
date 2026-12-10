@@ -35,25 +35,25 @@ internal static class Templates
     {
         sb.AppendLine($"[{path}]");
 
-        List<(string key, object value, DescAttribute? desc)> tables = [];
-        foreach (var (key, value, desc) in Section.Entries(container))
+        List<(string key, object value, ItemAttribute? item)> tables = [];
+        foreach (var (key, value, item) in Section.Entries(container))
         {
             if (value is null) continue; // toml 没有 null，没默认值的键不进样本
             if (FormatValue(value) is { } inline)
             {
-                AppendComment(sb, desc);
+                AppendComment(sb, item);
                 sb.AppendLine($"{TomlKey(key)} = {inline}");
                 continue;
             }
 
-            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过；Desc 跟着走，子表头上方也要出注释
-            if (value is not IList) tables.Add((key, value, desc));
+            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过；Item 跟着走，子表头上方也要出注释
+            if (value is not IList) tables.Add((key, value, item));
         }
 
-        foreach (var (key, value, desc) in tables)
+        foreach (var (key, value, item) in tables)
         {
             sb.AppendLine();
-            AppendComment(sb, desc);
+            AppendComment(sb, item);
             // path 逐段在拼的时候就走完 TomlKey：键带点只会被引号包住，不会被误当层级
             AppendBody(sb, value, $"{path}.{TomlKey(key)}");
         }
@@ -61,10 +61,10 @@ internal static class Templates
 
     // 说明注释，标量键与子表头共用：Desc 值可以多行，逐行加 # 前缀（空行只出一个 #），
     // 否则第二行起裸进 toml 就不是注释了；先归一 \r\n，raw string 在 CRLF 源文件里会原样带进 \r
-    private static void AppendComment(StringBuilder sb, DescAttribute? desc)
+    private static void AppendComment(StringBuilder sb, ItemAttribute? item)
     {
-        if (desc is not { } d) return;
-        var text = d.Required ? $"{d.Value}（必填）" : d.Value;
+        if (item is null) return;
+        var text = item.Required ? $"{item.Desc}（必填）" : item.Desc;
         foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
             sb.AppendLine(line.Length == 0 ? "#" : $"# {line}");
     }
@@ -92,14 +92,14 @@ internal static class Templates
 
     private static string? InlineArray(IList list)
     {
-        var items = new string?[list.Count];
+        var elements = new string?[list.Count];
         for (var i = 0; i < list.Count; i++)
         {
-            var item = list[i]; // 收进局部：判空的 null 状态才能带到下一次使用
-            items[i] = item is null ? null : FormatValue(item);
+            var element = list[i]; // 收进局部：判空的 null 状态才能带到下一次使用
+            elements[i] = element is null ? null : FormatValue(element);
         }
 
-        return items.Any(i => i is null) ? null : $"[{string.Join(", ", items)}]";
+        return elements.Any(i => i is null) ? null : $"[{string.Join(", ", elements)}]";
     }
 
     private static string TomlKey(string key)

@@ -9,5 +9,5 @@ public sealed record BadStopSection : Section
     public override string SectionName => "badstop";
 
     // 前 N 次停止请求都失败(演示停服失败保活);0 = 不失败, 行为与普通服务一致
-    [Desc("fail the first N stop requests (0 = normal)")] public int FailTimes { get; set; } = 0;
+    [Item("fail the first N stop requests (0 = normal)")] public int FailTimes { get; set; } = 0;
 }

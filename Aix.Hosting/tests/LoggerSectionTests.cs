@@ -30,7 +30,7 @@ public sealed class LoggerSectionTests
         // 不能整个 Assert.Equal:record 相等按字段比,Level/Extra 字段是字典(不重写 Equals,引用不同即不等)
         var toml = LoggerSection.Default.Sample();
 
-        // 字典属性的 Desc 也要出注释：Level 默认空字典，没有这行 [logging.level] 就只剩个空表头
+        // 字典属性的 Item 也要出注释：Level 默认空字典，没有这行 [logging.level] 就只剩个空表头
         Assert.Contains("# level table", toml);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
         var space = Config.Load(stream);

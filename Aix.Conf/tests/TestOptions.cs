@@ -51,40 +51,40 @@ public sealed record ExtraOptions : Section
     public string Name { get; init; } = "";
 }
 
-/// <summary>Validate/Sample 的测试段：带 Desc 注解，含数组、内嵌字典和值类型必填。</summary>
+/// <summary>Validate/Sample 的测试段：带 Item 注解，含数组、内嵌字典和值类型必填。</summary>
 public sealed record TemplateOptions : Section
 {
     public override string SectionName => "tpl";
 
-    [Desc("服务器名", Required = true)]
+    [Item("服务器名", Required = true)]
     public string Name { get; init; } = "";
 
-    [Desc("服务地址", Required = true)]
+    [Item("服务地址", Required = true)]
     public string Host { get; init; } = "";
 
-    [Desc("平台")]
+    [Item("平台")]
     public string Platform { get; init; } = "pc";
 
-    [Desc("节点类型")]
+    [Item("节点类型")]
     public NodeType Type { get; init; } = NodeType.Game;
 
-    [Desc("连接数", Required = true)] // 值类型：标了必填也不查
+    [Item("连接数", Required = true)] // 值类型：标了必填也不查
     public int Connections { get; init; } = 8;
 
-    [Desc("标签")]
+    [Item("标签")]
     public string[] Tags { get; init; } = ["a", "b"];
 
-    [Desc("备注")]
+    [Item("备注")]
     public string Note { get; init; } = "a\"b\\c\td"; // 默认值带特殊字符，样本里须转义成合法 toml
 
-    [Desc("集群表")]
+    [Item("集群表")]
     public Dictionary<string, string> Cluster { get; init; } = new()
     {
         ["game"] = "10.0.0.1",
         ["db.server"] = "10.0.0.2", // 键带特殊字符，样本里应加引号
     };
 
-    public string Hidden { get; init; } = "h"; // 无 Desc 也进样本，只是没注释
+    public string Hidden { get; init; } = "h"; // 没标 Item 也进样本，只是没注释
 }
 
 /// <summary>只有带参构造的段：测 Sample 造不出声明默认值时的退路。</summary>
@@ -98,7 +98,7 @@ public sealed record MultilineOptions : Section
 {
     public override string SectionName => "multiline";
 
-    [Desc("""
+    [Item("""
         first line
 
         last line
@@ -111,7 +111,7 @@ public sealed record CrlfOptions : Section
 {
     public override string SectionName => "crlf";
 
-    [Desc("first\r\nsecond")]
+    [Item("first\r\nsecond")]
     public string Name { get; init; } = "v";
 }
 
@@ -159,9 +159,9 @@ public sealed record ChineseOptions : Section
 {
     public override string SectionName => "chinese";
 
-    [Desc("服务器名，中文照常")]
+    [Item("服务器名，中文照常")]
     public string Name { get; init; } = "游戏服一区";
 
-    [Desc("集群表")]
+    [Item("集群表")]
     public Dictionary<string, string> Cluster { get; init; } = new() { ["中心"] = "10.0.0.1" };
 }

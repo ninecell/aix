@@ -27,7 +27,7 @@ public abstract record Section
     }
 
     /// <summary>
-    ///     校验本段配置是否合法：标了 <see cref="DescAttribute.Required" /> 的属性逐项检查
+    ///     校验本段配置是否合法：标了 <see cref="ItemAttribute.Required" /> 的属性逐项检查
     ///     （字符串须非空白，其余引用类型须非 null；值类型没有"缺"的概念，不查），
     ///     有问题的一次性全报出来，不挤牙膏。
     ///     范围类检查（如 id 必须大于 0）在子类 override 里补：先调 base.Validate(out messages)，
@@ -36,9 +36,9 @@ public abstract record Section
     public virtual bool Validate(out List<string> messages)
     {
         messages = [];
-        foreach (var (key, value, desc) in Entries(this))
+        foreach (var (key, value, item) in Entries(this))
         {
-            if (desc is not { Required: true }) continue;
+            if (item is not { Required: true }) continue;
             var missing = value switch
             {
                 string text => string.IsNullOrWhiteSpace(text),
@@ -53,7 +53,7 @@ public abstract record Section
     }
 
     /// <summary>
-    ///     生成本段配置的 toml 样本：段头一行、每个属性一行默认值，带 <see cref="DescAttribute" />
+    ///     生成本段配置的 toml 样本：段头一行、每个属性一行默认值，带 <see cref="ItemAttribute" />
     ///     的项上面加注释行，必填项在注释里标出。默认值取属性声明时的初始值（造一个新实例来读），
     ///     样本反映的永远是代码里的缺省，不是某个实例被配置文件覆盖后的值。
     /// </summary>
@@ -62,10 +62,10 @@ public abstract record Section
         return Templates.Build(this);
     }
 
-    // 把一个容器拆成 (键, 值, 说明) 三元组：段类型和普通对象按属性，字典按键值对。
+    // 把一个容器拆成 (键, 值, 注解) 三元组：段类型和普通对象按属性，字典按键值对。
     // Validate 与 Templates.Build 都吃它。声明序取属性：反射本身不保证顺序，按元数据 token 排，
     // 样本输出和校验报错的条目顺序都靠它稳定
-    internal static IEnumerable<(string Key, object? Value, DescAttribute?)> Entries(object container)
+    internal static IEnumerable<(string Key, object? Value, ItemAttribute? Item)> Entries(object container)
     {
         if (container is IDictionary dict)
         {
@@ -86,7 +86,7 @@ public abstract record Section
             // 段名是类型声明的元数据，Extra 是读取期的口袋，都不进样本
             if (container is Section && prop.Name is nameof(SectionName) or nameof(Extra)) continue;
             // 配置键跟 toml 文件的写法（camelCase），不跟 C# 属性名
-            yield return (ConfigKey(prop.Name), prop.GetValue(container), prop.GetCustomAttribute<DescAttribute>());
+            yield return (ConfigKey(prop.Name), prop.GetValue(container), prop.GetCustomAttribute<ItemAttribute>());
         }
     }
 

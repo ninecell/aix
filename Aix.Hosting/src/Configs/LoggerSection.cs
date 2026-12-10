@@ -26,7 +26,7 @@ public sealed record LoggerSection : Section, ILoggerOptions
     ///     管不到 ProtoBuf；同时命中好几条时，写得最长的那条生效；类别名不分大小写。设为 None 表示该类别一条都不写。
     ///     类别名里带 "." 时要加引号，如 "Proto.Cluster" = "info"，不加引号 TOML 会把它拆成多层表。
     /// </summary>
-    [Desc("""
+    [Item("""
         level table, "default" = global
         other keys are category names: dot-prefix match, longest wins, case-insensitive
         value is a level name: trace / debug / info / warn / error / fatal
@@ -34,7 +34,7 @@ public sealed record LoggerSection : Section, ILoggerOptions
     public Dictionary<string, Level> Level { get; init; } = [];
 
     /// <summary>是否输出到控制台（标准输出）。默认输出。</summary>
-    [Desc("write to console")]
+    [Item("write to console")]
     public bool Console { get; init; } = true;
 
     /// <summary>
@@ -47,11 +47,11 @@ public sealed record LoggerSection : Section, ILoggerOptions
     ///     配了但留空或全是空白也一样报错——要默认格式就把 template 这行从配置里删掉。
     ///     结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
-    [Desc("line template, must contain {Message}")]
+    [Item("line template, must contain {Message}")]
     public string Template { get; init; } =
         "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path" /> 为空时不写文件。</summary>
-    [Desc("file output")]
+    [Item("file output")]
     public FileOptions File { get; init; } = new();
 }

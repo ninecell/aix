@@ -9,7 +9,7 @@ public sealed record AgentSection : Section
 {
     public override string SectionName => "agent";
 
-    [Desc("tick interval in seconds")] public int Interval { get; set; } = 10;
+    [Item("tick interval in seconds")] public int Interval { get; set; } = 10;
 
-    [Desc("label")] public string Label { get; set; } = "";
+    [Item("label")] public string Label { get; set; } = "";
 }
