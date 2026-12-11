@@ -16,13 +16,13 @@
 
 先写命令路径，再写动作，最后写该动作的参数。例如 `aix server start --name=game` 合法，`aix server --name=game start` 不合法。无参数运行 `aix` 显示根帮助。默认动作没有动作词：`aix version` 会调用 `Print()`，`aix version Print` 则是多给了一个参数。只有非默认动作按方法名点选。一旦开始填写参数，就不再回头选择其他动作或子命令。
 
-普通动作按方法签名绑定选项，重复的键可绑定数组。若动作只收一个标有 `[Options]` 的 class 或 struct，选项改由它唯一的公开实例构造函数声明（至少一个参数）。参数名、`[Desc]`、必填与默认值规则不变；不递归展开嵌套对象。帮助页读声明，只有真正执行动作时才创建对象。
+普通动作按方法签名绑定选项，重复的键可绑定数组。选项名取参数名，首字母大写的转成小写：参数 `Source` 对应 `--source`，帮助页和报错里印的都是小写开头的写法；敲的时候不分大小写。若动作只收一个标有 `[Options]` 的 class 或 struct，选项改由它唯一的公开实例构造函数声明（至少一个参数）。参数名、`[Desc]`、必填与默认值规则不变；不递归展开嵌套对象。帮助页读声明，只有真正执行动作时才创建对象。
 
 例如，业务命令可以这样声明选项对象，调用时写 `--source=game --force`，不写 `--options.source`：
 
 ```csharp
 [Options]
-public sealed record CopyOptions([Desc("source name")] string source, bool force = false);
+public sealed record CopyOptions([Desc("source name")] string Source, bool Force = false);
 
 // 命令类中：
 // [Action("copy files")] public int Copy(CopyOptions options) { ... }

@@ -191,7 +191,7 @@ public class DiscoverTests
         foreach (var type in new[] { real, metadata })
         {
             var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo"));
-            Assert.Equal($"{real.FullName}.Run: raw action must take exactly one string[] parameter", error.Message);
+            Assert.Equal($"{real.FullName}.Run: raw action must take only one string[] parameter", error.Message);
         }
     }
 

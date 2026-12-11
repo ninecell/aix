@@ -90,19 +90,28 @@ internal static class Params
                 let desc = GetDesc(p)
                 let alias = GetDisplayName(type, m, p)
                 let def = GetDefault(p)
-                select new ArgInfo(p.Name!, desc, alias, required, def, isArray))
+                select new ArgInfo(OptionName(p), desc, alias, required, def, isArray))
             .ToList();
 
-        // 同名参数(仅大小写不同)报错:参数名是 --key,选项袋大小写不敏感,x 与 X 会抢同一个键
+        // 同名参数(仅大小写不同)报错:参数名就是命令行的键,选项表不分大小写,x 与 X 会抢同一个键。
+        // 报的是参数的原写法:选项名首字母已转小写,拿选项名报就成了 'x' and 'x'
         var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var a in args)
-            if (!seen.TryAdd(a.Name, a.Name))
+        foreach (var p in parameters)
+            if (!seen.TryAdd(p.Name!, p.Name!))
                 throw new ContractException(
-                    $"{type.FullName}.{m.Name}: duplicate parameter '{seen[a.Name]}' and '{a.Name}'");
+                    $"{type.FullName}.{m.Name}: duplicate parameter '{seen[p.Name!]}' and '{p.Name}'");
 
         // 参数按名字排好:将来无论谁显示,顺序都是定的
         args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return args;
+    }
+
+    // 选项名 = 参数名,首字母大写的转成小写:参数名按 C# 命名走(record 括号里的参数就是属性,大写开头),
+    // 命令行选项统一小写开头。执行时按参数名不分大小写认键,所以这里只管印出来的写法(扫描结果、帮助页、报错)
+    internal static string OptionName(ParameterInfo p)
+    {
+        var name = p.Name!;
+        return char.IsUpper(name[0]) ? char.ToLowerInvariant(name[0]) + name[1..] : name;
     }
 
     // 参数描述:读参数上的 [Desc] 注解,没挂就是空串

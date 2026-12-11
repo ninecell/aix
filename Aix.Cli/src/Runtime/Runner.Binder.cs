@@ -42,7 +42,7 @@ internal static partial class Runner
             else
             {
                 throw new CommandUsageException(
-                    $"missing required option --{p.Name} for '{Scope(cmd, action)}'", cmd);
+                    $"missing required option --{Params.OptionName(p)} for '{Scope(cmd, action)}'", cmd);
             }
         }
 
@@ -90,7 +90,7 @@ internal static partial class Runner
         }
 
         if (values.Count > 1)
-            throw new CommandUsageException($"option --{p.Name} given multiple times", cmd);
+            throw new CommandUsageException($"option --{Params.OptionName(p)} given multiple times", cmd);
         return ConvertScalar(cmd, p, t, values[0]);
     }
 
@@ -105,7 +105,7 @@ internal static partial class Runner
             var hit = names.FirstOrDefault(n => string.Equals(n, raw, StringComparison.OrdinalIgnoreCase));
             if (hit is null)
                 throw new CommandUsageException(
-                    $"invalid value '{raw}' for option --{p.Name} (expected: {string.Join("|", names)})", cmd);
+                    $"invalid value '{raw}' for option --{Params.OptionName(p)} (expected: {string.Join("|", names)})", cmd);
             return Enum.Parse(t, hit);
         }
 
@@ -118,6 +118,6 @@ internal static partial class Runner
         if (t == typeof(double)
             && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
         if (t == typeof(bool) && bool.TryParse(raw, out var b)) return b;
-        throw new CommandUsageException($"invalid value '{raw}' for option --{p.Name}", cmd);
+        throw new CommandUsageException($"invalid value '{raw}' for option --{Params.OptionName(p)}", cmd);
     }
 }
