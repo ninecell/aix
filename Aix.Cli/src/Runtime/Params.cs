@@ -1,6 +1,6 @@
 ﻿using System.Globalization;
 using System.Reflection;
-using global::Aix.Cmd;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
@@ -18,11 +18,73 @@ internal static class Params
         ["System.Boolean"] = "bool"
     };
 
-    // 选项=动作方法的参数:名字/类型来自参数声明,Desc 来自 [Desc],默认值/必填由参数本身表达。
+    // 只读元数据,不构造注解或选项对象。扫描与执行用同一规则选构造函数。
+    internal static ConstructorInfo? OptionsConstructor(MethodInfo method)
+    {
+        var parameters = method.GetParameters();
+        var p = Array.Find(parameters, p => HasOptions(p.ParameterType));
+        if (p is null) return null;
+
+        var action = $"{method.DeclaringType!.FullName}.{method.Name}";
+        if ((method.CallingConvention & CallingConventions.VarArgs) != 0)
+            throw new ContractException($"{action}: action must not use varargs");
+        if (parameters.Length != 1)
+            throw new ContractException($"{action}: an [Options] parameter must be the only action parameter");
+        RejectCustomConstant(p, action);
+        if (p.ParameterType.IsByRef || p.IsOptional || p.HasDefaultValue)
+            throw new ContractException($"{action}: [Options] parameter '{p.Name}' must be required and passed by value");
+
+        return ValidateOptionsConstructor(action, p.ParameterType);
+    }
+
+    private static ConstructorInfo ValidateOptionsConstructor(string action, Type t)
+    {
+        var scope = $"{action}: [Options] type '{t.FullName ?? t.Name}'";
+        if ((!t.IsClass && !t.IsValueType) || t.IsAbstract || t.ContainsGenericParameters ||
+            t.GetCustomAttributesData().Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute"))
+            throw new ContractException($"{scope} must be a concrete, closed class or non-ref struct");
+
+        var ctors = t.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
+        if (ctors is not [var ctor] || ctor.GetParameters() is not { Length: > 0 } options)
+            throw new ContractException($"{scope} must have exactly one public instance constructor and it must take parameters");
+        if ((ctor.CallingConvention & CallingConventions.VarArgs) != 0)
+            throw new ContractException($"{scope} constructor must not use varargs");
+
+        foreach (var option in options)
+        {
+            if (HasOptions(option.ParameterType))
+                throw new ContractException($"{scope} constructor parameter '{option.Name}' must not use nested [Options]");
+            if (string.IsNullOrEmpty(option.Name))
+                throw new ContractException($"{scope} constructor parameters must be named");
+            RejectCustomConstant(option, scope);
+        }
+        return ctor;
+    }
+
+    // 即使只问 HasDefaultValue,运行时也可能执行 CustomConstantAttribute.Value;MLC 不会。
+    private static void RejectCustomConstant(ParameterInfo p, string scope)
+    {
+        foreach (var attr in p.GetCustomAttributesData())
+            for (var t = attr.AttributeType; t is not null; t = t.BaseType)
+                if (t.FullName == typeof(System.Runtime.CompilerServices.CustomConstantAttribute).FullName)
+                    throw new ContractException($"{scope}: parameter '{p.Name}' must not use a custom constant default");
+    }
+
+    private static bool HasOptions(Type t)
+    {
+        // ref/in/out T 的注解在 T 上,但不能把 T& 当 T 绑定。
+        if (t.IsByRef) t = t.GetElementType()!;
+        if (t.HasElementType || t.IsGenericParameter || t.IsFunctionPointer || t.IsEnum ||
+            (t.FullName is { } name && Mapping.ContainsKey(name))) return false;
+        return t.GetCustomAttributesData().Any(a => a.AttributeType.FullName == typeof(OptionsAttribute).FullName);
+    }
+
+    // 选项来自标记类型的构造参数或动作方法的平铺参数;默认值/必填由参数本身表达。
     // 数组与标量同规:也是一个选项,值走重复键;没有"缺一个值"的形态,没给就是空数组,天然可选
     internal static List<ArgInfo> Resolve(Type type, MethodInfo m)
     {
-        var args = (from p in m.GetParameters()
+        var parameters = OptionsConstructor(m)?.GetParameters() ?? m.GetParameters();
+        var args = (from p in parameters
                 let isArray = p.ParameterType.IsArray
                 let required = !p.HasDefaultValue && !isArray
                 let desc = GetDesc(p)

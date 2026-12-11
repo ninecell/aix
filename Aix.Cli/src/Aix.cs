@@ -63,7 +63,9 @@ internal static class Aix
             var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
             var text = debug
                 ? e.ToString()
-                : e is ScanProblemsException ? e.Message : $"{e.GetType().Name}: {e.Message}";
+                : e is AssemblyScanException
+                    ? e.Message
+                    : $"{e.GetType().Name}: {e.Message}";
             foreach (var line in text.Split('\n'))
                 Command.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
             return Command.Error;
@@ -104,15 +106,13 @@ internal static class Aix
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
         foreach (var meta in metas)
-            ScanAssembly(mlc, meta, commands, problems);
+            ScanCommandsFromAssembly(mlc, meta, commands, problems);
 
-        if (problems.Count > 0) throw new ScanProblemsException(problems);
-
-        return Discover.BuildTree(commands);
+        return problems.Count > 0 ? throw new AssemblyScanException(problems) : Discover.BuildTree(commands);
     }
 
     // 读一个 dll 的类型交给 Discover:类型读不出来的 dll 记一条问题,不耽误别的 dll 继续扫
-    private static void ScanAssembly(MetadataLoadContext mlc, Metadata meta,
+    private static void ScanCommandsFromAssembly(MetadataLoadContext mlc, Metadata meta,
         Dictionary<string, CommandDeclaration> commands, List<string> problems)
     {
         Type[] types;

@@ -7,7 +7,7 @@ namespace Aix.Hosting.Tests;
 // 本文件住在 Aix.Hosting.Tests 下,外层 Aix.Hosting 的 Orchestration 命名空间
 // 会把 using 进来的同名类型遮住(业务工程没这问题)。
 // 别名写在命名空间声明里面、用 global:: 限定,解析时抢先一步把类型顶回来
-using Orchestration = global::Aix.Hosting.Orchestration.Orchestration;
+using Orchestration = Aix.Hosting.Orchestration.Orchestration;
 
 // OrchestratorFinder: 在已装载程序集的类型里找编排器,有且只有一个
 // (从程序集取类型的那段由端到端测试覆盖,这里直测类型筛选规则)
@@ -15,12 +15,18 @@ public class OrchestratorFinderTests
 {
     private sealed class Good : IOrchestrator
     {
-        public Orchestration Orchestrate() => new();
+        public Orchestration Orchestrate()
+        {
+            return new Orchestration();
+        }
     }
 
     private sealed class Another : IOrchestrator
     {
-        public Orchestration Orchestrate() => new();
+        public Orchestration Orchestrate()
+        {
+            return new Orchestration();
+        }
     }
 
     private sealed class NoCtor : IOrchestrator
@@ -29,7 +35,10 @@ public class OrchestratorFinderTests
         {
         }
 
-        public Orchestration Orchestrate() => new();
+        public Orchestration Orchestrate()
+        {
+            return new Orchestration();
+        }
     }
 
     private abstract class AbstractOne : IOrchestrator
@@ -39,7 +48,10 @@ public class OrchestratorFinderTests
 
     private sealed class Generic<T> : IOrchestrator
     {
-        public Orchestration Orchestrate() => new();
+        public Orchestration Orchestrate()
+        {
+            return new Orchestration();
+        }
     }
 
     [Fact]
@@ -79,8 +91,7 @@ public class OrchestratorFinderTests
     public void 抽象类和接口不算数()
     {
         // 只有抽象实现和接口本身时,一个都算不上
-        var e = Assert.Throws<Exception>(
-            () => OrchestratorFinder.Find([typeof(AbstractOne), typeof(IOrchestrator)]));
+        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(AbstractOne), typeof(IOrchestrator)]));
 
         Assert.Contains("no IOrchestrator", e.Message);
     }

@@ -159,22 +159,21 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_Raw读取命名参数_尾参不登记为选项()
+    public void 扫描_Help保留原样尾参_Build公开选项对象中的四个选项()
     {
-        var cli = typeof(Aix).Assembly;
-        var metadata = ScanMetadata(cli.Location);
+        var metadata = ScanMetadata(typeof(Aix).Assembly.Location);
         Assert.Empty(metadata.Problems);
-        foreach (var type in new[] { typeof(Commands.Help), typeof(Commands.Build) })
-        {
-            var real = Assert.Single(Discover.Resolve(type)!.Actions);
-            var scanned = Assert.Single(metadata.Commands[type.FullName!].Actions);
-            foreach (var action in new[] { real, scanned })
-            {
-                Assert.True(action.Raw);
-                Assert.True(action.Default);
-                Assert.Empty(action.Args);
-            }
-        }
+
+        var help = Assert.Single(metadata.Commands[typeof(Commands.Help).FullName!].Actions);
+        Assert.True(help.Default);
+        Assert.True(help.Raw);
+        Assert.Empty(help.Args);
+
+        var build = Assert.Single(metadata.Commands[typeof(Commands.Build).FullName!].Actions);
+        Assert.True(build.Default);
+        Assert.False(build.Raw);
+        Assert.Equal(["configuration", "noRestore", "property", "target"], build.Args.Select(a => a.Name));
+        Assert.Equal(build.Args, Assert.Single(Discover.Resolve(typeof(Commands.Build))!.Actions).Args.ToArray());
     }
 
     private sealed class RawVarArgs

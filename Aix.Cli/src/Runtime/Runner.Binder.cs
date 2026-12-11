@@ -8,10 +8,20 @@ internal static partial class Runner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
-    private static object?[] BindOptions(CommandInfo cmd, ActionInfo action, MethodInfo method, IEnumerable<string> tail)
+    private static object?[] BindArguments(CommandInfo cmd, ActionInfo action, MethodInfo method, IEnumerable<string> tail)
     {
         var options = ParseOptions(cmd, tail);
-        var parameters = method.GetParameters();
+        var ctor = Params.OptionsConstructor(method);
+        var parameters = ctor is null ? method.GetParameters() : ctor.GetParameters();
+        var values = BindParameters(cmd, action, parameters, options);
+
+        // 输入全部校验通过后才执行业务构造函数。帮助页只读取它的参数声明。
+        return ctor is null ? values : [Unwrap(() => ctor.Invoke(values))];
+    }
+
+    private static object?[] BindParameters(CommandInfo cmd, ActionInfo action, ParameterInfo[] parameters,
+        Dictionary<string, List<string>> options)
+    {
         var args = new object?[parameters.Length];
         for (var i = 0; i < parameters.Length; i++)
         {

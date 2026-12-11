@@ -89,7 +89,7 @@ public sealed partial record Metadata
                 unique.Add(meta);
 
         return problems.Count > 0
-            ? throw new ScanProblemsException(problems)
+            ? throw new AssemblyScanException(problems)
             : [.. unique.Select(AddMeta)];
     }
 
@@ -115,7 +115,8 @@ public sealed partial record Metadata
     // 部署里另带了一份 aix/.NET 自己的程序集: 带上两边的路径和版本, 业务按更新的版本编译时一眼看得出来
     private static string Provided(Metadata copy, string provided)
     {
-        return $"'{copy.Dll}' ({copy.Name.Name} {copy.Name.Version}): this assembly is provided by aix or .NET itself " +
-               $"('{provided}', {AssemblyName.GetAssemblyName(provided).Version}) and must not be deployed again";
+        return
+            $"'{copy.Dll}' ({copy.Name.Name} {copy.Name.Version}): this assembly is provided by aix or .NET itself " +
+            $"('{provided}', {AssemblyName.GetAssemblyName(provided).Version}) and must not be deployed again";
     }
 }

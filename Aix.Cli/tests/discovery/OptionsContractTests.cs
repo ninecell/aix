@@ -1,0 +1,59 @@
+using Aix.Cli.Runtime;
+using Aix.Cmd;
+using Xunit;
+
+namespace Aix.Cli.Tests;
+
+public class OptionsContractTests
+{
+    [Options] private readonly record struct Leaf(int count);
+    [Options] private readonly record struct Nested(Leaf child);
+
+    [Options]
+    private readonly struct Ambiguous
+    {
+        public Ambiguous(string name) { }
+        public Ambiguous(int count) { }
+    }
+
+    [Options]
+    private readonly struct Empty
+    {
+        public Empty() { }
+    }
+
+    // 不标 [Command]，正常的命令扫描不应被这些无效签名影响。
+    private sealed class Signatures
+    {
+        [Action] public int Mixed(string name, Leaf options) => 0;
+        [Action] public int NestedOptions(Nested options) => 0;
+        [Action] public int AmbiguousConstructor(Ambiguous options) => 0;
+        [Action] public int ParameterlessConstructor(Empty options) => 0;
+    }
+
+    [Theory]
+    [InlineData(nameof(Signatures.Mixed), "must be the only action parameter")]
+    [InlineData(nameof(Signatures.NestedOptions), "constructor parameter 'child' must not use nested [Options]")]
+    [InlineData(nameof(Signatures.AmbiguousConstructor), "must have exactly one public instance constructor")]
+    [InlineData(nameof(Signatures.ParameterlessConstructor), "it must take parameters")]
+    public void 发现_拒绝不合法的选项声明(string name, string reason)
+    {
+        var type = typeof(Signatures);
+        var method = Assert.Single(type.GetMethods(), m => m.Name == name);
+        var error = Assert.Throws<ContractException>(() => Params.Resolve(type, method));
+        Assert.StartsWith($"{type.FullName}.{name}:", error.Message);
+        Assert.Contains(reason, error.Message);
+    }
+
+    private sealed class RawOptions
+    {
+        [Action(Raw = true)] public int Run(Leaf options) => 0;
+    }
+
+    [Fact]
+    public void 发现_Raw不接受选项对象替代原样尾参()
+    {
+        var error = Assert.Throws<ContractException>(() => Actions.Resolve(typeof(RawOptions), "raw"));
+        Assert.Contains("string[]", error.Message);
+    }
+}

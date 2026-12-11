@@ -18,11 +18,12 @@ internal static partial class Runner
         var index = 0;
         var cmd = FindCommand(ctx, ref index);
         var action = PickAction(cmd, ctx, ref index);
-        var tail = ctx.Args.Skip(index);
 
-        var instance = CreateInstance(cmd, ctx, ResolveAssembly(cmd));
+        var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
-        var args = action.Raw ? [tail.ToArray()] : BindOptions(cmd, action, method, tail);
+
+        var tail = ctx.Args.Skip(index);
+        var args = action.Raw ? [tail.ToArray()] : BindArguments(cmd, action, method, tail);
         return await Invoke(instance, method, args);
     }
 
@@ -117,8 +118,9 @@ internal static partial class Runner
         return Assemblies.Require(meta.Dll);
     }
 
-    private static Command CreateInstance(CommandInfo cmd, Context ctx, Assembly asm)
+    private static Command CreateInstance(CommandInfo cmd, Context ctx)
     {
+        var asm = ResolveAssembly(cmd);
         var type = asm.GetType(cmd.Classname) ??
                    throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,

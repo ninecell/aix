@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-public class AixTests : IDisposable
+public partial class AixTests : IDisposable
 {
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);

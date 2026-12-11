@@ -23,6 +23,10 @@ public sealed class Server(Context ctx) : Command(ctx)
     {
         var cnf = conf ?? $"conf/{name}.toml";
         Configure.Load(basedir, cnf);
+
+        Configure.TryGet<NodeSection>(out var cfg);
+        if (cfg is null) throw new Exception("config is required, section: [node].");
+
         // mode 只从命令行来:写进配置,后面所有地方统一从配置读
         Node.SetMode(mode);
         Configure.TryGet<LoggerSection>(out var section);

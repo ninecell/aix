@@ -1,7 +1,7 @@
 ﻿namespace Aix.Cmd;
 
 // 将一个类标记为命令类:命令名必填,get-only 堵死命名参数二次赋值。
-// 类里的 [Action] 方法即命令的动作；除 Raw 动作外，方法参数即命令行选项。
+// 类里的 [Action] 方法即命令的动作；除 Raw 动作外，选项来自方法参数或单个 [Options] 对象。
 // 子命令两条来路(可以并存):
 //   嵌套——子命令类声明在父命令类的身体里(同一个 dll 内);
 //   Parent——显式指认父命令类,跨 dll 把命令挂到别的 dll 声明的树下(父命令得开放扩展,见 Extensible)。
@@ -63,7 +63,14 @@ public sealed class ActionAttribute(string desc = "") : Attribute
     public bool Raw { get; set; }
 }
 
-// 给方法参数(即命令行选项)添加说明;选项的名字/类型/默认值来自参数声明自身
+// 当某个 Action 的参数个数很多时，可以使用一个 struct/class 来封装参数
+// 此时，该 struct/class 需要用 [Options] 来做标注
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+public sealed class OptionsAttribute : Attribute
+{
+}
+
+// 给动作或选项构造函数的参数添加说明;选项的名字/类型/默认值来自参数声明自身
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class DescAttribute(string value) : Attribute
 {

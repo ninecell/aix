@@ -1,5 +1,5 @@
 ﻿using System.Reflection;
-using global::Aix.Cmd;
+using Aix.Cmd;
 
 namespace Aix.Cli.Runtime;
 
