@@ -1,6 +1,8 @@
 using System.Reflection;
+using Aix.Core.Messaging;
 using Aix.Core.Service;
 using Proto;
+using Proto.Mailbox;
 
 namespace Aix.Core;
 
@@ -55,7 +57,10 @@ public static class Services
             // 阻塞热更，导致旧的ALC无法释放
             // 所以这里只传基本数据：kind, identity 等
             new Runtime.Runtime(kind, identity, ctx)
-        );
+        )
+        // 邮箱沿用 proto 的默认邮箱，只把装业务消息的队列换成带优先的那条; 系统消息的队列照 proto 普通邮箱的配法。
+        // 每个服务各建一份队列，工厂和队列都不记业务的 Type
+        .WithMailbox(() => new DefaultMailbox(new LockingUnboundedMailboxQueue(4), new PriorityMailboxQueue()));
         var pid = System.Root.Spawn(props);
 
         // 登记发生在 Runtime 构造期(Spawn 返回前), 这里只核对登记上的是不是自己
