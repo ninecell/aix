@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Aix.Core.Mailbox;
 using Aix.Core.Messaging;
 using Proto;
 using Xunit;

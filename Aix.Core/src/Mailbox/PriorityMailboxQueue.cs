@@ -1,7 +1,8 @@
+using Aix.Core.Messaging;
 using Proto;
 using Proto.Mailbox;
 
-namespace Aix.Core.Messaging;
+namespace Aix.Core.Mailbox;
 
 // 服务邮箱里装业务消息的队列：优先消息一条队列，普通消息一条队列，一把锁管着两条。
 // 每个服务各建一份。proto 的邮箱每处理完一条消息，就从这个队列里取下一条；
@@ -22,14 +23,15 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
 
     // 一次攒过的消息数(两条队列加起来)超过它，两条都空了之后换成新队列。
     // Queue 的数组撑大之后不会自己缩回去，不换的话每个服务会一直占着"最忙那一次"的数组
+    // 如果不清理会浪费一些内存
     private const int SwapAfter = 4096;
 
     private readonly Lock _gate = new();
 
     // 优先队列到第一条优先消息来了才建: 大多数服务收不到几条优先消息
-    private Queue<object>? _priority;
+    private Queue<object>? _priorityMessages;
 
-    private Queue<object> _normal = new();
+    private Queue<object> _normalMessages = new();
 
     // 两条队列加起来的条数。HasMessages 只认它: 有消息就说有、取空了就说没有，两边必须一致，
     // 否则 proto 的邮箱会空转(说有却取不到)或者卡住不取(说没有但其实还有)
@@ -57,7 +59,8 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
         {
             lock (_gate)
             {
-                return new MailboxStats(_priority?.Count ?? 0, _normal.Count, _priorityTaken, _normalTaken);
+                return new MailboxStats(_priorityMessages?.Count ?? 0, _normalMessages.Count, _priorityTaken,
+                    _normalTaken);
             }
         }
     }
@@ -69,9 +72,9 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
         lock (_gate)
         {
             if (priority)
-                (_priority ??= new Queue<object>()).Enqueue(message);
+                (_priorityMessages ??= new Queue<object>()).Enqueue(message);
             else
-                _normal.Enqueue(message);
+                _normalMessages.Enqueue(message);
 
             _count++;
             if (_count > _peak) _peak = _count;
@@ -96,7 +99,7 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
     // 按取的规则拿下一条; 两条队列都空返回 null
     private object? Take()
     {
-        if (_priority is { Count: > 0 } queue && (_streak < FairEvery || _normal.Count == 0))
+        if (_priorityMessages is { Count: > 0 } queue && (_streak < FairEvery || _normalMessages.Count == 0))
         {
             _priorityTaken++;
             // 数到 FairEvery 就不再往上加: 不然普通队列一直空着，连续取的条数过了 int 的上限会溢出成负数
@@ -104,7 +107,7 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
             return queue.Dequeue();
         }
 
-        if (!_normal.TryDequeue(out var normal)) return null;
+        if (!_normalMessages.TryDequeue(out var normal)) return null;
 
         _normalTaken++;
         _streak = 0;
@@ -118,8 +121,8 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
         _streak = 0;
         if (_peak > SwapAfter)
         {
-            _normal = new Queue<object>();
-            _priority = null;
+            _normalMessages = new Queue<object>();
+            _priorityMessages = null;
         }
 
         _peak = 0;
@@ -128,9 +131,15 @@ internal sealed class PriorityMailboxQueue : IMailboxQueue
     // 只看 proto 交给队列的原对象来分: proto 发消息时会在外面套一层 MessageEnvelope(带着发送方和消息头)，
     // 有这层就看里面包着的消息，没有就直接看消息本身。
     // 取出来交给 proto 的还得是原对象，这一层不能拆
-    private static bool IsPriority(object message) =>
-        message is MessageEnvelope wrapped ? wrapped.Message is IPriorityRequest : message is IPriorityRequest;
+    private static bool IsPriority(object message)
+    {
+        return message is MessageEnvelope wrapped ? wrapped.Message is IPriorityRequest : message is IPriorityRequest;
+    }
 }
 
 // 一个服务邮箱里两条队列的计数: 此刻各有多少条在等，建立以来各取走过多少条
-internal readonly record struct MailboxStats(int PriorityWaiting, int NormalWaiting, long PriorityTaken, long NormalTaken);
+internal readonly record struct MailboxStats(
+    int PriorityWaiting,
+    int NormalWaiting,
+    long PriorityTaken,
+    long NormalTaken);

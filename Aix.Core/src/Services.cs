@@ -1,8 +1,8 @@
 using System.Reflection;
-using Aix.Core.Messaging;
+using Aix.Core.Mailbox;
 using Aix.Core.Service;
 using Proto;
-using Proto.Mailbox;
+using MailboxProducer = Aix.Core.Mailbox.MailboxProducer;
 
 namespace Aix.Core;
 
@@ -52,15 +52,13 @@ public static class Services
         if (Reference.Exists(kind, identity)) throw new DuplicateServiceException(kind, identity, className);
 
         var props = Props.Empty.WithProducer((system, ctx) =>
-            // 如果把 meta 传到闭包，会导致 meta 被闭包持有
-            // 而 meta 里面有 Type 字段，从而就会导致 旧的 type 被闭包持有
-            // 阻塞热更，导致旧的ALC无法释放
-            // 所以这里只传基本数据：kind, identity 等
-            new Runtime.Runtime(kind, identity, ctx)
-        )
-        // 邮箱沿用 proto 的默认邮箱，只把装业务消息的队列换成带优先的那条; 系统消息的队列照 proto 普通邮箱的配法。
-        // 每个服务各建一份队列，工厂和队列都不记业务的 Type
-        .WithMailbox(() => new DefaultMailbox(new LockingUnboundedMailboxQueue(4), new PriorityMailboxQueue()));
+                // 如果把 meta 传到闭包，会导致 meta 被闭包持有
+                // 而 meta 里面有 Type 字段，从而就会导致 旧的 type 被闭包持有
+                // 阻塞热更，导致旧的ALC无法释放
+                // 所以这里只传基本数据：kind, identity 等
+                new Runtime.Runtime(kind, identity, ctx)
+            )
+            .WithMailbox(MailboxProducer.Create);
         var pid = System.Root.Spawn(props);
 
         // 登记发生在 Runtime 构造期(Spawn 返回前), 这里只核对登记上的是不是自己

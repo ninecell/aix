@@ -1,4 +1,4 @@
-using Aix.Core.Messaging;
+using Aix.Core.Mailbox;
 using Xunit;
 
 namespace Aix.Core.Tests.Messaging;
