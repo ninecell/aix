@@ -252,6 +252,31 @@ public class BuildTests
         });
     }
 
+    // BuildOptions 的参数按 C# 命名大写开头(位置记录括号里的参数就是属性),报错里印的是选项名:小写开头
+    [Theory]
+    [InlineData("invalid value 'maybe' for option --noRestore", "--noRestore=maybe")]
+    [InlineData("option --target given multiple times", "--target=a", "--target=b")]
+    public Task 运行_build报错印小写开头的选项名(string message, params string[] args)
+    {
+        return InProject(async () =>
+        {
+            var previousError = Console.Error;
+            using var error = new StringWriter();
+            try
+            {
+                Console.SetError(error);
+                Assert.Equal(Command.Invalid, await Run(["build", .. args]));
+                Assert.StartsWith($"aix: {message}, try 'aix help build'{Environment.NewLine}", error.ToString());
+                Assert.EndsWith(BuildHelp, error.ToString());
+                Assert.False(File.Exists(Output));
+            }
+            finally
+            {
+                Console.SetError(previousError);
+            }
+        });
+    }
+
     [Fact]
     public Task 运行_build帮助不构建()
     {

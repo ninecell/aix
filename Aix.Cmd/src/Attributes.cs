@@ -70,7 +70,7 @@ public sealed class OptionsAttribute : Attribute
 {
 }
 
-// 给动作或选项构造函数的参数添加说明;选项的名字/类型/默认值来自参数声明自身
+// 给动作或选项构造函数的参数添加说明;选项的名字取参数名(首字母大写的转成小写),类型/默认值来自参数声明自身
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class DescAttribute(string value) : Attribute
 {

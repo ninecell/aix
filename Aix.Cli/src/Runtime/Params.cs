@@ -84,6 +84,8 @@ internal static class Params
     internal static List<ArgInfo> Resolve(Type type, MethodInfo m)
     {
         var parameters = OptionsConstructor(m)?.GetParameters() ?? m.GetParameters();
+        CheckNames(type, m, parameters);
+
         var args = (from p in parameters
                 let isArray = p.ParameterType.IsArray
                 let required = !p.HasDefaultValue && !isArray
@@ -93,23 +95,34 @@ internal static class Params
                 select new ArgInfo(OptionName(p), desc, alias, required, def, isArray))
             .ToList();
 
-        // 同名参数(仅大小写不同)报错:参数名就是命令行的键,选项表不分大小写,x 与 X 会抢同一个键。
-        // 报的是参数的原写法:选项名首字母已转小写,拿选项名报就成了 'x' and 'x'
-        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var p in parameters)
-            if (!seen.TryAdd(p.Name!, p.Name!))
-                throw new ContractException(
-                    $"{type.FullName}.{m.Name}: duplicate parameter '{seen[p.Name!]}' and '{p.Name}'");
-
         // 参数按名字排好:将来无论谁显示,顺序都是定的
         args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return args;
+    }
+
+    // 参数必须有名字:命令行的键就是参数名,没名字的参数给不出选项。
+    // 同名参数(仅大小写不同)也报错:选项表不分大小写,x 与 X 会抢同一个键。
+    // 重名报的是参数的原写法:选项名首字母已转小写,拿选项名报就成了 'x' and 'x'
+    private static void CheckNames(Type type, MethodInfo m, ParameterInfo[] parameters)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var p = parameters[i];
+            // 没名字就印不出名字,只能报它是第几个参数
+            if (string.IsNullOrEmpty(p.Name))
+                throw new ContractException($"{type.FullName}.{m.Name}: action parameter #{i + 1} must be named");
+            if (!seen.TryAdd(p.Name, p.Name))
+                throw new ContractException(
+                    $"{type.FullName}.{m.Name}: duplicate parameter '{seen[p.Name]}' and '{p.Name}'");
+        }
     }
 
     // 选项名 = 参数名,首字母大写的转成小写:参数名按 C# 命名走(record 括号里的参数就是属性,大写开头),
     // 命令行选项统一小写开头。执行时按参数名不分大小写认键,所以这里只管印出来的写法(扫描结果、帮助页、报错)
     internal static string OptionName(ParameterInfo p)
     {
+        // 扫描时 CheckNames 已查过:走到这里的参数都有名字
         var name = p.Name!;
         return char.IsUpper(name[0]) ? char.ToLowerInvariant(name[0]) + name[1..] : name;
     }
