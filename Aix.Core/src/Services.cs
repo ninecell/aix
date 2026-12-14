@@ -1,5 +1,4 @@
 using System.Reflection;
-using Aix.Core.Mailbox;
 using Aix.Core.Service;
 using Proto;
 using MailboxProducer = Aix.Core.Mailbox.MailboxProducer;
@@ -19,20 +18,15 @@ public static class Services
     // 注意，所有需要调用 await Reference.Init() 才能完成服务自身初始化
     public static Reference New<T>(Identity identity) where T : ServiceBase
     {
-        // 起服务只认登记表: 表里没有 = 还没 Discover, 在门口报清楚,
-        // 好过 spawn 进 Runtime 深处才炸(Runtime ctor 查的是同一张表)
-        return !Meta.Get<T>(out var meta)
-            ? throw new Exception($"Service not registered: {typeof(T).FullName}")
-            : Spawn(meta.Kind, identity, typeof(T).FullName!);
+        return Spawn(Meta.Resolve<T>(save: true), identity);
     }
 
     // 创建一个新的服务实例(actor)。
     // 注意，所有需要调用 await Reference.Init() 才能完成服务自身初始化
     public static Reference New<T>() where T : ServiceBase
     {
-        return !Meta.Get<T>(out var meta)
-            ? throw new Exception($"Service not registered: {typeof(T).FullName}")
-            : New<T>(Identity.Next(meta));
+        var meta = Meta.Resolve<T>(save: true);
+        return Spawn(meta, Identity.Next(meta));
     }
 
     // 根据服务类型，创建一个新的服务实例(actor)。
@@ -41,13 +35,14 @@ public static class Services
     {
         var ok = Meta.Get(kind, out var meta);
         if (!ok) throw new Exception($"Service not registered: {kind}");
-        var classname = meta.Class.FullName!;
-        return Spawn(kind, Identity.Next(meta), classname);
+        return Spawn(meta, Identity.Next(meta));
     }
 
     // spawn 核心:三处 New 的公共路径
-    private static Reference Spawn(string kind, Identity identity, string className)
+    private static Reference Spawn(Meta meta, Identity identity)
     {
+        var kind = meta.Kind;
+        var className = meta.Class.FullName;
         // 如果要重启服务,走 restart 接口
         if (Reference.Exists(kind, identity)) throw new DuplicateServiceException(kind, identity, className);
 
@@ -75,10 +70,11 @@ public static class Services
         foreach (var type in assemblies.SelectMany(SafeGetTypes))
         {
             // skip no [Service] type
-            if (type.GetCustomAttribute<ServiceAttribute>(false) is null) continue;
+            if (type.GetCustomAttribute<ServiceAttribute>(false) is not { } attr) continue;
             CheckShape(type);
-            var meta = Meta.Resolve(type);
-            metas[meta.Kind] = meta;
+            var meta = Meta.FromAttribute(type, attr);
+            // 扫描结果会按 kind 登记，不能让后扫到的类把同名的另一个类盖掉。
+            if (!metas.TryAdd(meta.Kind, meta)) metas[meta.Kind].CheckConflict(meta);
         }
 
         return metas;

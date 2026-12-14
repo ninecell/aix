@@ -11,11 +11,6 @@ public sealed class PriorityMessageTests
 {
     private const string Kind = "Tests.QueueService";
 
-    public PriorityMessageTests()
-    {
-        if (!Meta.Get<QueueService>(out _)) Meta.Add(Meta.Resolve<QueueService>());
-    }
-
     [Fact]
     public async Task 普通消息积压时来的优先消息_下一个就处理它_正在处理的那条不被打断()
     {

@@ -36,8 +36,10 @@ internal partial class Booter
         // var thisAssembly = Assembly.GetExecutingAssembly();
         List<Assembly> composed = [.. assemblies /*, thisAssembly*/];
         var metas = Services.Discover(composed);
-        // 缓存起来
-        foreach (var meta in metas) Meta.Add(meta.Value);
-        return metas;
+        foreach (var meta in metas.Values) Meta.Add(meta);
+
+        // 同类重复登记时原声明仍生效。编排只看本次扫描到的服务，不能把其它已登记的服务也带进来。
+        var registered = Meta.Metas;
+        return metas.Keys.ToDictionary(kind => kind, kind => registered[kind]);
     }
 }

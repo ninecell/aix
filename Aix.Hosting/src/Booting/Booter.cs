@@ -8,7 +8,6 @@ using Aix.Hosting.Configs;
 using Aix.Hosting.Orchestration;
 using Aix.Logging;
 using Microsoft.Extensions.Logging;
-using Meta = Aix.Core.Service.Meta;
 
 namespace Aix.Hosting.Booting;
 
@@ -76,7 +75,6 @@ internal partial class Booter
     private Task<InitResponse> StartAdminConsole()
     {
         Log.Info("starting admin console");
-        Meta.Resolve<AdminConsole>(true);
         var ac = Services.New<AdminConsole>();
         return ac.Init();
     }
@@ -85,7 +83,6 @@ internal partial class Booter
     private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
     {
         Log.Info("starting service manager");
-        Meta.Resolve<ServiceManager>(true);
         var sm = Services.New<ServiceManager>();
         return sm.Init(services);
     }

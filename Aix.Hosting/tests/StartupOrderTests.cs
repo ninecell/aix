@@ -170,8 +170,7 @@ public class StartupOrderTests
         // 负数/零的种子会把自己排到依赖前面去,登记时就拦
         var e = Assert.Throws<Exception>(() => Registry(typeof(W0)));
 
-        Assert.Contains("Weight", e.Message);
-        Assert.Contains("must > 1", e.Message);
+        Assert.Equal($"'Weight' must be at least 1, service '{typeof(W0).FullName}'", e.Message);
     }
 
     [Fact]

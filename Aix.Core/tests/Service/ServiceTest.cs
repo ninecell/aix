@@ -70,7 +70,8 @@ public class MetaTests
     [Fact]
     public void 实例数量为负_抛错()
     {
-        Assert.Throws<Exception>(() => Meta.Resolve(typeof(BadAmountService)));
+        var e = Assert.Throws<Exception>(() => Meta.Resolve(typeof(BadAmountService)));
+        Assert.Equal($"'Amount' must be at least 0, service '{typeof(BadAmountService).FullName}'", e.Message);
     }
 }
 
@@ -78,12 +79,6 @@ public class MetaTests
 [Collection(ServicesCollection.Name)]
 public class ServiceNewTests
 {
-    public ServiceNewTests()
-    {
-        // 起服务只认登记表, 先登记
-        if (!Meta.Get<PlayerService>(out _)) Meta.Add(Meta.Resolve<PlayerService>());
-    }
-
     [Fact]
     public void New之后_按id取回的是同一个实例()
     {
@@ -94,7 +89,7 @@ public class ServiceNewTests
 
         Assert.Equal("Tests.PlayerService", first.Kind);
         Assert.Equal("1001", first.Identity.ToString());
-        Assert.Equal(first.Pid, second.Pid);
+        Assert.Same(first, second);
     }
 
     [Fact]
