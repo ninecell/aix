@@ -53,7 +53,7 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 ── L0 纯净库（不依赖 Proto.* 与 Aix.*；TFM 同全仓库 net10.0）──
 ├─ Aix.Guid/                 # 分布式唯一 ID（对位 guid）
 ├─ Aix.Conf/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
-├─ Aix.Logging/              # 日志：ILogger 短名方法（Debug/Info/Warn/Error），Serilog 实现控制台/文件输出（已落地）
+├─ Aix.Logging/              # 日志：ILogger 短名方法（Debug/Info/Warn/Error）、级别闸门与内置控制台输出；Serilog 输出在 Aix.Hosting（已落地）
 ├─ Aix.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
 ├─ Aix.Ranker/               # 跳表排行结构（对位 ranking/ranker）
 ├─ Aix.Protocol/             # 序列化/消息抽象（对位 protocol/core）
@@ -219,6 +219,13 @@ public sealed class Orchestrator : IOrchestrator
 
 ## 决定记录
 
+- **2026-12-14 · 日志库与输出实现分离：Aix.Logging 不依赖 Serilog，Serilog 输出归 Aix.Hosting**：各模块依赖的
+  是 `ILogger` 接口而不是实现，所以 Aix.Logging 只留门面（短名方法、级别闸门、模板统计）、`ILoggerOptions`
+  约定和内置控制台输出，不另抽 `Aix.Logging.Serilog`（那会让要用日志的项目纠结引哪个库）。外部输出实现在
+  `Logger.Config` 之前经 `Logger.Register` 登记一次（全进程单槽，重复登记或配置后登记直接报错），Aix.Hosting
+  用模块初始化器自登记 `SerilogProvider`；配置里不出现实现名。门面出厂自带默认控制台管道，起服前就能写日志，
+  `Logger.Config` 时已拿到的 `ILogger` 自动切到正式管道。作废：10-13 记录里 `LogFactory`「带控制台和文件两路
+  输出」的说法——输出实现在 Aix.Hosting，Aix.Logging 只管管道的建立与切换。
 - **2026-11-05 · 组件桶删除，编排清单 = 服务 + 配置两份**：组件不进框架词表，它是作者
   模式——锚服务 + 点前缀 kind + 静态门面，报名走服务桶、配置走配置桶；配置桶记账不装载
   （`c.Include(path)` 只记路径，装载顺序 = 书写顺序，后装的盖先装的，装载归 Booter）。

@@ -6,7 +6,8 @@ using FileOptions = Aix.Logging.Options.FileOptions;
 namespace Aix.Hosting.Configs;
 
 // [logging] 段。ILoggerOptions 的生产实现：日志配置的默认值只有这一份——
-// Aix.Logging 是底层库，只消费传进来的配置，不为默认值负责（形状见 ILoggerOptions）
+// Aix.Logging 是底层库，只消费传进来的配置，不为默认值负责（形状见 ILoggerOptions）。
+// 唯一的例外是默认行格式的原文：取 Logger.DefaultTemplate，Logger.Config 之前的出厂默认控制台输出用的是同一份
 public sealed record LoggerSection : Section, ILoggerOptions
 {
     // 段名与 Logger.ConfigName 同源：静态调用点用常量，经实例读用这个
@@ -38,18 +39,17 @@ public sealed record LoggerSection : Section, ILoggerOptions
     public bool Console { get; init; } = true;
 
     /// <summary>
-    ///     每行日志的格式（控制台与文件共用一个）；不配 = 默认格式（就是下面的默认值这一条）。
+    ///     每行日志的格式（控制台与文件共用一个）；不配 = 默认格式（原文见 Logger.DefaultTemplate）。
     ///     模板是带 {字段名} 占位符的文本，可用字段：{Timestamp:格式}（C# 日期格式串，如 HH:mm:ss.fff 毫秒、
     ///     HH:mm:ss.ffffff 微秒，加 zzz 带时区）、{Level:u3}（三个字母的级别）、{SourceContext}（类别名）、
-    ///     {Message:l}（消息）、{Exception}（异常堆栈）、{NewLine}（换行）；
+    ///     {Message:l}（消息）、{Exception}（异常堆栈）、{NewLine}（换行）、{MessageTemplate}（消息模板原文）；
     ///     其他名字引用的是这条日志自带的事件属性（来自消息模板里的参数名），没有就渲染成空。
-    ///     模板里必须包含 {Message}（区分大小写，{Message:l} 这样带格式的也算），否则启动时直接报错；
+    ///     模板里必须包含 {Message}（区分大小写，{Message:l}、{Message,-20} 这样带格式或对齐宽度的也算），否则启动时直接报错；
     ///     配了但留空或全是空白也一样报错——要默认格式就把 template 这行从配置里删掉。
     ///     结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
     [Item("line template, must contain {Message}")]
-    public string Template { get; init; } =
-        "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
+    public string Template { get; init; } = Logger.DefaultTemplate;
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path" /> 为空时不写文件。</summary>
     [Item("file output")]

@@ -1,8 +1,10 @@
 # Aix.Logging
 
-aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Debug/Info/Warn/Error`），输出由 Serilog 实现，宿主按 `[logging]` 配置建出全进程共用的日志管道。
+aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Debug/Info/Warn/Error`），只依赖 `Microsoft.Extensions.Logging.Abstractions`，不引入任何具体日志框架。
 
-用法三步：**启动时 `Logger.Config` 建一次 → 各处 `Logger.Create` 按名字拿 logger → 用短名写**。
+库本身出厂自带内置控制台输出（`Info` 及以上，支持 `template` 行格式，不写文件），没调 `Logger.Config` 时也能 `Logger.Create` 和写日志；`Logger.Config` 切换到正式管道后，之前已经缓存成字段的 `ILogger` 会自动切过去，无需重新获取。需要异步队列与滚动文件输出时，由外部实现（服务端为 `Aix.Hosting` 的 `SerilogProvider`）在 `Logger.Config` 之前通过 `Logger.Register` 登记一次。
+
+用法三步：**（可选）实现侧 `Logger.Register` 登记一次 → 启动时 `Logger.Config` 建一次 → 各处 `Logger.Create` 按名字拿 logger 用短名写**。
 
 ## 1. 配置（node.toml 的 [logging] 段）
 
@@ -23,7 +25,7 @@ retainDays = 30             # 不配就永不删
 
 什么都不配的默认行为：只输出到控制台、Info 及以上。
 
-## 2. 启动（宿主代码，全进程一次）
+## 2. 启动（全进程一次）
 
 ```csharp
 using Aix.Hosting;
@@ -35,10 +37,15 @@ Logger.Config(section ?? LoggerSection.Default);   // [logging] 段没写就用�
 
 // ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
 
-Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，不丢尾巴
+Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，门面退回默认控制台态（已登记的实现保留）
 ```
 
-`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责）；`aix server start` 已内置上面这两行。不经过 Aix.Hosting 的进程，自己实现 `ILoggerOptions`（Aix.Logging.Options）传给 `Logger.Config`。
+`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `Logger.DefaultTemplate`，配置前后的输出格式连续）；首次访问 `Aix.Hosting` 里的类型时，其模块初始化器会自动把 `SerilogProvider` 登记到 `Logger.Register`（引用了 `Aix.Hosting` 的程序不要在访问它之前手动调用 `Logger.Config` 或 `Logger.Register`），`aix server start` 已内置上面这两行。
+
+不经过 `Aix.Hosting` 的进程：
+
+- 只写控制台：直接调用 `Logger.Create` 就能输出（默认控制台、`Info` 及以上），也可以自己实现 `ILoggerOptions` 传给 `Logger.Config` 调整级别或行格式。内置控制台实现不支持写文件，配置了 `file.path` 会直接抛出 `NotSupportedException`。
+- 换自定义输出实现：在 `Logger.Config` 之前调一次 `Logger.Register(options => ...)` 返回 `ILoggerProvider`。全进程只允许登记一次，重复调用或在 `Logger.Config` 之后调用都会直接抛错。
 
 ## 3. 写日志（业务/组件代码）
 
@@ -71,7 +78,7 @@ public sealed class LobbyService
 消息模板就是这条日志的"身份"（和 xis 那边给格式串算 md5 当签名是一个用途）：
 
 - 输出模板里配了 `{MessageTemplate}`，模板原文随行输出，从日志行直接看出这行是哪句模板写的；
-- `Logger.TemplateStats()` 列出各模板从启动以来写了多少条（多的在前）——按量优化日志（删哪条、调哪个级别）时看它；级别没开被拦下的不计。
+- `Logger.TemplateStats()` 列出各模板从当前管道启用以来写了多少条（多的在前）——按量优化日志（删哪条、调哪个级别）时看它；级别没开被拦下的不计。
 
 所以别把消息用 `$"..."` 拼好整句传进来——每条都成了独一份的"模板"，统计就废了；变化的部分写成占位符，值走参数。
 
@@ -89,7 +96,7 @@ System.InvalidOperationException: ...
 - **logger 的名字就是调级别的钥匙**：配置里 `"Game" = "debug"` 按点号前缀作用到 `Game.Lobby`、`Game.Room.X`（最长的条目赢，不分大小写）；写成 `"none"` 就整类静音。名字跟组件/模块走，别乱起。
 - **logger 拿一次存字段重复用**，不要每条日志现拿。
 - **级别没开时不产生日志对象**，关着的级别一次调用就返回。
-- **顺序和完整性不用管**：多条日志谁先调用谁先落盘，同一个 actor 写的顺序一定保持；队列满了调用会等而不是丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。
+- **顺序和完整性（服务端 Serilog 实现）**：`Aix.Hosting` 的 `SerilogProvider` 为控制台和文件各建一条队列加专用写入线程，谁先调用谁先落盘，队列满时等待而不丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。未登记外部实现时的内置控制台实现直接同步写到标准输出，不支持文件输出。
 - 第 1、2 步已由 Aix.Hosting 包掉（`aix server start` 启动时配好、退出时 Dispose）；交给 `Proto.Log.SetLoggerFactory` 让 protoactor 内部日志走同一条管道的部分还待接，业务代码永远只写第 3 步。
 
 ## 配置参数一览
@@ -191,7 +198,7 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 
 ## 时间戳与输出格式
 
-不配 `template` 时，每行日志用默认格式（默认值就定义在 Aix.Hosting 的 `LoggerSection.Template`）：
+不配 `template` 时，每行日志用默认格式（原文定义在 `Logger.DefaultTemplate`，`LoggerSection.Template` 直接引用它）：
 
 ```
 09:30:05.123 [INF] Game.Lobby: player 1001 entered
@@ -205,22 +212,24 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 template = "{Timestamp:yyyy-MM-dd HH:mm:ss.ffffff zzz} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
 ```
 
-模板就是一段普通文本，`{字段名}` 会被替换成对应内容。字段分两类：
+模板就是一段普通文本，`{字段名}` 会被替换成对应内容；字段可带对齐宽度（如 `{Level,-5:u3}` 左对齐、`{Level,5:u3}` 右对齐），`{{` 和 `}}` 转义为字面大括号。字段分两类：
 
 | 字段 | 内容 | 说明 |
 |---|---|---|
 | `{Timestamp:格式}` | 时间 | 格式是 C# 日期格式串：`HH:mm:ss.fff` 毫秒、`HH:mm:ss.ffffff` 微秒，加 `zzz` 带时区 |
-| `{Level:u3}` | 级别 | 固定三个字母，如 `INF`、`ERR` |
-| `{SourceContext}` | 类别名 | 即 `CreateLogger("Game.Lobby")` 传的名字 |
+| `{Level:u3}` | 级别 | 支持 `u`/`w`/`t`（全大写/全小写/首字母大写）加宽度缩写，如 `u3` 出 `INF`、`ERR` |
+| `{SourceContext}` | 类别名 | 即 `Create("Game.Lobby")` 传的名字 |
 | `{Message:l}` | 消息 | `:l` 表示参数值不转义、按原文输出，写消息模板时一般都带上 |
 | `{Exception}` | 异常堆栈 | 没有异常时为空，所以可以常驻模板 |
 | `{NewLine}` | 换行 | 结尾要自己带，控制台和文件都**不会**自动换行，漏了整篇日志会挤成一行 |
 | `{MessageTemplate}` | 模板原文 | 这条日志的消息模板（如 `actor {Id} entered`），即日志的"身份"——配了它，行内容和 `Logger.TemplateStats()` 的账能对上；每行会多推一次 scope，没这个需求别配。参数名别起成 `MessageTemplate`，会撞名 |
 | 其他任何名字 | 这条日志的事件属性 | 来自消息模板里的参数名，如消息写 `"player {Id} entered"`，模板里就能用 `{Id}`；这条日志没有的属性渲染成空 |
 
+内置控制台实现按上述同一套规则渲染模板，与 Serilog 的边界差异：`{Message}` 直接走 `Microsoft.Extensions.Logging` 的格式化器（字符串参数不加引号，也不解析 `@`/`$` 解构前缀），不支持业务经 `BeginScope` 挂入的额外属性，也不支持 Serilog 专有字段（`UtcTimestamp`、`Properties`、`TraceId`、`SpanId`），遇到时按缺失属性渲染为空且不补齐对齐空格。
+
 两条规则，违反第一条启动时直接报错：
 
-- 必须包含 `{Message}`（区分大小写；`{Message:l}` 这样带格式的也算），否则消息内容会被静默丢掉；配了但留空或全是空白同样报错——要默认格式就把 `template` 这行从配置里删掉。
+- 必须包含 `{Message}`（区分大小写；`{Message:l}`、`{Message,-20}` 这样带格式或对齐宽度的也算），否则消息内容会被静默丢掉；配了但留空或全是空白同样报错——要默认格式就把 `template` 这行从配置里删掉。
 - 有异常时，堆栈跟在消息后面，位置由 `{Exception}` 决定，一般放在 `{NewLine}` 之后。
 
 ## 运行时调整级别

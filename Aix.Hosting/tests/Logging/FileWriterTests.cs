@@ -1,9 +1,10 @@
+using Aix.Hosting.Logging;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Parsing;
 using Xunit;
 
-namespace Aix.Logging.Tests;
+namespace Aix.Hosting.Tests.Logging;
 
 public sealed class FileWriterTests
 {

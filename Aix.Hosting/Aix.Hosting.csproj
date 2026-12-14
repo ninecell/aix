@@ -18,6 +18,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Serilog"/>
+    <PackageReference Include="Serilog.Extensions.Logging"/>
+    <PackageReference Include="Serilog.Sinks.Async"/>
+    <PackageReference Include="Serilog.Sinks.Console"/>
+    <PackageReference Include="Serilog.Sinks.File"/>
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 编译用、不拷贝：aix.exe 进程里 Aix.Cmd.dll 已在加载表，输出目录里的副本是死文件；
          部署树(libs/apps)里多一份，aix 扫描就会报错、不启动，所以本工程的输出里不带它
          (标记不往下传：下游工程的输出里照样会带出一份 Aix.Cmd.dll，部署时别拷它) -->

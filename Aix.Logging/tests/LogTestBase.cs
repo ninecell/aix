@@ -1,14 +1,15 @@
-using System.Text.RegularExpressions;
-using Aix.Logging;
+using System.Collections.Concurrent;
 using Aix.Logging.Options;
 using FileOptions = Aix.Logging.Options.FileOptions;
+using Microsoft.Extensions.Logging;
 using Xunit;
+
+// Logger 门面和 Console.Out 都是进程级共享状态，关闭并行防止不同测试类互相串扰
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Logging.Tests;
 
-// ILoggerOptions 的测试桩：库已不持有默认值（生产的默认值只有 Aix.Hosting 的 LoggerSection 一份），
-// 测试自己造数。默认值是测试的口径：不写控制台 + 最小合法模板。
-// public 是被 FileOnly 的返回类型逼的：public 脚手架的成员不能往回吐 internal 类型
+// ILoggerOptions 的测试桩：库不替调用方持有配置默认值，测试按需造数
 public sealed record TestOptions : ILoggerOptions
 {
     public Dictionary<string, Level> Level { get; init; } = [];
@@ -20,71 +21,106 @@ public sealed record TestOptions : ILoggerOptions
     public FileOptions File { get; init; } = new();
 }
 
-// 各测试类共用的脚手架：每个测试一个临时目录，日志文件都写在这里
-public abstract class LogTestBase : IDisposable
+internal sealed record CapturedLog(
+    string Category,
+    LogLevel Level,
+    string Message,
+    Exception? Exception,
+    IReadOnlyDictionary<string, object?> Scopes);
+
+// 内存捕获实现：零磁盘 IO，精确记录经 GatedLogger 放行的日志、scope 和 Dispose 状态
+internal sealed class CapturingProvider : ILoggerProvider
 {
-    // 脚手架自带日期和类别名的行格式，Line 正则按它解析；产品默认格式的渲染在 Hosting 的 LoggerSectionTests 锁
-    private const string FileTemplate =
-        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
+    private readonly ConcurrentQueue<CapturedLog> _entries = new();
 
-    // 每行：时间 [级别] 类别: 消息
-    protected static readonly Regex Line = new(
-        @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[(?<level>[A-Z]{3})\] (?<category>\S+): (?<message>.*)$");
+    public bool Disposed { get; private set; }
 
-    protected readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-logging-");
+    public int ScopeCount => _scopeCount;
+
+    private int _scopeCount;
+
+    public IReadOnlyList<CapturedLog> Entries => _entries.ToArray();
+
+    public string[] Messages => _entries.Select(e => e.Message).ToArray();
+
+    public ILogger CreateLogger(string categoryName)
+    {
+        return new CapturingLogger(categoryName, this);
+    }
 
     public void Dispose()
     {
-        _dir.Delete(true);
+        Disposed = true;
     }
 
-    // 只写文件不写控制台，日志文件落在临时目录里
-    protected TestOptions FileOnly(string template = FileTemplate, int? maxSizeMB = null)
+    private sealed class CapturingLogger(string category, CapturingProvider owner) : ILogger
     {
-        return new TestOptions
+        private readonly AsyncLocal<Stack<object>?> _scopes = new();
+
+        public bool IsEnabled(LogLevel logLevel)
         {
-            Console = false,
-            Template = template,
-            File = new FileOptions { Path = Path.Combine(_dir.FullName, "test-.log"), MaxSizeMB = maxSizeMB }
-        };
-    }
-
-    // 按文件名排序读出全部行的原始文本，不按行格式解析；换文件的测试用它拿全部内容
-    protected string[] RawLines()
-    {
-        return Files()
-            .SelectMany(f => File.ReadAllLines(f.FullName))
-            .ToArray();
-    }
-
-    // 按文件名排序读出全部行并解析成行结构：test-20261013.log 排在 test-20261013_001.log 之前，正好是写入的先后
-    protected List<Match> ReadLines()
-    {
-        var lines = new List<Match>();
-        foreach (var file in Files())
-        foreach (var text in File.ReadAllLines(file.FullName))
-        {
-            var match = Line.Match(text);
-            Assert.True(match.Success, $"Malformed line: {text}");
-            lines.Add(match);
+            return logLevel != LogLevel.None;
         }
 
-        return lines;
-    }
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull
+        {
+            Interlocked.Increment(ref owner._scopeCount);
+            var stack = _scopes.Value ??= new Stack<object>();
+            stack.Push(state);
+            return new ScopePop(stack);
+        }
 
-    // 第一行是框架自己写的启动行，跳过
-    protected string[] Messages()
-    {
-        return ReadLines().Skip(1).Select(Message).ToArray();
-    }
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            var merged = new Dictionary<string, object?>();
+            if (_scopes.Value is { Count: > 0 } stack)
+                foreach (var item in stack.Reverse())
+                    if (item is IEnumerable<KeyValuePair<string, object>> pairs)
+                        foreach (var (k, v) in pairs)
+                            merged[k] = v;
 
-    protected static string Message(Match line)
-    {
-        return line.Groups["message"].Value;
-    }
+            owner._entries.Enqueue(new CapturedLog(category, logLevel, formatter(state, exception), exception, merged));
+        }
 
-    private FileInfo[] Files()
+        private sealed class ScopePop(Stack<object> stack) : IDisposable
+        {
+            public void Dispose()
+            {
+                if (stack.Count > 0) stack.Pop();
+            }
+        }
+    }
+}
+
+internal static class TestFactory
+{
+    public static LogFactory Create(ILoggerOptions options, Func<ILoggerOptions, ILoggerProvider>? provider = null)
     {
-        return _dir.GetFiles("test-*.log").OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
+        var factory = new LogFactory();
+        if (provider is not null) factory.Register(provider);
+        factory.Config(options);
+        return factory;
+    }
+}
+
+internal static class ConsoleCapture
+{
+    public static string Run(Action action)
+    {
+        var output = new StringWriter();
+        var original = Console.Out;
+        Console.SetOut(TextWriter.Synchronized(output));
+        try
+        {
+            action();
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        return output.ToString();
     }
 }

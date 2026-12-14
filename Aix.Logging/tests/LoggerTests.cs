@@ -2,28 +2,25 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// 门面是进程级静态状态：测试串行跑、用 try/finally 保证每个测试退场时都 Dispose 干净
+// 进程级静态门面的薄包装验证（不向静态门面 Register/Config，避免污染单槽登记状态）；
+// 登记、配置切换、重入报错与释放规则都在 LogFactoryTests 用独立实例逐条验证。
 public sealed class LoggerTests
 {
-    private static TestOptions NoOutput()
-    {
-        return new TestOptions();
-    }
-
     [Fact]
-    public void 没Config就Create_直接抛出()
+    public void 未Config也能Create与写日志_默认控制台且默认Info()
     {
-        Assert.Throws<InvalidOperationException>(() => Logger.Create("Game"));
-    }
-
-    [Fact]
-    public void Config两次_第二次抛出_第一份不受影响()
-    {
-        Logger.Config(NoOutput());
         try
         {
-            Assert.Throws<InvalidOperationException>(() => Logger.Config(NoOutput()));
-            Assert.NotNull(Logger.Create("Game"));
+            var output = ConsoleCapture.Run(() =>
+            {
+                var logger = Logger.Create("Game.Lobby");
+                logger.Debug("hidden debug");
+                logger.Info("hello before config");
+            });
+
+            Assert.Matches(
+                @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello before config\r?\n$",
+                output);
         }
         finally
         {
@@ -32,33 +29,18 @@ public sealed class LoggerTests
     }
 
     [Fact]
-    public void Dispose之后_Create抛出_Config可以重来()
+    public void 未Config也能调级别与查模板统计()
     {
-        Logger.Config(NoOutput());
-        Logger.Dispose();
-
-        Assert.Throws<InvalidOperationException>(() => Logger.Create("Game"));
-
-        Logger.Config(NoOutput());
-        try
-        {
-            Assert.NotNull(Logger.Create("Game"));
-        }
-        finally
-        {
-            Logger.Dispose();
-        }
-    }
-
-    [Fact]
-    public void 调级别_经门面转发_立即生效()
-    {
-        Logger.Config(NoOutput());
         try
         {
             Assert.Equal(Level.Info, Logger.GetLevel("Game"));
-            Logger.SetLevel("Game", Level.Trace);
-            Assert.Equal(Level.Trace, Logger.GetLevel("Game"));
+            Logger.SetLevel("Game", Level.Debug);
+            Assert.Equal(Level.Debug, Logger.GetLevel("Game"));
+
+            var output = ConsoleCapture.Run(() => Logger.Create("Game").Debug("dbg {N}", 1));
+            Assert.Contains("dbg 1", output);
+            Assert.Equal(("dbg {N}", 1L), Assert.Single(Logger.TemplateStats()));
+
             Logger.ClearLevel("Game");
             Assert.Equal(Level.Info, Logger.GetLevel("Game"));
             Logger.SetLevel(Level.Warn);
@@ -71,9 +53,23 @@ public sealed class LoggerTests
     }
 
     [Fact]
-    public void 没Config就调级别_直接抛出()
+    public void 同一名字多次Create返回同一个对象_泛型重载用短类型名()
     {
-        Assert.Throws<InvalidOperationException>(() => Logger.SetLevel(Level.Debug));
-        Assert.Throws<InvalidOperationException>(() => Logger.GetLevel("Game"));
+        var first = Logger.Create("Game.Same");
+        var second = Logger.Create("Game.Same");
+        Assert.Same(first, second);
+        Assert.Same(Logger.Create<LoggerTests>(), Logger.Create(nameof(LoggerTests)));
+    }
+
+    [Fact]
+    public void Register传null_直接抛出()
+    {
+        Assert.Throws<ArgumentNullException>(() => Logger.Register(null!));
+    }
+
+    [Fact]
+    public void Create传null_直接抛出()
+    {
+        Assert.Throws<ArgumentNullException>(() => Logger.Create(null!));
     }
 }

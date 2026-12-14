@@ -22,6 +22,7 @@ default = "info"                # 保留键 = 全局默认级别：trace / debug
 
 [logging.file]
 path = "logs/game-.log"         # 不配 path = 不写文件；文件名会插入日期，实际写 logs/game-20261030.log
+                                # 写文件需要已通过 Logger.Register 登记支持文件的实现（如 Aix.Hosting 的 Serilog）；内置控制台实现配了 path 直接报错
 maxSizeMB = 100                 # 单文件大小上限（MB），可不配：不配 = 不按大小换文件，只按天换
                                 # 配了写满换新文件：同一天依次 game-20261030_001.log、_002.log……
 retainDays = 30                 # 旧文件保留天数，可不配：不配 = 一个都不删

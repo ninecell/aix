@@ -5,7 +5,7 @@ using Serilog;
 using Serilog.Configuration;
 using Serilog.Core;
 
-namespace Aix.Logging;
+namespace Aix.Hosting.Logging;
 
 /// <summary>
 /// 把 <see cref="ILoggerOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。

@@ -142,7 +142,7 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Utils": "[1.0.0, )"
+          "Aix.Utils": "[2026.12.14, )"
         }
       },
       "aix.cmd": {
@@ -157,8 +157,8 @@
       "aix.core": {
         "type": "Project",
         "dependencies": {
-          "Aix.Conf": "[1.0.0, )",
-          "Aix.Logging": "[1.0.0, )",
+          "Aix.Conf": "[2026.12.14, )",
+          "Aix.Logging": "[2026.12.14, )",
           "MemoryPack": "[1.21.4, )",
           "Proto.Actor": "[1.8.0, )"
         }
@@ -166,22 +166,22 @@
       "aix.hosting": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[1.0.0, )",
-          "Aix.Cmd": "[1.0.0, )",
-          "Aix.Conf": "[1.0.0, )",
-          "Aix.Core": "[1.0.0, )",
-          "Aix.Logging": "[1.0.0, )"
-        }
-      },
-      "aix.logging": {
-        "type": "Project",
-        "dependencies": {
-          "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )",
+          "Aix.Alc": "[2026.12.14, )",
+          "Aix.Cmd": "[2026.12.14, )",
+          "Aix.Conf": "[2026.12.14, )",
+          "Aix.Core": "[2026.12.14, )",
+          "Aix.Logging": "[2026.12.14, )",
           "Serilog": "[4.4.0, )",
           "Serilog.Extensions.Logging": "[10.0.0, )",
           "Serilog.Sinks.Async": "[2.1.0, )",
           "Serilog.Sinks.Console": "[6.1.1, )",
           "Serilog.Sinks.File": "[7.0.0, )"
+        }
+      },
+      "aix.logging": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
         }
       },
       "aix.utils": {

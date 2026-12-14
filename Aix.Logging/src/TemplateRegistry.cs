@@ -6,7 +6,7 @@ namespace Aix.Logging;
 /// <summary>
 /// 模板登记簿：按消息模板串计数。模板串就是日志的身份（xis 那边 md5(格式串) 的等价物，
 /// 这里直接用原文，还能拿它 grep 回代码），按量优化日志（删哪条、调哪个级别）时哪句模板吵一目了然。
-/// GatedLogger 每放行一条日志就把它的模板带过来 +1。全进程一份，随 LogFactory 建。
+/// GatedLogger 每放行一条日志就把它的模板带过来 +1。每条日志管道一份，随管道建（Logger.Config 切换管道后从头计数）。
 /// 同时记着各模板的 {MessageTemplate} 属性值，供输出模板渲染用（桥不自带这个字段，靠推 scope 补上）。
 /// </summary>
 internal sealed class TemplateRegistry
@@ -18,9 +18,9 @@ internal sealed class TemplateRegistry
     // （每次日志要推一个 scope，见 GatedLogger），没配不掏这份钱
     public bool WantsMessageTemplate { get; }
 
-    public TemplateRegistry(string outputTemplate)
+    public TemplateRegistry(bool wantsMessageTemplate)
     {
-        WantsMessageTemplate = outputTemplate.Contains("{MessageTemplate");
+        WantsMessageTemplate = wantsMessageTemplate;
     }
 
     // 给一个模板 +1；计数加在各自的盒子上（Interlocked），不加锁，并发下也精确
@@ -36,7 +36,7 @@ internal sealed class TemplateRegistry
         return _scopes.GetOrAdd(template, static t => new Dictionary<string, object> { ["MessageTemplate"] = t });
     }
 
-    // 各模板从启动以来的条数，多的排前面，同数按模板串排稳定
+    // 各模板从当前管道启用以来的条数，多的排前面，同数按模板串排稳定
     public IReadOnlyList<(string Template, long Count)> Snapshot()
     {
         return

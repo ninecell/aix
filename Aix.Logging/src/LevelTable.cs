@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace Aix.Logging;
 
 /// <summary>
-/// 日志级别表，一个 <see cref="LogFactory"/> 持有一张：保存 [logging.level] 配置进来的级别
+/// 日志级别表，每条 <see cref="LogPipeline"/> 持有一张：保存 [logging.level] 配置进来的级别
 /// （全局默认 + 按类别的条目）和运行时改动的条目，回答"某个名字的日志当前按什么级别过滤"；
 /// 每个 GatedLogger 拿它当放行依据。运行时改动（<see cref="SetLevel"/>/<see cref="ClearLevel"/>/
 /// <see cref="SetDefaultLevel"/>）对下一次日志调用立即生效。

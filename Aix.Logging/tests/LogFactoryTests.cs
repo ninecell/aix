@@ -1,194 +1,228 @@
-using System.Text.RegularExpressions;
 using Aix.Logging.Options;
-using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class LogFactoryTests : LogTestBase
+// LogFactory 的生命周期规则：登记与配置的先后、只许一次、失败后重试、释放后回到出厂默认
+public sealed class LogFactoryTests
 {
-    [Fact]
-    public void 并发写入_队列很小也一条不丢_每个写入方自己的顺序不变()
+    private static TestOptions NoOutput()
     {
-        const int writers = 100;
-        const int perWriter = 200;
+        return new TestOptions();
+    }
 
-        // 队列只有 16 格，100 个线程一起写必然排满，排满时写日志的调用要等而不是丢
-        using (var factory = new LogFactory(FileOnly(), 16))
+    [Fact]
+    public void 未Config也能Create与写日志_默认控制台且默认Info()
+    {
+        using var factory = new LogFactory();
+        var output = ConsoleCapture.Run(() =>
         {
-            using var go = new ManualResetEventSlim();
-            var threads = new List<Thread>();
-            for (var w = 0; w < writers; w++)
+            var logger = factory.CreateLogger("Game.Lobby");
+            logger.Debug("hidden debug");
+            logger.Info("hello before config");
+        });
+
+        Assert.Matches(
+            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello before config\r?\n$",
+            output);
+    }
+
+    [Fact]
+    public void Config前拿到的Logger_Config后自动切换到新管道与新级别表()
+    {
+        using var factory = new LogFactory();
+        var early = factory.CreateLogger("Early.Mod");
+        var before = ConsoleCapture.Run(() => early.Info("from default"));
+        Assert.Contains("Early.Mod: from default", before);
+
+        var provider = new CapturingProvider();
+        factory.Register(_ => provider);
+        factory.Config(new TestOptions
+        {
+            Level = new Dictionary<string, Level> { ["Early"] = Level.Debug }
+        });
+
+        // 同一只 ILogger 引用，无需重新 CreateLogger
+        Assert.Same(early, factory.CreateLogger("Early.Mod"));
+        early.Debug("after switch");
+
+        var entry = Assert.Single(provider.Entries);
+        Assert.Equal("Early.Mod", entry.Category);
+        Assert.Equal(LogLevel.Debug, entry.Level);
+        Assert.Equal("after switch", entry.Message);
+        Assert.Equal(("after switch", 1L), Assert.Single(factory.TemplateStats()));
+    }
+
+    [Fact]
+    public void Config两次_第二次抛出_第一份不受影响()
+    {
+        using var factory = new LogFactory();
+        var provider = new CapturingProvider();
+        factory.Register(_ => provider);
+        factory.Config(NoOutput());
+
+        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput()));
+        factory.CreateLogger("Game").Info("still works");
+        Assert.Equal(["still works"], provider.Messages);
+    }
+
+    [Fact]
+    public void Config失败_原有管道不受影响_可以再Config()
+    {
+        using var factory = new LogFactory();
+        Assert.Throws<ArgumentException>(() => factory.Config(new TestOptions { Template = "" }));
+
+        var provider = new CapturingProvider();
+        factory.Register(_ => provider);
+        factory.Config(NoOutput());
+        factory.CreateLogger("Game").Info("recovered");
+        Assert.Equal(["recovered"], provider.Messages);
+    }
+
+    [Fact]
+    public void Dispose之后_释放旧管道_已有Logger退回默认控制台_Config可以重来()
+    {
+        using var factory = new LogFactory();
+        var first = new CapturingProvider();
+        var second = new CapturingProvider();
+        var queue = new Queue<CapturingProvider>([first, second]);
+
+        factory.Register(_ => queue.Dequeue());
+        var logger = factory.CreateLogger("Game");
+
+        factory.Config(NoOutput());
+        logger.Info("to first");
+        Assert.Equal(["to first"], first.Messages);
+
+        factory.Dispose();
+        Assert.True(first.Disposed);
+
+        // Dispose 后已有 logger 自动退回默认控制台
+        var fallback = ConsoleCapture.Run(() => logger.Info("back to default"));
+        Assert.Contains("Game: back to default", fallback);
+
+        // Dispose 保留已登记的工厂，再次 Config 依然调用它
+        factory.Config(NoOutput());
+        logger.Info("to second");
+        Assert.Equal(["to second"], second.Messages);
+    }
+
+    [Fact]
+    public void Register两次_第二次直接抛出()
+    {
+        using var factory = new LogFactory();
+        factory.Register(_ => new CapturingProvider());
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
+        Assert.Contains("more than once", ex.Message);
+    }
+
+    [Fact]
+    public void Config之后再Register_直接抛出()
+    {
+        using var factory = new LogFactory();
+        factory.Config(NoOutput());
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
+        Assert.Contains("before Logger.Config", ex.Message);
+    }
+
+    [Fact]
+    public void Config再Dispose之后再Register_仍然抛出()
+    {
+        using var factory = new LogFactory();
+        factory.Config(NoOutput());
+        factory.Dispose();
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
+        Assert.Contains("before Logger.Config", ex.Message);
+    }
+
+    [Fact]
+    public void 工厂委托内重入Config或Register_直接抛出_原有管道不受影响()
+    {
+        using var reconfiguring = new LogFactory();
+        reconfiguring.Register(_ =>
+        {
+            reconfiguring.Config(NoOutput());
+            return new CapturingProvider();
+        });
+
+        var configEx = Assert.Throws<InvalidOperationException>(() => reconfiguring.Config(NoOutput()));
+        Assert.Contains("more than once", configEx.Message);
+
+        using var reregistering = new LogFactory();
+        reregistering.Register(_ =>
+        {
+            reregistering.Register(_ => new CapturingProvider());
+            return new CapturingProvider();
+        });
+
+        var registerEx = Assert.Throws<InvalidOperationException>(() => reregistering.Config(NoOutput()));
+        Assert.Contains("more than once", registerEx.Message);
+
+        var output = ConsoleCapture.Run(() => reconfiguring.CreateLogger("Game").Info("still default"));
+        Assert.Contains("Game: still default", output);
+    }
+
+    [Fact]
+    public void Register传null_直接抛出()
+    {
+        using var factory = new LogFactory();
+        Assert.Throws<ArgumentNullException>(() => factory.Register(null!));
+    }
+
+    [Fact]
+    public void CreateLogger传null_直接抛出()
+    {
+        using var factory = new LogFactory();
+        Assert.Throws<ArgumentNullException>(() => factory.CreateLogger(null!));
+    }
+
+    [Fact]
+    public void 工厂委托返回null_直接抛出_原有管道不受影响()
+    {
+        using var factory = new LogFactory();
+        factory.Register(_ => null!);
+        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput()));
+
+        // Config 失败未置位，默认控制台管道仍然可用
+        var output = ConsoleCapture.Run(() => factory.CreateLogger("Game").Info("still default"));
+        Assert.Contains("Game: still default", output);
+    }
+
+    [Fact]
+    public void 并发写日志同时反复Config与Dispose_不抛异常不失活()
+    {
+        using var factory = new LogFactory();
+        factory.Register(_ => new CapturingProvider());
+        var logger = factory.CreateLogger("Game.Race");
+
+        using var done = new ManualResetEventSlim();
+        Exception? failure = null;
+        var writer = new Thread(() =>
+        {
+            try
             {
-                var logger = factory.CreateLogger($"Writer{w}");
-                var writer = w;
-                var thread = new Thread(() =>
-                {
-                    go.Wait();
-                    for (var seq = 0; seq < perWriter; seq++) logger.Info("writer {Writer} seq {Seq}", writer, seq);
-                });
-                thread.Start();
-                threads.Add(thread);
+                while (!done.IsSet) logger.Info("tick");
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        });
+
+        ConsoleCapture.Run(() =>
+        {
+            writer.Start();
+            for (var i = 0; i < 30; i++)
+            {
+                factory.Config(NoOutput());
+                factory.Dispose();
             }
 
-            go.Set();
-            threads.ForEach(t => t.Join());
-        }
+            done.Set();
+            writer.Join();
+        });
 
-        var lines = ReadLines();
-        Assert.Equal($"Logging started in process {Environment.ProcessId}", Message(lines[0]));
-        Assert.Equal(1 + writers * perWriter, lines.Count);
-
-        var next = new int[writers];
-        foreach (var line in lines.Skip(1))
-        {
-            var body = Regex.Match(Message(line), @"^writer (\d+) seq (\d+)$");
-            Assert.True(body.Success, Message(line));
-            var writer = int.Parse(body.Groups[1].Value);
-            Assert.Equal($"Writer{writer}", line.Groups["category"].Value);
-            Assert.Equal(next[writer], int.Parse(body.Groups[2].Value));
-            next[writer]++;
-        }
-    }
-
-    [Fact]
-    public void 级别_按类别前缀单独指定_只在点号处匹配_最长的生效()
-    {
-        var options = FileOnly() with
-        {
-            Level = new Dictionary<string, Level>
-            {
-                ["default"] = Level.Info,
-                ["Noisy"] = Level.Warn,
-                ["Noisy.Detail"] = Level.Debug,
-                ["Muted"] = Level.None
-            }
-        };
-
-        using (var factory = new LogFactory(options))
-        {
-            Write(factory, "App", Level.Debug);
-            Write(factory, "App", Level.Info);
-            Write(factory, "Noisy.Sub", Level.Info);
-            Write(factory, "Noisy.Sub", Level.Warn);
-            Write(factory, "Noisy.Detail.Inner", Level.Debug);
-            Write(factory, "NoisyNeighbor", Level.Info);
-            Write(factory, "Muted", Level.Fatal);
-        }
-
-        var written = ReadLines().Skip(1).Select(Message).ToArray();
-        Assert.Equal(
-            new[] { "App Info", "Noisy.Sub Warn", "Noisy.Detail.Inner Debug", "NoisyNeighbor Info" },
-            written);
-
-        static void Write(LogFactory factory, string category, Level level)
-        {
-            factory.CreateLogger(category).Log((LogLevel)level, "{Category} {Severity}", category, level);
-        }
-    }
-
-    [Fact]
-    public void Level枚举_与LogLevel数字逐个对齐_强转即互译()
-    {
-        Assert.Equal((int)LogLevel.Trace, (int)Level.Trace);
-        Assert.Equal((int)LogLevel.Debug, (int)Level.Debug);
-        Assert.Equal((int)LogLevel.Information, (int)Level.Info);
-        Assert.Equal((int)LogLevel.Warning, (int)Level.Warn);
-        Assert.Equal((int)LogLevel.Error, (int)Level.Error);
-        Assert.Equal((int)LogLevel.Critical, (int)Level.Fatal);
-        Assert.Equal((int)LogLevel.None, (int)Level.None);
-    }
-
-    [Fact]
-    public void 滚动_单个文件写满上限后换新文件接着写_一条不丢()
-    {
-        const int count = 1500;
-        string padding = new('x', 1000);
-
-        // 每条约 1 KB，共约 1.5 MB，超过 1 MB 上限
-        using (var factory = new LogFactory(FileOnly(maxSizeMB: 1)))
-        {
-            var logger = factory.CreateLogger("Roll");
-            for (var seq = 0; seq < count; seq++) logger.Info("{Seq} {Padding}", seq, padding);
-        }
-
-        Assert.True(_dir.GetFiles("test-*.log").Length >= 2);
-        var written = ReadLines().Skip(1).Select(line => int.Parse(Message(line).Split(' ')[0])).ToArray();
-        Assert.Equal(Enumerable.Range(0, count), written);
-    }
-
-    [Fact]
-    public void 创建_文件写不进去时直接抛出()
-    {
-        // 同名文件挡住，日志目录建不出来
-        var blocker = Path.Combine(_dir.FullName, "blocker");
-        File.WriteAllText(blocker, "");
-        var options = new TestOptions
-        {
-            Console = false,
-            File = new FileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
-        };
-
-        var e = Assert.Throws<IOException>(() => new LogFactory(options));
-        Assert.StartsWith("Cannot write log file", e.Message);
-    }
-
-    [Fact]
-    public void 滚动_不配大小上限_只按天换文件()
-    {
-        const int count = 1500;
-        string padding = new('x', 1000);
-
-        // 每条约 1 KB，共约 1.5 MB；不配上限时全部进当天同一个文件
-        using (var factory = new LogFactory(FileOnly()))
-        {
-            var logger = factory.CreateLogger("Roll");
-            for (var seq = 0; seq < count; seq++) logger.Info("{Seq} {Padding}", seq, padding);
-        }
-
-        Assert.Single(_dir.GetFiles("test-*.log"));
-        var written = ReadLines().Skip(1).Select(line => int.Parse(Message(line).Split(' ')[0])).ToArray();
-        Assert.Equal(Enumerable.Range(0, count), written);
-    }
-
-    [Fact]
-    public void 创建_配置值不合法时抛出()
-    {
-        Assert.Throws<ArgumentException>(() => new LogFactory(FileOnly(maxSizeMB: 0)));
-        Assert.Throws<ArgumentException>(() =>
-            new LogFactory(FileOnly() with { File = FileOnly().File with { RetainDays = 0 } }));
-    }
-
-    [Fact]
-    public void 级别表空_没写default键_默认级别按Info兜底()
-    {
-        // 默认值的字面断言不在这边：库已不持有默认值，全默认的样子由 Hosting 的 LoggerSectionTests 锁
-        using (var factory = new LogFactory(new TestOptions()))
-            Assert.Equal(Level.Info, factory.GetLevel("anybody"));
-    }
-
-    [Fact]
-    public void 控制台输出_按行格式写到标准输出()
-    {
-        // 换掉标准输出把控制台那路接住；写入线程在工厂释放前会把队列写完，都发生在换回标准输出之前。
-        // 模板写什么就按什么渲染（默认格式的渲染在 Hosting 的 LoggerSectionTests 证明）
-        var output = new StringWriter();
-        var original = Console.Out;
-        Console.SetOut(output);
-        try
-        {
-            using (var factory = new LogFactory(
-                       new TestOptions { Console = true, Template = "[{Level:u3}] {SourceContext}: {Message:l}{NewLine}" }))
-            {
-                factory.CreateLogger("Game.Lobby").Info("hello console");
-            }
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
-
-        Assert.Matches(@"^\[INF\] Game\.Lobby: hello console\r?\n$", output.ToString());
+        Assert.Null(failure);
     }
 }
