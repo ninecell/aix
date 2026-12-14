@@ -20,9 +20,9 @@ public partial class Runtime
         var tx = request.Transaction;
         var ticket = request.Ticket;
 
-        // 如果本服务不可热更(极少数，而且仅框架侧的服务不能热更)，直接返回成功
-        Meta.Get(Kind, out var meta);
-        if (!meta.Reloadable)
+        // 本服务的类在默认加载上下文里(框架侧的服务)，没有新版本可换，直接返回成功。
+        // 是否参与热更只看类所在程序集位于哪一侧，没有按服务关闭热更的开关(见 Reference.Reloadable)
+        if (!Transfer.IsHot(_service.GetType()))
         {
             ticket.Ready();
             return new ReloadResponse(true);

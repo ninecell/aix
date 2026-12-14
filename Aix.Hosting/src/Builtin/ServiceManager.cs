@@ -9,7 +9,7 @@ namespace Aix.Hosting.Builtin;
 
 // service manager
 
-[Service("Aix.ServiceManager", Reloadable = false)]
+[Service("Aix.ServiceManager")]
 // ReSharper disable once ClassNeverInstantiated.Global
 internal class ServiceManager : ServiceBase
 {

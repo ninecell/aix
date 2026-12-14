@@ -7,7 +7,7 @@ namespace Aix.Hosting.Builtin;
 
 // HTTP 侧整体屏蔽中: 本机 aix 进程里 HttpListener.Start 报"句柄无效"(错误 6,见 demo 日志),
 // 但同机独立 PowerShell 进程三个前缀全通——病根未明,admin 命令通道等查明或换 Kestrel 再整段恢复
-[Service("Aix.AdminConsole", Reloadable = false, Conf = typeof(NodeSection))]
+[Service("Aix.AdminConsole", Conf = typeof(NodeSection))]
 internal sealed class AdminConsole : ServiceBase
 {
     // private Task _loop = Task.CompletedTask;

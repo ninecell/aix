@@ -240,8 +240,9 @@ public static class Transfer
         return result;
     }
 
-    // 类型是否来自可回收 ALC(即热程序集)
-    private static bool IsHot(Type type)
+    // 类型是否来自可回收 ALC(即热程序集)。
+    // 服务是否参与热更也只看它: 类在热程序集里才会换版(见 Reference.Reloadable)
+    internal static bool IsHot(Type type)
     {
         return AssemblyLoadContext.GetLoadContext(type.Assembly) is { IsCollectible: true };
     }

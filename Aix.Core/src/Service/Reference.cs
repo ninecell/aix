@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Aix.Core.Messaging;
+using Aix.Core.Reloading;
 using Proto;
 
 namespace Aix.Core.Service;
@@ -28,12 +29,14 @@ public partial class Reference : Message
     // 实例的 actor 地址。internal：PID 是 proto.actor 的类型，不进公共 API。
     internal PID Pid { get; }
 
+    // 本服务是否参与热更: 只看类所在程序集位于哪一侧, 没有按服务关闭热更的开关。
+    // 类装在可回收加载上下文里(业务程序集)才会换版; 框架侧的类在默认加载上下文里, 没有新版本可换。
+    // 不留按服务豁免的口子: 那样的服务只要引用了业务程序集, 旧版本就永远卸不掉
     public bool Reloadable
     {
         get
         {
-            Meta.Get(Kind, out var meta);
-            return meta.Reloadable;
+            return Meta.Get(Kind, out var meta) && Transfer.IsHot(meta.Class);
         }
     }
 
