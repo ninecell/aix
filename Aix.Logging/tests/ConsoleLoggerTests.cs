@@ -72,6 +72,24 @@ public sealed class ConsoleLoggerTests
     }
 
     [Fact]
+    public void 默认模板_固定时间戳按年月日时分秒加三位小数渲染()
+    {
+        // 特意挑下午三点四十五：格式串里误写成小写 hh 会按 12 小时制渲染成 03，MM、mm 写反会在月日那格渲染出 45
+        var entry = new LogEntry<IReadOnlyList<KeyValuePair<string, object?>>>(
+            "Game.Lobby",
+            LogLevel.Information,
+            [],
+            null,
+            (_, _) => "hello default",
+            new DateTimeOffset(2026, 12, 14, 15, 45, 6, 789, TimeSpan.Zero));
+
+        // 末段是秒和毫秒连写：06 秒 789 毫秒 → 06789
+        Assert.Equal(
+            "2026.1214.1545.06789 [INF] Game.Lobby: hello default" + Environment.NewLine,
+            OutputTemplate.Parse(Logger.DefaultTemplate).Render(in entry));
+    }
+
+    [Fact]
     public void 级别格式_支持各宽度缩写与大小写与宽松兜底_对齐Serilog()
     {
         var output = WriteWithTemplate(

@@ -2,11 +2,12 @@
 # 段名固定是 [logging]；跟其他节点配置写在同一个 toml 里，代码里读成 LoggerSection（Aix.Hosting），段没写就用 LoggerSection.Default
 #
 # 每行日志的默认格式（template 不配时）：
-#   11:30:05.123 [INF] Game.Lobby: player 1001 entered
+#   2026.1215.1130.05123 [INF] Game.Lobby: player 1001 entered
+#   （年.月日.时分.秒加三位小数，即毫秒）
 
 [logging]
 console = true                  # 是否输出到控制台（标准输出），默认 true
-#template = "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
+#template = "{Timestamp:yyyy.MMdd.HHmm.ssfff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
                                 # 每行格式（控制台与文件共用），注释里这条就是默认格式
                                 # 配了必须包含 {Message}（区分大小写）；留空或全是空白启动直接报错——要默认格式就把这行删掉
                                 # 换行要自己写 {NewLine}

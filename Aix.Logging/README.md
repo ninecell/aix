@@ -89,8 +89,8 @@ public sealed class LobbyService
 写出来的样子：
 
 ```
-20:15:03.482 [INF] Game.Lobby: player 1001 entered
-20:15:04.101 [ERR] Game.Lobby: enter failed, player 1001
+2026.1214.2015.03482 [INF] Game.Lobby: player 1001 entered
+2026.1214.2015.04101 [ERR] Game.Lobby: enter failed, player 1001
 System.InvalidOperationException: ...
    at LobbyService.Enter(...)
 ```
@@ -205,22 +205,22 @@ Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个�
 不配 `template` 时，每行日志用默认格式（原文定义在 `Logger.DefaultTemplate`，`LoggerSection.Template` 直接引用它）：
 
 ```
-09:30:05.123 [INF] Game.Lobby: player 1001 entered
-└时:分:秒.毫秒┘ └级别┘ └─类别─┘ └──消息──┘
+2026.1214.0930.05123 [INF] Game.Lobby: player 1001 entered
+└年─.月日.时分.秒──┘ └级─┘ └──类别───┘ └──────消息───────┘
 ```
 
-**毫秒已经有了**（`.fff` 三位毫秒）。要换格式就配 `template`，比如带上日期、精确到微秒、加时区：
+**日期和毫秒都已经有了**（时间格式 `yyyy.MMdd.HHmm.ssfff`：年.月日.时分.秒加三位小数，即毫秒）。要换格式就配 `template`，比如精确到微秒：
 
 ```toml
 [logging]
-template = "{Timestamp:yyyy-MM-dd HH:mm:ss.ffffff zzz} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
+template = "{Timestamp:yyyy.MMdd.HHmm.ssffffff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
 ```
 
 模板就是一段普通文本，`{字段名}` 会被替换成对应内容；字段可带对齐宽度（如 `{Level,-5:u3}` 左对齐、`{Level,5:u3}` 右对齐），`{{` 和 `}}` 转义为字面大括号。字段分两类：
 
 | 字段 | 内容 | 说明 |
 |---|---|---|
-| `{Timestamp:格式}` | 时间 | 格式是 C# 日期格式串：`HH:mm:ss.fff` 毫秒、`HH:mm:ss.ffffff` 微秒，加 `zzz` 带时区 |
+| `{Timestamp:格式}` | 时间 | 格式是 C# 日期格式串，大小写有别：`MM` 月、`mm` 分，`HH` 24 小时制、`hh` 12 小时制，`ff`/`fff` 两位/三位小数秒，`zzz` 带时区；默认是 `yyyy.MMdd.HHmm.ssfff` |
 | `{Level:u3}` | 级别 | 支持 `u`/`w`/`t`（全大写/全小写/首字母大写）加宽度缩写，如 `u3` 出 `INF`、`ERR` |
 | `{SourceContext}` | 类别名 | 即 `Create("Game.Lobby")` 传的名字 |
 | `{Message:l}` | 消息 | `:l` 表示参数值不转义、按原文输出，写消息模板时一般都带上 |

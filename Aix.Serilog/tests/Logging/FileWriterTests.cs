@@ -105,8 +105,8 @@ public sealed class FileWriterTests
         Assert.Equal(LogEventLevel.Warning, notice.Level);
         Assert.Equal("Aix.Logging", Property(notice, "SourceContext"));
         Assert.Equal(3L, Property(notice, "LostCount"));
-        Assert.Equal("2026-10-13 12:00:01.000", Property(notice, "FirstLostAt"));
-        Assert.Equal("2026-10-13 12:00:03.000", Property(notice, "LastLostAt"));
+        Assert.Equal("2026.1013.1200.01000", Property(notice, "FirstLostAt"));
+        Assert.Equal("2026.1013.1200.03000", Property(notice, "LastLostAt"));
         Assert.Equal("There is not enough space on the disk.", Property(notice, "Error"));
 
         var reported = errors.ToString();

@@ -19,7 +19,7 @@ public sealed class LoggerSectionTests
         Assert.Equal("logging", options.SectionName);
         Assert.True(options.Console);
         Assert.Empty(options.Level); // 没写 default 键 = 默认级别 Info，由 LogPipeline 兜底
-        Assert.Equal("{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}",
+        Assert.Equal("{Timestamp:yyyy.MMdd.HHmm.ssfff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}",
             options.Template);
         Assert.Equal("", options.File.Path);
     }
@@ -68,7 +68,7 @@ public sealed class LoggerSectionTests
         }
 
         Assert.Matches(
-            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello default\r?\n$",
+            @"^\d{4}\.\d{4}\.\d{4}\.\d{5} \[INF\] Game\.Lobby: hello default\r?\n$",
             output.ToString());
     }
 }

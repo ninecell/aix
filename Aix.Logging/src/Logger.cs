@@ -20,9 +20,11 @@ public static class Logger
     /// <summary>
     ///     默认行格式：没配 template 时的输出模板。Logger.Config 之前的出厂默认控制台输出也用它，
     ///     所以配置前后的日志行格式连续。
+    ///     行首时间写成 年.月日.时分.秒加三位小数（毫秒），如 2026.1215.1430.05123（2026 年 12 月 15 日 14:30:05.123）。
+    ///     格式串大小写有别：MM 是月、mm 是分，HH 是 24 小时制、hh 是 12 小时制，fff 是毫秒。
     /// </summary>
     public const string DefaultTemplate =
-        "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
+        "{Timestamp:yyyy.MMdd.HHmm.ssfff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
     private static readonly LogFactory Factory = new();
 

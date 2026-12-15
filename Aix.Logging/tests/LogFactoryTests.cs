@@ -24,7 +24,7 @@ public sealed class LogFactoryTests
         });
 
         Assert.Matches(
-            @"^\d{2}:\d{2}:\d{2}\.\d{3} \[INF\] Game\.Lobby: hello before config\r?\n$",
+            @"^\d{4}\.\d{4}\.\d{4}\.\d{5} \[INF\] Game\.Lobby: hello before config\r?\n$",
             output);
     }
 
