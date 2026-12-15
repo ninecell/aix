@@ -9,19 +9,14 @@ namespace Aix.Logging;
 /// GatedLogger 每放行一条日志就把它的模板带过来 +1。每条日志管道一份，随管道建（Logger.Config 切换管道后从头计数）。
 /// 同时记着各模板的 {MessageTemplate} 属性值，供输出模板渲染用（桥不自带这个字段，靠推 scope 补上）。
 /// </summary>
-internal sealed class TemplateRegistry
+internal sealed class TemplateRegistry(bool wantsMessageTemplate)
 {
     private readonly ConcurrentDictionary<string, StrongBox<long>> _counts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Dictionary<string, object>> _scopes = new(StringComparer.Ordinal);
 
     // 输出模板配了 {MessageTemplate}（带 :l 这类格式后缀也算）才给日志挂模板属性
     // （每次日志要推一个 scope，见 GatedLogger），没配不掏这份钱
-    public bool WantsMessageTemplate { get; }
-
-    public TemplateRegistry(bool wantsMessageTemplate)
-    {
-        WantsMessageTemplate = wantsMessageTemplate;
-    }
+    public bool WantsMessageTemplate { get; } = wantsMessageTemplate;
 
     // 给一个模板 +1；计数加在各自的盒子上（Interlocked），不加锁，并发下也精确
     public void Count(string? template)

@@ -126,7 +126,8 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Utils": "[2026.12.14, )"
+          "Aix.Logging": "[2026.12.15, )",
+          "Aix.Utils": "[2026.12.15, )"
         }
       },
       "aix.cmd": {
@@ -141,8 +142,8 @@
       "aix.core": {
         "type": "Project",
         "dependencies": {
-          "Aix.Conf": "[2026.12.14, )",
-          "Aix.Logging": "[2026.12.14, )",
+          "Aix.Conf": "[2026.12.15, )",
+          "Aix.Logging": "[2026.12.15, )",
           "MemoryPack": "[1.21.4, )",
           "Proto.Actor": "[1.8.0, )"
         }

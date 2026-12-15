@@ -1,5 +1,7 @@
 ﻿using System.Reflection;
+using Aix.Logging;
 using Aix.Utils;
+using Microsoft.Extensions.Logging;
 
 namespace Aix.Alc;
 
@@ -9,6 +11,7 @@ public sealed partial record Metadata
 {
     // 扫描只在启动时做一次(热更走 Assemblies.Load, 不重新扫描): 第二次调用直接报错, Assemblies.Clear(测试用)时复位
     private static bool _scanned;
+    private static readonly ILogger _logger = Logger.Create<Metadata>();
 
     // 扫描给定文件夹下的所有 dll，为每个程序集建立基本的 metadata 信息, 登记进名册, 返回登记的那些(每个程序集一份)。
     // 一个程序集只能部署一份: 读不出的文件、同一个程序集出现在多个文件里(内容相同也算)、
@@ -22,6 +25,8 @@ public sealed partial record Metadata
                     "assemblies have already been scanned, scanning runs once at startup");
             _scanned = true;
         }
+
+        _logger.Info("Scanning assemblies from dirs {dirs}", [dirs]);
 
         var problems = new List<string>();
         var metas = new List<Metadata>();

@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Aix.Utils\Aix.Utils.csproj"/>
+    <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
   </ItemGroup>
 
 </Project>

@@ -18,13 +18,7 @@ internal sealed class SerilogProvider : ILoggerProvider
 {
     private readonly SerilogLoggerProvider _provider;
 
-    /// <summary>按配置建好控制台和文件输出；配置了文件时会当场写入第一行，写不进去直接抛出异常。</summary>
-    public SerilogProvider(ILoggerOptions options)
-        : this(options, SerilogPipeline.QueueCapacity)
-    {
-    }
-
-    internal SerilogProvider(ILoggerOptions options, int queueCapacity)
+    internal SerilogProvider(ILoggerOptions options, int queueCapacity = SerilogPipeline.QueueCapacity)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -34,7 +28,7 @@ internal sealed class SerilogProvider : ILoggerProvider
         var file = string.IsNullOrEmpty(options.File.Path) ? null : OpenFile(options.File, options.Template);
         try
         {
-            _provider = new SerilogLoggerProvider(SerilogPipeline.CreateLogger(options, file, queueCapacity), dispose: true);
+            _provider = new SerilogLoggerProvider(SerilogPipeline.CreateLogger(options, file, queueCapacity), true);
         }
         catch
         {

@@ -24,7 +24,7 @@ internal static class SerilogPipeline
     /// <param name="file">文件输出；为 null 表示不写文件。</param>
     /// <param name="queueCapacity">每路输出的队列容量。</param>
     /// <returns>建好的 Serilog 日志对象，释放它会写完队列里剩下的日志并关闭输出。</returns>
-    public static Serilog.Core.Logger CreateLogger(ILoggerOptions options, FileWriter? file, int queueCapacity)
+    public static Logger CreateLogger(ILoggerOptions options, FileWriter? file, int queueCapacity)
     {
         var config = new LoggerConfiguration()
             .MinimumLevel.Verbose();
