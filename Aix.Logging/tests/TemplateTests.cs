@@ -11,7 +11,7 @@ public sealed class TemplateTests
     {
         var provider = new CapturingProvider();
         var options = new TestOptions { Template = "[{MessageTemplate}|{MessageTemplate:l}] {Message:l}{NewLine}" };
-        using (var factory = TestFactory.Create(options, _ => provider))
+        using (var factory = TestFactory.Create(options, provider))
         {
             var logger = factory.CreateLogger("S");
             logger.Info("player {Id} entered", 1001);
@@ -27,7 +27,7 @@ public sealed class TemplateTests
     public void 模板没配MessageTemplate_不推scope但计数照样有()
     {
         var provider = new CapturingProvider();
-        using var factory = TestFactory.Create(new TestOptions(), _ => provider);
+        using var factory = TestFactory.Create(new TestOptions(), provider);
         var logger = factory.CreateLogger("S");
         logger.Info("a");
         logger.Info("b {X}", 1);
@@ -43,7 +43,7 @@ public sealed class TemplateTests
     public void 计数_同模板累计_参数不同不影响_被级别拦下的不计()
     {
         var options = new TestOptions { Level = new Dictionary<string, Level> { ["default"] = Level.Warn } };
-        using var factory = TestFactory.Create(options, _ => new CapturingProvider());
+        using var factory = TestFactory.Create(options, new CapturingProvider());
         var logger = factory.CreateLogger("S");
         logger.Info("hidden {X}", 1);
         for (var i = 0; i < 3; i++) logger.Warn("tick {Seq}", i);
@@ -54,7 +54,7 @@ public sealed class TemplateTests
     [Fact]
     public void 直写不经短名_也按模板计数()
     {
-        using var factory = TestFactory.Create(new TestOptions(), _ => new CapturingProvider());
+        using var factory = TestFactory.Create(new TestOptions(), new CapturingProvider());
         var logger = factory.CreateLogger("S");
         logger.Log(LogLevel.Information, "direct write without the short names");
         logger.Info("via extension");
@@ -66,7 +66,7 @@ public sealed class TemplateTests
     [Fact]
     public void 快照_多的在前_同数按模板串排()
     {
-        using var factory = TestFactory.Create(new TestOptions(), _ => new CapturingProvider());
+        using var factory = TestFactory.Create(new TestOptions(), new CapturingProvider());
         var logger = factory.CreateLogger("S");
         logger.Info("beta");
         logger.Info("alpha");
@@ -84,7 +84,7 @@ public sealed class TemplateTests
         foreach (var template in new[] { "{{MessageTemplate}} {Message:l}", "{MessageTemplate,} {Message:l}" })
         {
             var provider = new CapturingProvider();
-            using var factory = TestFactory.Create(new TestOptions { Template = template }, _ => provider);
+            using var factory = TestFactory.Create(new TestOptions { Template = template }, provider);
             factory.CreateLogger("S").Info("hi");
             Assert.Equal(0, provider.ScopeCount);
         }

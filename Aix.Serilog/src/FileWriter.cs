@@ -3,7 +3,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Serilog.Parsing;
 
-namespace Aix.Hosting.Logging;
+namespace Aix.Serilog;
 
 /// <summary>
 /// 文件输出的最后一环：把日志交给 Serilog 的文件写入器写进文件，并负责文件写不进去时的处理——

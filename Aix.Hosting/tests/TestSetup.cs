@@ -1,5 +1,6 @@
 using Aix.Hosting.Configs;
 using Aix.Logging;
+using Aix.Serilog;
 using Xunit;
 
 // 这些测试共享进程级的状态(Metadata 名册·Assemblies 现役表/Configure 缓存/AppContext 全局数据),
@@ -27,18 +28,20 @@ internal static class Samples
     }
 }
 
-// BooterTests 直构 Booter 起真进程链(正路是 Server.Start 的 PrepareConfig: 配好 Logger 再进 Booter),
-// 测试里也统一经这里调用 Logger.Config 切到正式管道。
+// BooterTests 直构 Booter 起真进程链(正路是 Server.Prepare: 配好 Logger 再进 Booter),
+// 测试里也统一经这里走同样的那一步: 带着 Serilog 输出实例 Logger.Config 切到正式管道。
 // Logger.Config 进程只许一次: 已配置时再 Config 抛"called more than once", 只吞这一个(别的异常照抛)。
-// 不缓存"配过了": LoggerSectionTests / SerilogProviderTests 结束时会把门面 Dispose 回默认控制台态,
+// 不缓存"配过了": LoggerSectionTests 结束时会把门面 Dispose 回默认控制台态,
 // 缓存会让下一个碰 Logger 的类停在默认控制台态
 internal static class TestLog
 {
     public static void Ensure()
     {
+        // 每次都新建实例: 被拒的那次由 Logger.Config 当场释放, 不留后台线程
+        var options = LoggerSection.Default;
         try
         {
-            Logger.Config(LoggerSection.Default);
+            Logger.Config(options, new SerilogProvider(options));
         }
         catch (InvalidOperationException e) when (e.Message.Contains("more than once"))
         {

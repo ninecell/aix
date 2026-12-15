@@ -87,17 +87,24 @@
           "Aix.Conf": "[2026.12.15, )",
           "Aix.Core": "[2026.12.15, )",
           "Aix.Logging": "[2026.12.15, )",
-          "Serilog": "[4.4.0, )",
-          "Serilog.Extensions.Logging": "[10.0.0, )",
-          "Serilog.Sinks.Async": "[2.1.0, )",
-          "Serilog.Sinks.Console": "[6.1.1, )",
-          "Serilog.Sinks.File": "[7.0.0, )"
+          "Aix.Serilog": "[2026.12.15, )"
         }
       },
       "aix.logging": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.0, )"
+        }
+      },
+      "aix.serilog": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Logging": "[2026.12.15, )",
+          "Serilog": "[4.4.0, )",
+          "Serilog.Extensions.Logging": "[10.0.0, )",
+          "Serilog.Sinks.Async": "[2.1.0, )",
+          "Serilog.Sinks.Console": "[6.1.1, )",
+          "Serilog.Sinks.File": "[7.0.0, )"
         }
       },
       "aix.utils": {

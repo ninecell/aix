@@ -57,8 +57,8 @@ L2 组件      Cluster(.Seed/.Kubernetes) · Timer · Telemetry · Ranks
    ↑
 L1 防腐核心  Aix.Core（service/message 抽象，包装 Proto.Actor；中间件挂钩）
    ↑
-L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Protocol(.Protobuf/.MemoryPack)
-             （不依赖 Proto.* 与 Aix.*，客户端可共用）      ← 全仓库 net10.0 单目标
+L0 纯净库    Guid · Config ✅ · Logging ✅ · Serilog ✅ · Datasheet · Ranker · Protocol(.Protobuf/.MemoryPack)
+             （不依赖 Proto.* 与 Aix.*，L0 之间可有依赖；客户端可共用）      ← 全仓库 net10.0 单目标
    ↑
              .NET 10 BCL
 ```
@@ -68,7 +68,8 @@ L0 纯净库    Guid · Config ✅ · Logging ✅ · Datasheet · Ranker · Prot
 | 层 | 包 | 一句话职责 | 状态 |
 |---|---|---|---|
 | L0 | **Aix.Conf** | 配置树：TOML 装载、`${VAR}` 插值、路径级读写、类型绑定；COW 并发安全 | **已落地** |
-| L0 | **Aix.Logging** | 日志：ILogger 短名方法 Debug/Info/Warn/Error、级别闸门与模板统计、内置控制台输出与 `Logger.Register` 扩展点（Serilog 文件/异步输出在 Aix.Hosting） | **已落地** |
+| L0 | **Aix.Logging** | 日志：ILogger 短名方法 Debug/Info/Warn/Error、级别闸门与模板统计、内置控制台输出，外部输出实例作为参数传给 `Logger.Config`（Serilog 文件/异步输出在 Aix.Serilog） | **已落地** |
+| L0 | **Aix.Serilog** | 日志的 Serilog 输出实现：控制台/滚动文件各一条异步队列、按天或按大小换文件；只依赖 Aix.Logging，由 Aix.Hosting 启动时传给 `Logger.Config` | **已落地** |
 | L0 | Aix.Guid | 分布式唯一 ID | 规划 |
 | L0 | Aix.Datasheet | 数值表加载/校验/热更 | 规划 |
 | L0 | Aix.Ranker | 跳表排行结构 | 规划 |

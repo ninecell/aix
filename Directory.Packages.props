@@ -35,7 +35,7 @@
     <PackageVersion Include="MemoryPack" Version="1.21.4" />
   </ItemGroup>
 
-  <!-- 日志：Aix.Logging 只依赖 Microsoft.Extensions.Logging.Abstractions；Serilog 控制台/文件输出由 Aix.Hosting 引用并注册 -->
+  <!-- 日志：Aix.Logging 只依赖 Microsoft.Extensions.Logging.Abstractions；Serilog 控制台/文件输出由 Aix.Serilog 引用 -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Serilog" Version="4.4.0" />

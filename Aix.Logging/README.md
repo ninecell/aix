@@ -2,9 +2,9 @@
 
 aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Debug/Info/Warn/Error`），只依赖 `Microsoft.Extensions.Logging.Abstractions`，不引入任何具体日志框架。
 
-库本身出厂自带内置控制台输出（`Info` 及以上，支持 `template` 行格式，不写文件），没调 `Logger.Config` 时也能 `Logger.Create` 和写日志；`Logger.Config` 切换到正式管道后，之前已经缓存成字段的 `ILogger` 会自动切过去，无需重新获取。需要异步队列与滚动文件输出时，由外部实现（服务端为 `Aix.Hosting` 的 `SerilogProvider`）在 `Logger.Config` 之前通过 `Logger.Register` 登记一次。
+库本身出厂自带内置控制台输出（`Info` 及以上，支持 `template` 行格式，不写文件），没调 `Logger.Config` 时也能 `Logger.Create` 和写日志；`Logger.Config` 切换到正式管道后，之前已经缓存成字段的 `ILogger` 会自动切过去，无需重新获取。需要异步队列与滚动文件输出时，把外部实现的实例（服务端为 `Aix.Serilog` 包的 `SerilogProvider`）作为第二个参数传给 `Logger.Config`。
 
-用法三步：**（可选）实现侧 `Logger.Register` 登记一次 → 启动时 `Logger.Config` 建一次 → 各处 `Logger.Create` 按名字拿 logger 用短名写**。
+用法两步：**启动时 `Logger.Config` 建一次（要换输出实现就同时传入它的实例）→ 各处 `Logger.Create` 按名字拿 logger 用短名写**。
 
 ## 1. 配置（node.toml 的 [logging] 段）
 
@@ -28,24 +28,28 @@ retainDays = 30             # 不配就永不删
 ## 2. 启动（全进程一次）
 
 ```csharp
+using Aix.Core;
 using Aix.Hosting;
 using Aix.Hosting.Configs;
 using Aix.Logging;
+using Aix.Serilog;
 
 Configure.TryGet<LoggerSection>(out var section);
-Logger.Config(section ?? LoggerSection.Default);   // [logging] 段没写就用全默认
+var logging = section ?? LoggerSection.Default;    // [logging] 段没写就用全默认
+Logger.Config(logging, new SerilogProvider(logging));   // 第二个参数是输出实现实例；不传就用内置控制台
 
 // ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
 
-Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，门面退回默认控制台态（已登记的实现保留）
+Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，门面退回默认控制台态
 ```
 
-`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `Logger.DefaultTemplate`，配置前后的输出格式连续）；首次访问 `Aix.Hosting` 里的类型时，其模块初始化器会自动把 `SerilogProvider` 登记到 `Logger.Register`（引用了 `Aix.Hosting` 的程序不要在访问它之前手动调用 `Logger.Config` 或 `Logger.Register`），`aix server start` 已内置上面这两行。
+`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `Logger.DefaultTemplate`，配置前后的输出格式连续）；Serilog 输出实现在 `Aix.Serilog`，启动时 `Logger.Config(logging, new SerilogProvider(logging))`，`aix server start` 已内置这一步。
 
 不经过 `Aix.Hosting` 的进程：
 
 - 只写控制台：直接调用 `Logger.Create` 就能输出（默认控制台、`Info` 及以上），也可以自己实现 `ILoggerOptions` 传给 `Logger.Config` 调整级别或行格式。内置控制台实现不支持写文件，配置了 `file.path` 会直接抛出 `NotSupportedException`。
-- 换自定义输出实现：在 `Logger.Config` 之前调一次 `Logger.Register(options => ...)` 返回 `ILoggerProvider`。全进程只允许登记一次，重复调用或在 `Logger.Config` 之后调用都会直接抛错。
+- 要 Serilog 的控制台/文件输出：引用 `Aix.Serilog`，`Logger.Config(options, new SerilogProvider(options))`。
+- 换自定义输出实现：实现 `ILoggerProvider`，把实例传给 `Logger.Config(options, provider)`。实例从此归 `Logger` 所有：`Logger.Config` 没接住（抛错）时当场释放，接住了随 `Logger.Dispose` 释放。
 
 ## 3. 写日志（业务/组件代码）
 
@@ -96,7 +100,7 @@ System.InvalidOperationException: ...
 - **logger 的名字就是调级别的钥匙**：配置里 `"Game" = "debug"` 按点号前缀作用到 `Game.Lobby`、`Game.Room.X`（最长的条目赢，不分大小写）；写成 `"none"` 就整类静音。名字跟组件/模块走，别乱起。
 - **logger 拿一次存字段重复用**，不要每条日志现拿。
 - **级别没开时不产生日志对象**，关着的级别一次调用就返回。
-- **顺序和完整性（服务端 Serilog 实现）**：`Aix.Hosting` 的 `SerilogProvider` 为控制台和文件各建一条队列加专用写入线程，谁先调用谁先落盘，队列满时等待而不丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。未登记外部实现时的内置控制台实现直接同步写到标准输出，不支持文件输出。
+- **顺序和完整性（服务端 Serilog 实现）**：`Aix.Serilog` 的 `SerilogProvider` 为控制台和文件各建一条队列加专用写入线程，谁先调用谁先落盘，队列满时等待而不丢；唯一允许的丢失是文件写不进去（如磁盘满），恢复后会补一条说明。没传输出实现时的内置控制台实现直接同步写到标准输出，不支持文件输出。
 - 第 1、2 步已由 Aix.Hosting 包掉（`aix server start` 启动时配好、退出时 Dispose）；交给 `Proto.Log.SetLoggerFactory` 让 protoactor 内部日志走同一条管道的部分还待接，业务代码永远只写第 3 步。
 
 ## 配置参数一览

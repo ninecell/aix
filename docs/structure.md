@@ -50,10 +50,11 @@ Lua 时代接口实现分离只能靠手动拆 project；C# 的程序集/NuGet �
 ```
 （每包一个顶层目录，自含 src/ 与 tests/；规范见 AGENTS.md「硬性边界 · 源码结构」）
 
-── L0 纯净库（不依赖 Proto.* 与 Aix.*；TFM 同全仓库 net10.0）──
+── L0 纯净库（不依赖 Proto.* 与 Aix.*，L0 之间可有依赖；TFM 同全仓库 net10.0）──
 ├─ Aix.Guid/                 # 分布式唯一 ID（对位 guid）
 ├─ Aix.Conf/               # 配置库：Config 配置树（TOML 装载、${VAR} 插值、路径级读写、类型绑定）（已落地）
-├─ Aix.Logging/              # 日志：ILogger 短名方法（Debug/Info/Warn/Error）、级别闸门与内置控制台输出；Serilog 输出在 Aix.Hosting（已落地）
+├─ Aix.Logging/              # 日志：ILogger 短名方法（Debug/Info/Warn/Error）、级别闸门与内置控制台输出；Serilog 输出在 Aix.Serilog（已落地）
+├─ Aix.Serilog/              # 日志的 Serilog 输出实现：控制台/滚动文件的异步输出；只依赖 Aix.Logging 与 Serilog 包，实例由 Aix.Hosting 启动时建好传给 `Logger.Config`（已落地）
 ├─ Aix.Datasheet/            # 数值表抽象：加载/校验/热更（对位 datasheet）
 ├─ Aix.Ranker/               # 跳表排行结构（对位 ranking/ranker）
 ├─ Aix.Protocol/             # 序列化/消息抽象（对位 protocol/core）
@@ -219,6 +220,14 @@ public sealed class Orchestrator : IOrchestrator
 
 ## 决定记录
 
+- **2026-12-15 · Serilog 输出从 Aix.Hosting 拆成 Aix.Serilog，输出实例直接传给 `Logger.Config`**：Aix.Hosting 要保持
+  可热更，但日志管道里的 `SerilogProvider` 实例是 Aix.Hosting 里的类，被日志门面长期持有（门面在进程里常驻），
+  Aix.Hosting.dll 就卸不掉。三个类（`SerilogProvider`/`SerilogPipeline`/`FileWriter`）搬进只依赖 `Aix.Logging` 的
+  Aix.Serilog；装载方式不变（启动扫描进名册，每个 dll 一个可卸载 ALC），约定 Aix.Serilog 不热更（补丁包里不带它，
+  改了就重启）。选输出实现不再登记：`Logger.Register` 连同「Config 之前登记一次」的整套规矩删除，Aix.Hosting 启动时
+  `Logger.Config(logging, new SerilogProvider(logging))`，实例归 Logger 所有（接住了随 `Logger.Dispose` 释放，没接住
+  当场释放）。作废：12-14 记录里「Serilog 输出归 Aix.Hosting」「Aix.Hosting 用模块初始化器自登记」「经 `Logger.Register`
+  登记一次」三条。
 - **2026-12-14 · 日志库与输出实现分离：Aix.Logging 不依赖 Serilog，Serilog 输出归 Aix.Hosting**：各模块依赖的
   是 `ILogger` 接口而不是实现，所以 Aix.Logging 只留门面（短名方法、级别闸门、模板统计）、`ILoggerOptions`
   约定和内置控制台输出，不另抽 `Aix.Logging.Serilog`（那会让要用日志的项目纠结引哪个库）。外部输出实现在

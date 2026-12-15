@@ -2,8 +2,8 @@
 
   <!-- L3 组装：进程骨架层——通用宿主 Aix.Node、Aix.Boot 启停流程（日志最先建、最后释放，
        且必须早于任何 ActorSystem）、bootstrap.csx 加载与构建期校验。
-       直接引用 Config（节点配置装载）、Logging（日志工厂）、Core（服务编排），只面对 Aix.* 抽象，
-       不直接引用 Proto.* 包（防腐边界在 Aix.Core）。 -->
+       直接引用 Config（节点配置装载）、Logging（日志工厂）、Serilog（日志输出实现）、Core（服务编排），
+       只面对 Aix.* 抽象，不直接引用 Proto.* 包（防腐边界在 Aix.Core）。 -->
 
   <PropertyGroup>
     <Description>Aix 宿主与启动流程：通用宿主 Aix.Node、Aix.Boot 启停流程、bootstrap.csx 加载与构建期校验、http 端口</Description>
@@ -18,14 +18,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Serilog"/>
-    <PackageReference Include="Serilog.Extensions.Logging"/>
-    <PackageReference Include="Serilog.Sinks.Async"/>
-    <PackageReference Include="Serilog.Sinks.Console"/>
-    <PackageReference Include="Serilog.Sinks.File"/>
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- 编译用、不拷贝：aix.exe 进程里 Aix.Cmd.dll 已在加载表，输出目录里的副本是死文件；
          部署树(libs/apps)里多一份，aix 扫描就会报错、不启动，所以本工程的输出里不带它
          (标记不往下传：下游工程的输出里照样会带出一份 Aix.Cmd.dll，部署时别拷它) -->
@@ -33,6 +25,7 @@
     <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj" Private="false"/>
     <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
     <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
+    <ProjectReference Include="..\Aix.Serilog\Aix.Serilog.csproj"/>
     <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
   </ItemGroup>
 

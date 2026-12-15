@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Aix.Logging;
 using Aix.Logging.Options;
 using FileOptions = Aix.Logging.Options.FileOptions;
@@ -6,19 +5,26 @@ using Microsoft.Extensions.Logging;
 using Serilog.Debugging;
 using Serilog.Extensions.Logging;
 
-namespace Aix.Hosting.Logging;
+namespace Aix.Serilog;
 
 /// <summary>
 /// 基于 Serilog 的日志输出实现：支持控制台与按天/按大小滚动文件输出，
 /// 每一路输出背后都是一条先进先出的队列加一个专用写入线程，队列满时等待、不丢日志；
 /// 文件写不进去时在标准错误输出报告，恢复后先补写一条丢失说明再继续写。
-/// 首次访问 Aix.Hosting 内类型时由模块初始化器自动向 <see cref="Logger.Register"/> 登记，无需手动接线。
+/// 按日志配置构造好，作为参数传给 <see cref="Logger.Config"/>（Aix.Hosting 启动时做这一步），之后归 Logger 所有：
+/// 随 <see cref="Logger.Dispose"/> 释放；Logger.Config 没接住（抛错）时当场释放。
 /// </summary>
-internal sealed class SerilogProvider : ILoggerProvider
+public sealed class SerilogProvider : ILoggerProvider
 {
     private readonly SerilogLoggerProvider _provider;
 
-    internal SerilogProvider(ILoggerOptions options, int queueCapacity = SerilogPipeline.QueueCapacity)
+    public SerilogProvider(ILoggerOptions options)
+        : this(options, SerilogPipeline.QueueCapacity)
+    {
+    }
+
+    // 队列容量单独成一个构造函数：只有测试要把它调小（背压用例得先把队列写满），外面接日志按配置建就行
+    internal SerilogProvider(ILoggerOptions options, int queueCapacity)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -63,19 +69,5 @@ internal sealed class SerilogProvider : ILoggerProvider
             writer.Dispose();
             throw;
         }
-    }
-}
-
-internal static class LoggingRegistration
-{
-    // Aix.Hosting 是服务端程序集，按设计在首次访问程序集内任意类型时自动向 Aix.Logging 登记 Serilog 实现。
-    // 注意 .NET 模块初始化器的时机：不是装入内存时跑，而是首次触碰 Aix.Hosting 里的类型时才跑；
-    // 引用了 Aix.Hosting 的进程不要在这之前调用 Logger.Config 或 Logger.Register，否则此处登记会因顺序冲突失败。
-#pragma warning disable CA2255
-    [ModuleInitializer]
-#pragma warning restore CA2255
-    internal static void Register()
-    {
-        Logger.Register(static options => new SerilogProvider(options));
     }
 }

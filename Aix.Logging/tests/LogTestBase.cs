@@ -96,11 +96,10 @@ internal sealed class CapturingProvider : ILoggerProvider
 
 internal static class TestFactory
 {
-    public static LogFactory Create(ILoggerOptions options, Func<ILoggerOptions, ILoggerProvider>? provider = null)
+    public static LogFactory Create(ILoggerOptions options, ILoggerProvider? provider = null)
     {
         var factory = new LogFactory();
-        if (provider is not null) factory.Register(provider);
-        factory.Config(options);
+        factory.Config(options, provider);
         return factory;
     }
 }

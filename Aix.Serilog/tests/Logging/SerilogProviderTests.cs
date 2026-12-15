@@ -1,14 +1,16 @@
 using System.Text.RegularExpressions;
-using Aix.Hosting.Configs;
-using Aix.Hosting.Logging;
 using Aix.Logging;
+using Aix.Logging.Options;
 using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Aix.Hosting.Tests.Logging;
+// Logger 门面是进程级的，本类测试都会 Dispose / Config 它，测试类之间不并行
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
-// Serilog 输出实现的端到端验证：模块初始化器自动注册、并发异步队列不丢不乱、滚动切分、模板与 scope 渲染
+namespace Aix.Serilog.Tests.Logging;
+
+// Serilog 输出实现的端到端验证：实例传给 Logger.Config 接进门面、并发异步队列不丢不乱、滚动切分、模板与 scope 渲染
 public sealed partial class SerilogProviderTests : IDisposable
 {
     private const string FileTemplate =
@@ -25,9 +27,15 @@ public sealed partial class SerilogProviderTests : IDisposable
         _dir.Delete(true);
     }
 
-    private LoggerSection FileOnly(string template = FileTemplate, int? maxSizeMB = null)
+    // 与 Server.Prepare 同一步：按配置建好 Serilog 输出实例，交给 Logger.Config
+    private static void UseSerilog(TestOptions options)
     {
-        return LoggerSection.Default with
+        Logger.Config(options, new SerilogProvider(options));
+    }
+
+    private TestOptions FileOnly(string template = FileTemplate, int? maxSizeMB = null)
+    {
+        return TestOptions.Default with
         {
             Console = false,
             Template = template,
@@ -64,10 +72,10 @@ public sealed partial class SerilogProviderTests : IDisposable
         return line.Groups["message"].Value;
     }
 
-    private string[] WriteViaLoggerAndReadBody(LoggerSection options, Action<ILogger> write)
+    private string[] WriteViaLoggerAndReadBody(TestOptions options, Action<ILogger> write)
     {
         Logger.Dispose();
-        Logger.Config(options);
+        UseSerilog(options);
         try
         {
             write(Logger.Create("Game.Lobby"));
@@ -81,13 +89,13 @@ public sealed partial class SerilogProviderTests : IDisposable
     }
 
     [Fact]
-    public void 模块初始化器自动注册_Config前拿到的Logger自动切换到Serilog文件输出()
+    public void Config前拿到的Logger_Config后自动切换到Serilog文件输出()
     {
         Logger.Dispose();
         // 先在未 Config 时拿 logger，模拟起服前低层模块缓存的 ILogger
         var early = Logger.Create("Early.Service");
 
-        Logger.Config(FileOnly());
+        UseSerilog(FileOnly());
         try
         {
             early.Info("written after switch");
@@ -184,7 +192,7 @@ public sealed partial class SerilogProviderTests : IDisposable
     public void 模板没带换行字段_日志连在一起不会自动换行()
     {
         Logger.Dispose();
-        Logger.Config(FileOnly("{Message:l}"));
+        UseSerilog(FileOnly("{Message:l}"));
         try
         {
             var logger = Logger.Create("Game.Lobby");
@@ -240,5 +248,16 @@ public sealed partial class SerilogProviderTests : IDisposable
             "IN|information|Information||[INF  ][  INF]|{bad name}|{Level,+5} i",
             "FA|fatal|Fatal||[FTL  ][  FTL]|{bad name}|{Level,+5} f"
         ], lines);
+    }
+
+    // 测试用的配置：只给这里用得到的几项，默认值与服务端的 LoggerSection 一致（只输出控制台、默认行格式、不写文件）
+    private sealed record TestOptions : ILoggerOptions
+    {
+        public static TestOptions Default => new();
+
+        public Dictionary<string, Level> Level { get; init; } = [];
+        public bool Console { get; init; } = true;
+        public string Template { get; init; } = Logger.DefaultTemplate;
+        public FileOptions File { get; init; } = new();
     }
 }

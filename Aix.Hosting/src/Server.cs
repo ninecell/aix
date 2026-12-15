@@ -5,6 +5,7 @@ using Aix.Core;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
 using Aix.Logging;
+using Aix.Serilog;
 
 namespace Aix.Hosting;
 
@@ -30,7 +31,9 @@ public sealed class Server(Context ctx) : Command(ctx)
         // mode 只从命令行来:写进配置,后面所有地方统一从配置读
         Node.SetMode(mode);
         Configure.TryGet<LoggerSection>(out var section);
-        Logger.Config(section ?? LoggerSection.Default);
+        var logging = section ?? LoggerSection.Default;
+        // 输出实例的类型在 Aix.Serilog（约定不热更），交给 Logger.Config 后被门面长期持有也不牵连 Aix.Hosting
+        Logger.Config(logging, new SerilogProvider(logging));
     }
 
     // 启动服务器

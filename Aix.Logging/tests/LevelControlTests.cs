@@ -8,7 +8,7 @@ public sealed class LevelControlTests
     private static (LogFactory Factory, CapturingProvider Provider) Create(TestOptions? options = null)
     {
         var provider = new CapturingProvider();
-        return (TestFactory.Create(options ?? new TestOptions(), _ => provider), provider);
+        return (TestFactory.Create(options ?? new TestOptions(), provider), provider);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class LevelControlTests
     public void 默认级别不能是None_配置和运行时都直接抛出()
     {
         var bad = new TestOptions { Level = new Dictionary<string, Level> { ["default"] = Level.None } };
-        Assert.Throws<ArgumentException>(() => TestFactory.Create(bad, _ => new CapturingProvider()));
+        Assert.Throws<ArgumentException>(() => TestFactory.Create(bad, new CapturingProvider()));
 
         var (factory, _) = Create();
         using (factory)

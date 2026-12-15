@@ -12,6 +12,10 @@
         <Project Path="Aix.Logging/Aix.Logging.csproj"/>
         <Project Path="Aix.Logging/Aix.Logging.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Serilog/">
+        <Project Path="Aix.Serilog/Aix.Serilog.csproj"/>
+        <Project Path="Aix.Serilog/Aix.Serilog.Tests.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Core/">
         <Project Path="Aix.Core/Aix.Core.csproj"/>
         <Project Path="Aix.Core/Aix.Core.Tests.csproj"/>

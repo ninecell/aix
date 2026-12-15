@@ -5,7 +5,7 @@ using Serilog;
 using Serilog.Configuration;
 using Serilog.Core;
 
-namespace Aix.Hosting.Logging;
+namespace Aix.Serilog;
 
 /// <summary>
 /// 把 <see cref="ILoggerOptions"/> 翻译成 Serilog 的配置：控制台输出、文件输出。
@@ -31,9 +31,11 @@ internal static class SerilogPipeline
 
         // 控制台和文件各一条队列、各一个写入线程，控制台输出慢不会拖住文件写入。
         // blockWhenFull 必须为 true：Serilog.Sinks.Async 默认在队列满时直接丢弃日志
+        // 行格式先取成字符串，lambda 只捕获它：写成捕获整个配置对象的话，日志管道会不会长期持有调用方的配置对象就取决于 Serilog 的实现
+        var template = options.Template;
         if (options.Console)
             config.WriteTo.Async(
-                to => to.Console(outputTemplate: options.Template, formatProvider: CultureInfo.InvariantCulture),
+                to => to.Console(outputTemplate: template, formatProvider: CultureInfo.InvariantCulture),
                 queueCapacity,
                 true);
         if (file is not null) config.WriteTo.Async(to => to.Sink(file), queueCapacity, true);

@@ -23,7 +23,7 @@ public sealed class LogPipelineTests
             }
         };
 
-        using (var factory = TestFactory.Create(options, _ => provider))
+        using (var factory = TestFactory.Create(options, provider))
         {
             Write(factory, "App", Level.Debug);
             Write(factory, "App", Level.Info);
@@ -60,13 +60,13 @@ public sealed class LogPipelineTests
     public void 创建_配置值不合法时抛出()
     {
         Assert.Throws<ArgumentException>(() =>
-            TestFactory.Create(new TestOptions { Level = null! }, _ => new CapturingProvider()));
+            TestFactory.Create(new TestOptions { Level = null! }, new CapturingProvider()));
         Assert.Throws<ArgumentException>(() =>
-            TestFactory.Create(new TestOptions { File = null! }, _ => new CapturingProvider()));
+            TestFactory.Create(new TestOptions { File = null! }, new CapturingProvider()));
         Assert.Throws<ArgumentException>(() =>
-            TestFactory.Create(new TestOptions { File = new FileOptions { MaxSizeMB = 0 } }, _ => new CapturingProvider()));
+            TestFactory.Create(new TestOptions { File = new FileOptions { MaxSizeMB = 0 } }, new CapturingProvider()));
         Assert.Throws<ArgumentException>(() =>
-            TestFactory.Create(new TestOptions { File = new FileOptions { RetainDays = 0 } }, _ => new CapturingProvider()));
+            TestFactory.Create(new TestOptions { File = new FileOptions { RetainDays = 0 } }, new CapturingProvider()));
     }
 
     [Fact]

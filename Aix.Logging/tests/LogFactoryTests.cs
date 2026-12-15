@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// LogFactory 的生命周期规则：登记与配置的先后、只许一次、失败后重试、释放后回到出厂默认
+// LogFactory 的生命周期规则：只许 Config 一次、失败后重试、释放后回到出厂默认、传进来的输出实例归工厂所有
 public sealed class LogFactoryTests
 {
     private static TestOptions NoOutput()
@@ -37,11 +37,9 @@ public sealed class LogFactoryTests
         Assert.Contains("Early.Mod: from default", before);
 
         var provider = new CapturingProvider();
-        factory.Register(_ => provider);
-        factory.Config(new TestOptions
-        {
-            Level = new Dictionary<string, Level> { ["Early"] = Level.Debug }
-        });
+        factory.Config(
+            new TestOptions { Level = new Dictionary<string, Level> { ["Early"] = Level.Debug } },
+            provider);
 
         // 同一只 ILogger 引用，无需重新 CreateLogger
         Assert.Same(early, factory.CreateLogger("Early.Mod"));
@@ -59,10 +57,9 @@ public sealed class LogFactoryTests
     {
         using var factory = new LogFactory();
         var provider = new CapturingProvider();
-        factory.Register(_ => provider);
-        factory.Config(NoOutput());
+        factory.Config(NoOutput(), provider);
 
-        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput()));
+        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput(), new CapturingProvider()));
         factory.CreateLogger("Game").Info("still works");
         Assert.Equal(["still works"], provider.Messages);
     }
@@ -71,13 +68,32 @@ public sealed class LogFactoryTests
     public void Config失败_原有管道不受影响_可以再Config()
     {
         using var factory = new LogFactory();
-        Assert.Throws<ArgumentException>(() => factory.Config(new TestOptions { Template = "" }));
+        Assert.Throws<ArgumentException>(() => factory.Config(new TestOptions { Template = "" }, new CapturingProvider()));
 
         var provider = new CapturingProvider();
-        factory.Register(_ => provider);
-        factory.Config(NoOutput());
+        factory.Config(NoOutput(), provider);
         factory.CreateLogger("Game").Info("recovered");
         Assert.Equal(["recovered"], provider.Messages);
+    }
+
+    // 传进来的实例是调用方在 Config 之前建好的（可能已经开了文件、起了线程），Config 没接住就得替它释放
+    [Fact]
+    public void Config没接住的输出实例_当场释放()
+    {
+        using var factory = new LogFactory();
+
+        // 配置不合法：管道没建起来
+        var rejected = new CapturingProvider();
+        Assert.Throws<ArgumentException>(() => factory.Config(new TestOptions { Template = "" }, rejected));
+        Assert.True(rejected.Disposed);
+
+        // 已经 Config 过：根本没去建管道。被拒的那份当场释放，已接住的那份不动
+        var installed = new CapturingProvider();
+        factory.Config(NoOutput(), installed);
+        var spare = new CapturingProvider();
+        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput(), spare));
+        Assert.True(spare.Disposed);
+        Assert.False(installed.Disposed);
     }
 
     [Fact]
@@ -86,12 +102,9 @@ public sealed class LogFactoryTests
         using var factory = new LogFactory();
         var first = new CapturingProvider();
         var second = new CapturingProvider();
-        var queue = new Queue<CapturingProvider>([first, second]);
-
-        factory.Register(_ => queue.Dequeue());
         var logger = factory.CreateLogger("Game");
 
-        factory.Config(NoOutput());
+        factory.Config(NoOutput(), first);
         logger.Info("to first");
         Assert.Equal(["to first"], first.Messages);
 
@@ -102,72 +115,10 @@ public sealed class LogFactoryTests
         var fallback = ConsoleCapture.Run(() => logger.Info("back to default"));
         Assert.Contains("Game: back to default", fallback);
 
-        // Dispose 保留已登记的工厂，再次 Config 依然调用它
-        factory.Config(NoOutput());
+        // Dispose 后带着新的输出实例再 Config
+        factory.Config(NoOutput(), second);
         logger.Info("to second");
         Assert.Equal(["to second"], second.Messages);
-    }
-
-    [Fact]
-    public void Register两次_第二次直接抛出()
-    {
-        using var factory = new LogFactory();
-        factory.Register(_ => new CapturingProvider());
-        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
-        Assert.Contains("more than once", ex.Message);
-    }
-
-    [Fact]
-    public void Config之后再Register_直接抛出()
-    {
-        using var factory = new LogFactory();
-        factory.Config(NoOutput());
-        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
-        Assert.Contains("before Logger.Config", ex.Message);
-    }
-
-    [Fact]
-    public void Config再Dispose之后再Register_仍然抛出()
-    {
-        using var factory = new LogFactory();
-        factory.Config(NoOutput());
-        factory.Dispose();
-        var ex = Assert.Throws<InvalidOperationException>(() => factory.Register(_ => new CapturingProvider()));
-        Assert.Contains("before Logger.Config", ex.Message);
-    }
-
-    [Fact]
-    public void 工厂委托内重入Config或Register_直接抛出_原有管道不受影响()
-    {
-        using var reconfiguring = new LogFactory();
-        reconfiguring.Register(_ =>
-        {
-            reconfiguring.Config(NoOutput());
-            return new CapturingProvider();
-        });
-
-        var configEx = Assert.Throws<InvalidOperationException>(() => reconfiguring.Config(NoOutput()));
-        Assert.Contains("more than once", configEx.Message);
-
-        using var reregistering = new LogFactory();
-        reregistering.Register(_ =>
-        {
-            reregistering.Register(_ => new CapturingProvider());
-            return new CapturingProvider();
-        });
-
-        var registerEx = Assert.Throws<InvalidOperationException>(() => reregistering.Config(NoOutput()));
-        Assert.Contains("more than once", registerEx.Message);
-
-        var output = ConsoleCapture.Run(() => reconfiguring.CreateLogger("Game").Info("still default"));
-        Assert.Contains("Game: still default", output);
-    }
-
-    [Fact]
-    public void Register传null_直接抛出()
-    {
-        using var factory = new LogFactory();
-        Assert.Throws<ArgumentNullException>(() => factory.Register(null!));
     }
 
     [Fact]
@@ -178,22 +129,9 @@ public sealed class LogFactoryTests
     }
 
     [Fact]
-    public void 工厂委托返回null_直接抛出_原有管道不受影响()
-    {
-        using var factory = new LogFactory();
-        factory.Register(_ => null!);
-        Assert.Throws<InvalidOperationException>(() => factory.Config(NoOutput()));
-
-        // Config 失败未置位，默认控制台管道仍然可用
-        var output = ConsoleCapture.Run(() => factory.CreateLogger("Game").Info("still default"));
-        Assert.Contains("Game: still default", output);
-    }
-
-    [Fact]
     public void 并发写日志同时反复Config与Dispose_不抛异常不失活()
     {
         using var factory = new LogFactory();
-        factory.Register(_ => new CapturingProvider());
         var logger = factory.CreateLogger("Game.Race");
 
         using var done = new ManualResetEventSlim();
@@ -215,7 +153,7 @@ public sealed class LogFactoryTests
             writer.Start();
             for (var i = 0; i < 30; i++)
             {
-                factory.Config(NoOutput());
+                factory.Config(NoOutput(), new CapturingProvider());
                 factory.Dispose();
             }
 

@@ -1,9 +1,8 @@
-using Aix.Hosting.Configs;
 using Aix.Logging;
 using FileOptions = Aix.Logging.Options.FileOptions;
 using Xunit;
 
-namespace Aix.Hosting.Tests.Logging;
+namespace Aix.Serilog.Tests.Logging;
 
 // Serilog 文件输出的行为：滚动切分、启动时文件写不进去
 public sealed partial class SerilogProviderTests
@@ -16,7 +15,7 @@ public sealed partial class SerilogProviderTests
 
         // 每条约 1 KB，共约 1.5 MB，超过 1 MB 上限
         Logger.Dispose();
-        Logger.Config(FileOnly(maxSizeMB: 1));
+        UseSerilog(FileOnly(maxSizeMB: 1));
         try
         {
             var logger = Logger.Create("Roll");
@@ -40,7 +39,7 @@ public sealed partial class SerilogProviderTests
 
         // 每条约 1 KB，共约 1.5 MB；不配上限时全部进当天同一个文件
         Logger.Dispose();
-        Logger.Config(FileOnly());
+        UseSerilog(FileOnly());
         try
         {
             var logger = Logger.Create("Roll");
@@ -62,14 +61,14 @@ public sealed partial class SerilogProviderTests
         // 同名文件挡住，日志目录建不出来
         var blocker = Path.Combine(_dir.FullName, "blocker");
         File.WriteAllText(blocker, "");
-        var options = LoggerSection.Default with
+        var options = TestOptions.Default with
         {
             Console = false,
             File = new FileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
         };
 
         Logger.Dispose();
-        var e = Assert.Throws<IOException>(() => Logger.Config(options));
+        var e = Assert.Throws<IOException>(() => UseSerilog(options));
         Assert.StartsWith("Cannot write log file", e.Message);
     }
 }

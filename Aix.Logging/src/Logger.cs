@@ -7,9 +7,8 @@ namespace Aix.Logging;
 ///     进程级的日志把手：出厂自带默认控制台输出（Info 及以上），没调 <see cref="Config" /> 也能
 ///     <see cref="Create" /> 和写日志；启动流程读完配置后调一次 <see cref="Config" /> 切换到正式管道，
 ///     之前已经拿到并存成字段的 <see cref="ILogger" /> 会自动跟着切过去，不用重新获取。
-///     外部输出实现（如 Aix.Hosting 的 Serilog）在 <see cref="Config" /> 之前通过 <see cref="Register" /> 登记一次；
-///     没登记时 <see cref="Config" /> 使用内置控制台实现。
-///     退出时调 <see cref="Dispose" /> 冲完未写出的日志并关闭输出，门面退回默认控制台状态（已登记的实现保留）。
+///     要用外部输出实现（如 Aix.Serilog）时，把它的实例作为参数传给 <see cref="Config" />；没传时用内置控制台实现。
+///     退出时调 <see cref="Dispose" /> 冲完未写出的日志并关闭输出，门面退回默认控制台状态。
 ///     不叫 Logging 或 Log：前者会被命名空间 Aix.Logging 自己的名字挡住（调用方解析不到），
 ///     后者与 Proto.Log 在同时 using Proto 的文件里撞名。
 /// </summary>
@@ -28,24 +27,19 @@ public static class Logger
     private static readonly LogFactory Factory = new();
 
     /// <summary>
-    ///     登记进程级的日志输出实现工厂；必须在 <see cref="Config" /> 之前调用，全进程只允许登记一次。
-    ///     没登记时 <see cref="Config" /> 使用内置控制台实现（按 template 渲染，但不写文件：配了 file.path 直接报错）。
-    /// </summary>
-    /// <param name="factory">按配置创建 <see cref="ILoggerProvider" /> 的工厂委托。</param>
-    public static void Register(Func<ILoggerOptions, ILoggerProvider> factory)
-    {
-        Factory.Register(factory);
-    }
-
-    /// <summary>
     ///     按配置切换到正式日志管道；没 <see cref="Dispose" /> 之前只能调一次，再调直接抛错。
     ///     配置不合法（如默认级别写成 none、模板为空或缺少 {Message}）或底层输出初始化失败时直接抛错，
     ///     原有管道保持不变。
+    ///     没传 <paramref name="provider" /> 时用内置控制台实现（按 template 渲染，但不写文件：配了 file.path 直接报错）。
     /// </summary>
     /// <param name="options">日志配置；[logging] 段没写时由调用方传默认配置（Aix.Hosting 里是 LoggerSection.Default）。</param>
-    public static void Config(ILoggerOptions options)
+    /// <param name="provider">
+    ///     外部输出实现（如 Aix.Serilog 的 SerilogProvider），按同一份 <paramref name="options" /> 构造好再传进来。
+    ///     传进来就归 <see cref="Logger" /> 所有：被管道接住后随 <see cref="Dispose" /> 释放，没接住（本次抛错）当场释放。
+    /// </param>
+    public static void Config(ILoggerOptions options, ILoggerProvider? provider = null)
     {
-        Factory.Config(options);
+        Factory.Config(options, provider);
     }
 
     // create logger for type
@@ -107,10 +101,7 @@ public static class Logger
         return Factory.TemplateStats();
     }
 
-    /// <summary>
-    ///     关闭当前输出管道并退回默认控制台状态，进程退出前最后调用。
-    ///     已通过 <see cref="Register" /> 登记的实现保留，后续再次 <see cref="Config" /> 仍使用它。
-    /// </summary>
+    /// <summary>关闭当前输出管道并退回默认控制台状态，进程退出前最后调用。</summary>
     public static void Dispose()
     {
         Factory.Dispose();

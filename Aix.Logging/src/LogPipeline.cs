@@ -14,8 +14,8 @@ internal sealed class LogPipeline : IDisposable
 
     public TemplateRegistry Templates { get; }
 
-    // factory 是 Logger.Register 登记的输出实现工厂；没登记时用内置控制台实现
-    public LogPipeline(ILoggerOptions options, Func<ILoggerOptions, ILoggerProvider>? factory = null)
+    // provider 是调用方传进来的输出实现（如 Aix.Serilog 的 SerilogProvider），归这条管道释放；没传时用内置控制台实现
+    public LogPipeline(ILoggerOptions options, ILoggerProvider? provider = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var parsedTemplate = Validate(options);
@@ -29,8 +29,7 @@ internal sealed class LogPipeline : IDisposable
 
         Levels = new LevelTable(defaultLevel, categories);
         Templates = new TemplateRegistry(parsedTemplate.HasMessageTemplate);
-        _provider = (factory ?? CreateConsole)(options)
-                    ?? throw new InvalidOperationException("Registered logger provider factory returned null.");
+        _provider = provider ?? new ConsoleLoggerProvider(options);
     }
 
     public static LogPipeline CreateDefault()
@@ -46,11 +45,6 @@ internal sealed class LogPipeline : IDisposable
     public void Dispose()
     {
         _provider.Dispose();
-    }
-
-    private static ILoggerProvider CreateConsole(ILoggerOptions options)
-    {
-        return new ConsoleLoggerProvider(options);
     }
 
     private static OutputTemplate Validate(ILoggerOptions options)

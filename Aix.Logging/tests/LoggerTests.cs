@@ -2,8 +2,8 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// 进程级静态门面的薄包装验证（不向静态门面 Register/Config，避免污染单槽登记状态）；
-// 登记、配置切换、重入报错与释放规则都在 LogFactoryTests 用独立实例逐条验证。
+// 进程级静态门面的薄包装验证（不向静态门面 Config，避免污染进程级状态）；
+// 配置切换、实例归属与释放规则都在 LogFactoryTests 用独立实例逐条验证。
 public sealed class LoggerTests
 {
     [Fact]
@@ -59,12 +59,6 @@ public sealed class LoggerTests
         var second = Logger.Create("Game.Same");
         Assert.Same(first, second);
         Assert.Same(Logger.Create<LoggerTests>(), Logger.Create(nameof(LoggerTests)));
-    }
-
-    [Fact]
-    public void Register传null_直接抛出()
-    {
-        Assert.Throws<ArgumentNullException>(() => Logger.Register(null!));
     }
 
     [Fact]

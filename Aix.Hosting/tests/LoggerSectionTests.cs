@@ -2,6 +2,7 @@ using System.Text;
 using Aix.Conf;
 using Aix.Hosting.Configs;
 using Aix.Logging;
+using Aix.Serilog;
 using Xunit;
 
 namespace Aix.Hosting.Tests;
@@ -55,7 +56,9 @@ public sealed class LoggerSectionTests
         Console.SetOut(output);
         try
         {
-            Logger.Config(LoggerSection.Default);
+            // 与 Server.Prepare 同一步: 按默认配置建 Serilog 输出实例, 交给 Logger.Config
+            var options = LoggerSection.Default;
+            Logger.Config(options, new SerilogProvider(options));
             Logger.Create("Game.Lobby").Info("hello default");
             Logger.Dispose();
         }
