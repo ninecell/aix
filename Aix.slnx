@@ -1,4 +1,7 @@
 <Solution>
+    <Folder Name="/Aix.Annos/">
+        <Project Path="Aix.Annos/Aix.Annos.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Utils/">
         <Project Path="Aix.Utils/Aix.Utils.csproj"/>
         <Project Path="Aix.Utils/Aix.Utils.Tests.csproj"/>
