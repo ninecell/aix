@@ -26,7 +26,9 @@ public sealed partial record Metadata
             _scanned = true;
         }
 
-        _logger.Info("Scanning assemblies from dirs {dirs}", [dirs]);
+        // Debug 而不是 Info: 扫描早于 Logger.Config, 这行只能走出厂默认控制台(Info 及以上、写标准输出),
+        // 而这个阶段的标准输出是 aix 命令的输出, 按 Info 会混进去(aix version 的输出就不止版本号了)
+        _logger.Debug("Scanning assemblies from dirs {dirs}", [dirs]);
 
         var problems = new List<string>();
         var metas = new List<Metadata>();
