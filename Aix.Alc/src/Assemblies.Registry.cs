@@ -1,11 +1,13 @@
 ﻿using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Aix.Logging;
 using Aix.Utils;
+using Microsoft.Extensions.Logging;
 
 namespace Aix.Alc;
 
-public static partial class Assemblies
+public partial class Assemblies
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
 

@@ -39,7 +39,8 @@ public static class Defaults
     // TPA 按文件名(去掉 .dll)认名字, 与运行时按名字查 TPA 同一口径
     internal static bool IsFrameworkName(string name)
     {
-        return FrameworkFile(name) is not null;
+        var yes = FrameworkFile(name) is not null;
+        return yes;
     }
 
     // 名字在 TPA 清单里时, TPA 里的那个文件(统一成全路径); 不在给 null
