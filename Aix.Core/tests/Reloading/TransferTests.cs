@@ -1,11 +1,11 @@
 using System.Reflection;
+using Aix.Annos;
 using Aix.Core.Reloading;
-using Aix.Core.Service;
 using Xunit;
 
 namespace Aix.Core.Tests.Reloading;
 
-// 迁移面 = 新类型里标了 [StateField] 的可读写成员,不限可见性;旧侧不看注解,按名字供值:
+// 迁移面 = 新类型里标了 [Stateful] 的可读写成员,不限可见性;旧侧不看注解,按名字供值:
 // 旧版本忘标的字段,新版本补上注解就能把数据迁过来(补救窗口在还没换版的新代码里)。
 // 业务状态常写在私有字段、非 public 属性上(ServiceBase.Store 就是 protected internal),可见性不该决定状态存亡;
 // 没标注的成员不迁——包着原生库数据的成员(如 C++ 寻路库的句柄)本来就不能按引用带进新版本,新实例自己重建;
@@ -16,8 +16,8 @@ public class TransferTests
     // 面要逐层收齐基类的 private 声明——反射的 NonPublic 不回基类的 private(CLR 语义)
     private abstract class WidgetBase
     {
-        [StateField(Id = 7)] private int _baseSecret;
-        [StateField(Id = 8)] protected int BaseGuard;
+        [Stateful(Id = 7)] private int _baseSecret;
+        [Stateful(Id = 8)] protected int BaseGuard;
 
         protected WidgetBase()
         {
@@ -34,12 +34,12 @@ public class TransferTests
     // (嵌套类的 private 外面读不到,真私有字段的断言走反射)
     private class Widget : WidgetBase
     {
-        [StateField(Id = 1)] public int Open;
-        [StateField(Id = 2)] private int _secret;
-        [StateField(Id = 3)] internal string _name = "";
-        [StateField(Id = 4)] public string? OnlyGet { get; }
-        [StateField(Id = 5)] public string? PrivateSet { get; private set; }
-        [StateField(Id = 6)] protected internal int Guarded { get; internal set; }
+        [Stateful(Id = 1)] public int Open;
+        [Stateful(Id = 2)] private int _secret;
+        [Stateful(Id = 3)] internal string _name = "";
+        [Stateful(Id = 4)] public string? OnlyGet { get; }
+        [Stateful(Id = 5)] public string? PrivateSet { get; private set; }
+        [Stateful(Id = 6)] protected internal int Guarded { get; internal set; }
 
         // 没标注:不迁。现实对位是包着原生库数据的成员——换版后新实例自己重建,不按引用带过去
         public byte[]? Navmesh = [];
@@ -132,14 +132,14 @@ public class TransferTests
     private class OldShape
     {
         public int Gold;
-        [StateField(Id = 8)] public int Legacy = 5;
+        [Stateful(Id = 8)] public int Legacy = 5;
         public byte[]? Navmesh = [1];
     }
 
     private class NewShape
     {
         // 故意写成属性:新侧成员形状(字段/属性)不必与旧侧一致,按名字配对
-        [StateField(Id = 1)] public int Gold { get; set; }
+        [Stateful(Id = 1)] public int Gold { get; set; }
 
         public byte[]? Navmesh = [];
     }

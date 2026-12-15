@@ -112,9 +112,13 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
+          "Aix.Annos": "[2026.12.15, )",
           "Aix.Logging": "[2026.12.15, )",
           "Aix.Utils": "[2026.12.15, )"
         }
+      },
+      "aix.annos": {
+        "type": "Project"
       },
       "aix.cmd": {
         "type": "Project"

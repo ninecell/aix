@@ -2,7 +2,7 @@ using Aix.Core.Reloading;
 
 namespace Aix.Core.Service;
 
-[Reloadaware(Tips = "不能被 proto.Actor 底层持有")]
+// "不能被 proto.Actor 底层持有"
 public readonly partial struct Meta : IEquatable<Meta>
 {
     // 服务类型。
@@ -11,7 +11,7 @@ public readonly partial struct Meta : IEquatable<Meta>
     public bool Reloadable { get; init; }
 
     // service class type
-    [Reloadaware(Tips = "会Keep住旧的ALC")] public Type Class { get; init; }
+    public Type Class { get; init; }
 
     // 服务的配置对象类型
     public Type? Conf { get; init; }

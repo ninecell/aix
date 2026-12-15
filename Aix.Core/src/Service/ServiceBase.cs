@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Aix.Annos;
 using Aix.Conf;
 using Aix.Core.Messaging;
 using Aix.Core.Reloading;
@@ -12,7 +13,7 @@ namespace Aix.Core.Service;
 // 为了保证业务层写的各个 service 类在热更时能正常保留运行时数据
 // 有2种做法:
 // 1. 将所有业务数据放在 StateStore 中,框架会自动处理 state store 中的数据
-// 2. 使用 StateField 字段,将需要保留的字段标记包, 由框架来处理(字段的顺序号不能变)
+// 2. 用 [Stateful] 标记需要保留的字段或属性, 由框架来处理(顺序号不能变)
 
 public abstract class ServiceBase
 {
@@ -26,9 +27,8 @@ public abstract class ServiceBase
     protected Context Context { get; set; } = null!;
 
     // Store 的 id 保持 0, 业务层可以从1开始
-    [Reloadaware(Tips = "需要做数据迁移")]
-    [StateField(Id = 0)]
-    protected StateStore Store { get; set; } = new();
+    // 需要做数据迁移
+    [Stateful(Id = 0)] protected StateStore Store { get; set; } = new();
 
     // 获取本服务的配置对象(如果需要配置的话)
     // 返回值: bool 服务是否需要配置

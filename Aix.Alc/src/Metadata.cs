@@ -14,7 +14,9 @@ public sealed partial record Metadata(
     // 程序集名称(包含了 Name, Version 等信息)
     AssemblyName Name,
     // 模块编号 MVID（Module Version ID）: 编译时写进 dll; 内容不同的编译产物 MVID 不同, 确定性编译下内容相同则 MVID 相同
-    Guid Guid
+    Guid Guid,
+    // 是否可热更
+    bool Reloadable
 )
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;

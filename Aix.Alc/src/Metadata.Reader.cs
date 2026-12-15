@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Aix.Annos;
 using Aix.Utils;
 
 namespace Aix.Alc;
@@ -41,7 +42,8 @@ public partial record Metadata
                     => reader.GetAssemblyReference(h).GetAssemblyName())
             ];
 
-            var meta = new Metadata(file, name, guid)
+            var reloadable = ReadReloadable(reader, def);
+            var meta = new Metadata(file, name, guid, reloadable)
             {
                 Refs = refs
             };
@@ -57,5 +59,32 @@ public partial record Metadata
         {
             throw new Exception($"failed to load assembly '{file}'", e);
         }
+    }
+
+    // 读程序集级的 [Reloadable(...)]; 没标的按可热更算
+    private static bool ReadReloadable(MetadataReader reader, AssemblyDefinition def)
+    {
+        foreach (var blob in from handle in def.GetCustomAttributes()
+                 select reader.GetCustomAttribute(handle)
+                 into attr
+                 where IsReloadable(reader, attr.Constructor)
+                 select reader.GetBlobReader(attr.Value))
+        {
+            blob.ReadUInt16();
+            return blob.ReadBoolean();
+        }
+
+        return true;
+    }
+
+    // ReloadableAttribute 定义在 Aix.Annos 里, 所以 dll 里看到的构造函数一定是对它的引用
+    private static bool IsReloadable(MetadataReader reader, EntityHandle ctor)
+    {
+        if (ctor.Kind != HandleKind.MemberReference) return false;
+        var parent = reader.GetMemberReference((MemberReferenceHandle)ctor).Parent;
+        if (parent.Kind != HandleKind.TypeReference) return false;
+        var type = reader.GetTypeReference((TypeReferenceHandle)parent);
+        return reader.GetString(type.Namespace) == typeof(ReloadableAttribute).Namespace
+               && reader.GetString(type.Name) == nameof(ReloadableAttribute);
     }
 }

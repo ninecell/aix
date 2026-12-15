@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.Loader;
-using Aix.Core.Service;
+using Aix.Annos;
 
 namespace Aix.Core.Reloading;
 
@@ -20,12 +20,12 @@ namespace Aix.Core.Reloading;
 // (判定实现见下方 IsHot:看程序集是否挂在可回收 ALC 上)
 //
 // 成员配对规则(按名字,标注以新侧为准):
-// - 新类型里标了 [StateField] 的成员,按名字到旧实例里找值——旧侧不看注解:
+// - 新类型里标了 [Stateful] 的成员,按名字到旧实例里找值——旧侧不看注解:
 //   旧版本忘标的字段,新版本补上注解就能把数据迁过来(补救窗口永远在还没换版的新代码里)
 // - 旧/新成员是同一个 Type:值直接迁。基元/枚举按值,字符串/List/冷类型按引用共享
 // - 双方都是热 class(新旧程序集里的同名类型):递归迁移,对子类型再生成一份计划
 // - 新侧标注、旧侧没有这个名字:新实例保持默认值(进 Defaulted)
-// - 旧侧标了 [StateField] 但新侧没进面(成员删了、没标或写不进):值不迁(进 Dropped)——报出来,不静默
+// - 旧侧标了 [Stateful] 但新侧没进面(成员删了、没标或写不进):值不迁(进 Dropped)——报出来,不静默
 // - 同名但类型对不上(如 int -> string、冷热混):不迁(进 Incompatible)
 //
 // 新侧标注 = 可读写实例成员才进面:
@@ -33,7 +33,7 @@ namespace Aix.Core.Reloading;
 // (ServiceBase.Store 就是 protected internal)，可见性不该决定状态存亡。
 // 没标注的不迁：包着原生库数据的成员(如 C++ 寻路库加载的网格、句柄)本来就不能按引用带进新版本，
 // 不标注、换版后新实例自己重建；框架注入的成员(ActorContext/Logger)没标注，天然不迁，
-// 换版流程在迁移后重新注入。ServiceBase.Store 标着 [StateField(Id=0)]，按冷类型引用共享迁——
+// 换版流程在迁移后重新注入。ServiceBase.Store 标着 [Stateful(Id=0)]，按冷类型引用共享迁——
 // 状态仓库跨版本是同一个对象。注解上的 Id 是给序列化对位用的(消费方还没落地)，迁移不看它，按名字配对。
 // 自动属性的背板字段(<X>k__BackingField)与编译器生成的字段不进面——属性本身已入面，
 // 背板再迁一份就是同一个值写两遍。
@@ -72,7 +72,7 @@ namespace Aix.Core.Reloading;
 // 技巧与成本量级同形。
 public static class Transfer
 {
-    [Reloadaware(Tips = "编译出的委托引用着新旧类型的成员,不清掉就钉着旧 ALC;换版收尾必须按旧程序集 Forget")]
+    // 编译出的委托引用着新旧类型的成员,不清掉就钉着旧 ALC;换版收尾必须按旧程序集 Forget
     private static readonly ConcurrentDictionary<(Type Old, Type New), Plan> Cache = new();
 
     // 取 (旧类型, 新类型) 的迁移计划;第一次会反射比对成员并编译委托
@@ -86,10 +86,8 @@ public static class Transfer
     public static void Forget(Assembly assembly)
     {
         foreach (var key in Cache.Keys)
-        {
             if (key.Old.Assembly == assembly || key.New.Assembly == assembly)
                 Cache.TryRemove(key, out _);
-        }
     }
 
     private static Plan GetPlanInternal(Type oldType, Type newType, HashSet<(Type, Type)> building)
@@ -153,7 +151,7 @@ public static class Transfer
                 copied.Add(name);
             }
             else if (oldMemberType.IsClass && newMemberType.IsClass
-                     && IsHot(oldMemberType) && IsHot(newMemberType))
+                                           && IsHot(oldMemberType) && IsHot(newMemberType))
             {
                 // 新旧程序集里的同名热类型:递归迁移
                 var sub = GetPlanInternal(oldMemberType, newMemberType, building);
@@ -177,9 +175,9 @@ public static class Transfer
             }
         }
 
-        // 旧侧标了 [StateField] 但新侧没进面(删了、没标或写不进):值不迁,报告出来不静默
+        // 旧侧标了 [Stateful] 但新侧没进面(删了、没标或写不进):值不迁,报告出来不静默
         foreach (var (name, oldMember) in oldMembers)
-            if (!newMembers.ContainsKey(name) && oldMember.GetCustomAttribute<StateFieldAttribute>() is not null)
+            if (!newMembers.ContainsKey(name) && oldMember.GetCustomAttribute<StatefulAttribute>() is not null)
                 dropped.Add(name);
 
         var body = Expression.MemberInit(Expression.New(newType), bindings);
@@ -211,7 +209,8 @@ public static class Transfer
         for (var t = type; t is not null; t = t.BaseType)
         {
             foreach (var f in t.GetFields(declared))
-                if (!f.Name.StartsWith('<')) result.TryAdd(f.Name, f);
+                if (!f.Name.StartsWith('<'))
+                    result.TryAdd(f.Name, f);
             foreach (var p in t.GetProperties(declared))
                 if (p.GetGetMethod(true) != null && p.GetIndexParameters().Length == 0)
                     result.TryAdd(p.Name, p);
@@ -220,7 +219,7 @@ public static class Transfer
         return result;
     }
 
-    // 新侧迁移面:标了 [StateField] 且写得进去的实例成员(非 readonly 字段,或带 setter 的属性),不限可见性;
+    // 新侧迁移面:标了 [Stateful] 且写得进去的实例成员(非 readonly 字段,或带 setter 的属性),不限可见性;
     // 同样逐层收基类的 private 声明
     private static Dictionary<string, MemberInfo> WritableMembers(Type type)
     {
@@ -229,10 +228,10 @@ public static class Transfer
         for (var t = type; t is not null; t = t.BaseType)
         {
             foreach (var f in t.GetFields(declared))
-                if (!f.IsInitOnly && !f.Name.StartsWith('<') && f.GetCustomAttribute<StateFieldAttribute>() is not null)
+                if (!f.IsInitOnly && !f.Name.StartsWith('<') && f.GetCustomAttribute<StatefulAttribute>() is not null)
                     result.TryAdd(f.Name, f);
             foreach (var p in t.GetProperties(declared))
-                if (p.GetCustomAttribute<StateFieldAttribute>() is not null
+                if (p.GetCustomAttribute<StatefulAttribute>() is not null
                     && p.GetSetMethod(true) != null && p.GetIndexParameters().Length == 0)
                     result.TryAdd(p.Name, p);
         }
@@ -266,7 +265,7 @@ public static class Transfer
         // 迁过去的成员名(含直迁和递归迁移)
         public IReadOnlyList<string> Copied { get; }
 
-        // 旧侧标了 [StateField] 但新侧没进面(删了、没标或写不进),值被丢弃
+        // 旧侧标了 [Stateful] 但新侧没进面(删了、没标或写不进),值被丢弃
         public IReadOnlyList<string> Dropped { get; }
 
         // 新有旧无,新实例保持默认值
@@ -278,7 +277,7 @@ public static class Transfer
         public override string ToString()
         {
             return $"copied=[{string.Join(",", Copied)}] dropped=[{string.Join(",", Dropped)}]"
-                 + $" defaulted=[{string.Join(",", Defaulted)}] incompatible=[{string.Join(",", Incompatible)}]";
+                   + $" defaulted=[{string.Join(",", Defaulted)}] incompatible=[{string.Join(",", Incompatible)}]";
         }
     }
 }

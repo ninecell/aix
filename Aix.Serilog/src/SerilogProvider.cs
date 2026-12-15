@@ -1,18 +1,21 @@
+using Aix.Annos;
 using Aix.Logging;
 using Aix.Logging.Options;
-using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Serilog.Debugging;
 using Serilog.Extensions.Logging;
+using FileOptions = Aix.Logging.Options.FileOptions;
+
+[assembly: Reloadable(false, Tips = "本程序集不支持热更")]
 
 namespace Aix.Serilog;
 
 /// <summary>
-/// 基于 Serilog 的日志输出实现：支持控制台与按天/按大小滚动文件输出，
-/// 每一路输出背后都是一条先进先出的队列加一个专用写入线程，队列满时等待、不丢日志；
-/// 文件写不进去时在标准错误输出报告，恢复后先补写一条丢失说明再继续写。
-/// 按日志配置构造好，作为参数传给 <see cref="Logger.Config"/>（Aix.Hosting 启动时做这一步），之后归 Logger 所有：
-/// 随 <see cref="Logger.Dispose"/> 释放；Logger.Config 没接住（抛错）时当场释放。
+///     基于 Serilog 的日志输出实现：支持控制台与按天/按大小滚动文件输出，
+///     每一路输出背后都是一条先进先出的队列加一个专用写入线程，队列满时等待、不丢日志；
+///     文件写不进去时在标准错误输出报告，恢复后先补写一条丢失说明再继续写。
+///     按日志配置构造好，作为参数传给 <see cref="Logger.Config" />（Aix.Hosting 启动时做这一步），之后归 Logger 所有：
+///     随 <see cref="Logger.Dispose" /> 释放；Logger.Config 没接住（抛错）时当场释放。
 /// </summary>
 public sealed class SerilogProvider : ILoggerProvider
 {

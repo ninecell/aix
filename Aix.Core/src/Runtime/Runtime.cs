@@ -25,7 +25,8 @@ public partial class Runtime : IActor
     // 在热更时,该对象会使用新的程序包中的类的实例, 替换 actor 中旧的实例
     // 因此 service 实例中的状态数据需要用专门的流程进行处理
     // 参见 ServiceBase 中的具体逻辑
-    [Reloadaware(Tips = "热更时要用新实例替换老实例")] private ServiceBase _service;
+    // 热更时要用新实例替换老实例
+    private ServiceBase _service;
 
 
     internal Runtime(string kind, Identity identity, ActorContext ctx)

@@ -1,17 +1,18 @@
+using Aix.Annos;
 using Aix.Core.Messaging;
 using Aix.Core.Service;
 using Aix.Demo.Configs;
 
 namespace Aix.Demo.Services;
 
-// agent 服务: 演示 [StateField] 字段状态——热更落地后 _handled 的值要跟着搬到新实例
+// agent 服务: 演示 [Stateful] 字段状态——热更落地后 _handled 的值要跟着搬到新实例
 [Service("demo.Agent", Depends = ["demo.Counter"], Conf = typeof(AgentSection))]
 public sealed class Agent : ServiceBase
 {
     // 处理过的消息数。Id 是序列化对位号, 定了不能改, 字段删了号也不能复用。
-    // private 没问题——迁移面只看 [StateField] 标注、不限可见性;
+    // private 没问题——迁移面只看 [Stateful] 标注、不限可见性;
     // 迁移的规则(Transfer)已落地, 换版流程接通后 _handled 的值就是现成的观察点
-    [StateField(Id = 1)] private int _handled;
+    [Stateful(Id = 1)] private int _handled;
 
 
     // 配置从 [Service(Conf)] 槽进来: conf/agent.toml 由编排器的配置桶附给 Booter 装载,

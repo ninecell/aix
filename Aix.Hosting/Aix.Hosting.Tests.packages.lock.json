@@ -142,9 +142,13 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
+          "Aix.Annos": "[2026.12.15, )",
           "Aix.Logging": "[2026.12.15, )",
           "Aix.Utils": "[2026.12.15, )"
         }
+      },
+      "aix.annos": {
+        "type": "Project"
       },
       "aix.cmd": {
         "type": "Project"
@@ -158,6 +162,7 @@
       "aix.core": {
         "type": "Project",
         "dependencies": {
+          "Aix.Annos": "[2026.12.15, )",
           "Aix.Conf": "[2026.12.15, )",
           "Aix.Logging": "[2026.12.15, )",
           "MemoryPack": "[1.21.4, )",
@@ -184,6 +189,7 @@
       "aix.serilog": {
         "type": "Project",
         "dependencies": {
+          "Aix.Annos": "[2026.12.15, )",
           "Aix.Logging": "[2026.12.15, )",
           "Serilog": "[4.4.0, )",
           "Serilog.Extensions.Logging": "[10.0.0, )",

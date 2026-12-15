@@ -1,4 +1,7 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using Aix.Alc;
+using Aix.Annos;
 using Xunit;
 
 namespace Aix.Alc.Tests;
@@ -37,6 +40,38 @@ public class MetaTests
     {
         // Module Version Id: 每次编译现生成, 同名同版本的不同编译产物也能分辨
         Assert.NotEqual(Guid.Empty, Metadata.Read(Samples.A, false).Guid);
+    }
+
+    [Fact]
+    public void 读表_程序集没标Reloadable_默认可热更()
+    {
+        Assert.True(Metadata.Read(Samples.B, false).Reloadable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 读表_程序集标了Reloadable_按标注取值(bool reloadable)
+    {
+        var ctor = typeof(ReloadableAttribute).GetConstructor([typeof(bool)]);
+        var tips = typeof(ReloadableAttribute).GetProperty(nameof(ReloadableAttribute.Tips));
+        Assert.NotNull(ctor);
+        Assert.NotNull(tips);
+
+        var builder = new PersistedAssemblyBuilder(new AssemblyName("SampleReloadable"), typeof(object).Assembly);
+        builder.DefineDynamicModule("SampleReloadable");
+        builder.SetCustomAttribute(new CustomAttributeBuilder(ctor, [reloadable], [tips], ["test"]));
+
+        var file = Path.Combine(TempDir.Create(), $"{Guid.NewGuid():N}.dll");
+        try
+        {
+            builder.Save(file);
+            Assert.Equal(reloadable, Metadata.Read(file, false).Reloadable);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]
