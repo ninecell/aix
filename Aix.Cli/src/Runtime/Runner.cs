@@ -22,8 +22,12 @@ internal static partial class Runner
         var instance = CreateInstance(cmd, ctx);
         var method = ResolveMethod(instance, action);
 
+        // aix <command|...> [action|...] [option|...]
+        // option: 是目标方法的参数，所以应该有序的出现在 [action] 之后
         var tail = ctx.Args.Skip(index);
-        var args = action.Raw ? [tail.ToArray()] : BindArguments(cmd, action, method, tail);
+        var args = action.Raw
+            ? [tail.ToArray()]
+            : BindArguments(cmd, action, method, tail);
         return await Invoke(instance, method, args);
     }
 
