@@ -5,38 +5,79 @@ using Xunit;
 
 namespace Aix.Analyzer.Tests;
 
-public class AnalyzerLoadTests
+public class AnalyzerLoadTests : IDisposable
 {
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-analyzer-");
+
+    public void Dispose()
+    {
+        _dir.Delete(true);
+    }
+
     [Theory]
     [InlineData(true, false, null)]
     [InlineData(true, true, "AIXLAB001")]
     [InlineData(false, true, "CS0006")]
     public async Task 显式导入分析器_缺少依赖不能静默通过(bool includeHot, bool enabled, string? expectedError)
     {
-        var dir = Directory.CreateTempSubdirectory("aix-analyzer-");
-        try
-        {
-            CopyTools(dir, includeHot);
-            WriteSample(dir, enabled);
-            var (code, output) = await Build(dir);
+        PrepareSample(includeHot: includeHot, enabled: enabled);
+        var (code, output) = await Build();
 
-            Assert.DoesNotContain("AD0001", output);
-            if (expectedError is not null)
-            {
-                Assert.NotEqual(0, code);
-                Assert.Contains($"error {expectedError}:", output);
-                if (!includeHot) Assert.Contains("Aix.Hot.dll", output);
-                return;
-            }
-
-            Assert.True(code == 0, output);
-            var files = new DirectoryInfo(Path.Combine(dir.FullName, "bin")).GetFiles("*.dll", SearchOption.AllDirectories);
-            Assert.Equal("Sample.dll", Assert.Single(files).Name);
-        }
-        finally
+        Assert.DoesNotContain("AD0001", output);
+        if (expectedError is not null)
         {
-            dir.Delete(true);
+            Assert.NotEqual(0, code);
+            Assert.Contains($"error {expectedError}:", output);
+            if (!includeHot) Assert.Contains("Aix.Hot.dll", output);
+            return;
         }
+
+        Assert.True(code == 0, output);
+        var files = new DirectoryInfo(Path.Combine(_dir.FullName, "bin")).GetFiles("*.dll", SearchOption.AllDirectories);
+        Assert.Equal("Sample.dll", Assert.Single(files).Name);
+    }
+
+    [Theory]
+    [InlineData("Game.Sample", "Debug", "-p:RunAnalyzers=false")]
+    [InlineData("Aix.Sample", "Release", "-p:RunAnalyzers=false")]
+    [InlineData("Game.Sample", "Release", "-p:RunAnalyzersDuringBuild=false")]
+    [InlineData("Aix.Sample", "Debug", "-p:IsImplicitlyTriggeredBuild=true")]
+    [InlineData("Game.Sample", "Debug", "-p:DesignTimeBuild=true;RunAnalyzers=false")]
+    public async Task 编译时跳过分析器_不论工程和配置都拒绝(string name, string configuration, string property)
+    {
+        PrepareSample(name);
+        var (code, output) = await Build(property, "-c", configuration);
+        Assert.NotEqual(0, code);
+        Assert.Contains("error AIXBUILD001: Aix requires analyzers during compilation. " +
+                        "Set RunAnalyzers=true and OptimizeImplicitlyTriggeredBuild=false.", output);
+        Assert.DoesNotContain("AIXLAB001", output);
+    }
+
+    [Theory]
+    [InlineData("-p:RunAnalyzers=true", "-p:RunAnalyzersDuringBuild=false")]
+    [InlineData("-p:IsImplicitlyTriggeredBuild=true", "-p:OptimizeImplicitlyTriggeredBuild=false")]
+    public async Task 编译器最终执行分析_由实验规则报告源码位置(string first, string second)
+    {
+        PrepareSample();
+        var (code, output) = await Build(first, second);
+        Assert.NotEqual(0, code);
+        Assert.Contains("error AIXLAB001:", output);
+        Assert.DoesNotContain("AIXBUILD001", output);
+    }
+
+    [Fact]
+    public async Task 设计期只获取编译参数_不要求运行分析器()
+    {
+        PrepareSample();
+        var (code, output) = await Build("-t:Compile", "-p:DesignTimeBuild=true",
+            "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:RunAnalyzers=false");
+        Assert.True(code == 0, output);
+    }
+
+    private void PrepareSample(string name = "Sample", bool includeHot = true, bool enabled = true)
+    {
+        CopyTools(_dir, includeHot);
+        WriteSample(_dir, enabled, name);
     }
 
     private static void CopyTools(DirectoryInfo dir, bool includeHot)
@@ -51,14 +92,14 @@ public class AnalyzerLoadTests
         }
     }
 
-    private static void WriteSample(DirectoryInfo dir, bool enabled)
+    private static void WriteSample(DirectoryInfo dir, bool enabled, string name)
     {
         // 临时目录不在仓库内，使用与测试工程一致的开发工具版本。
         File.Copy(Path.Combine(AppContext.BaseDirectory, "global.json"), Path.Combine(dir.FullName, "global.json"));
         // 样例没有外部包，不需要访问用户配置的包源。
         File.WriteAllText(Path.Combine(dir.FullName, "NuGet.Config"),
             "<configuration><packageSources><clear/></packageSources></configuration>");
-        File.WriteAllText(Path.Combine(dir.FullName, "Sample.csproj"), """
+        File.WriteAllText(Path.Combine(dir.FullName, $"{name}.csproj"), """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net10.0</TargetFramework>
@@ -77,18 +118,20 @@ public class AnalyzerLoadTests
         File.WriteAllText(Path.Combine(dir.FullName, ".editorconfig"), config);
     }
 
-    private static async Task<(int Code, string Output)> Build(DirectoryInfo dir)
+    private async Task<(int Code, string Output)> Build(params string[] args)
     {
         using var process = new Process();
-        process.StartInfo = new ProcessStartInfo("dotnet", "build Sample.csproj -v:q")
+        process.StartInfo = new ProcessStartInfo("dotnet")
         {
-            WorkingDirectory = dir.FullName,
+            ArgumentList = { "build", "-v:q" },
+            WorkingDirectory = _dir.FullName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
         };
+        foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
         // 子进程还原时不和外层 dotnet test 争用 NuGet 配置锁。
-        process.StartInfo.Environment["NUGET_SCRATCH"] = Path.Combine(dir.FullName, "scratch");
+        process.StartInfo.Environment["NUGET_SCRATCH"] = Path.Combine(_dir.FullName, "scratch");
         process.StartInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
         process.Start();
         var stdout = process.StandardOutput.ReadToEndAsync();

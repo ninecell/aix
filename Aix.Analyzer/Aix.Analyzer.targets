@@ -4,4 +4,11 @@
     <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Analyzer.dll"/>
     <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Hot.dll"/>
   </ItemGroup>
+
+  <!-- 直接检查编译器将收到的值，涵盖显式禁用和构建工具为提速而跳过分析的情况。 -->
+  <Target Name="AixCheckAnalyzerExecution" AfterTargets="_ComputeSkipAnalyzers"
+          Condition="'$(_SkipAnalyzers)' == 'true' and '$(SkipCompilerExecution)' != 'true'">
+    <Error Code="AIXBUILD001"
+           Text="Aix requires analyzers during compilation. Set RunAnalyzers=true and OptimizeImplicitlyTriggeredBuild=false."/>
+  </Target>
 </Project>
