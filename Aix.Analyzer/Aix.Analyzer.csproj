@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Aix 源码分析器</Description>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <NuGetLockFilePath>Aix.Analyzer.packages.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Aix.Hot\Aix.Hot.csproj"/>
+    <None Update="Aix.Analyzer.targets" CopyToOutputDirectory="PreserveNewest"/>
+    <InternalsVisibleTo Include="Aix.Analyzer.Tests"/>
+    <!-- 分析器由编译器加载，不随分析器分发另一份 Roslyn。 -->
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="false"/>
+  </ItemGroup>
+
+</Project>
