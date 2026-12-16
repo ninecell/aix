@@ -12,11 +12,9 @@ namespace Aix.Analyzer;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class TaskRunAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly DiagnosticDescriptor Rule = new(
-        TaskRunRule.Id, TaskRunRule.Title, TaskRunRule.Message, TaskRunRule.Category,
-        DiagnosticSeverity.Warning, TaskRunRule.EnabledByDefault);
+    private static readonly DiagnosticDescriptor Descriptor = Rules.TaskRun.ToDescriptor();
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Descriptor];
 
     public override void Initialize(AnalysisContext context)
     {
@@ -46,6 +44,6 @@ internal sealed class TaskRunAnalyzer : DiagnosticAnalyzer
         };
         if (method?.Name != "Run" || !SymbolEqualityComparer.Default.Equals(method.ContainingType, task)) return;
 
-        context.ReportDiagnostic(Diagnostic.Create(Rule, context.Operation.Syntax.GetLocation()));
+        context.ReportDiagnostic(Diagnostic.Create(Descriptor, context.Operation.Syntax.GetLocation()));
     }
 }

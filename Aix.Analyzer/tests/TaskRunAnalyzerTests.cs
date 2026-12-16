@@ -24,13 +24,6 @@ public class TaskRunAnalyzerTests
         Assert.False(rule.IsEnabledByDefault);
     }
 
-    [Fact]
-    public void 分析器程序集不保留对热更类库的运行时引用()
-    {
-        var references = typeof(TaskRunAnalyzer).Assembly.GetReferencedAssemblies();
-        Assert.DoesNotContain(references, reference => reference.Name == "Aix.Hot");
-    }
-
     [Theory]
     [InlineData("Task.Run(() => {})", "Sample.cs")]
     [InlineData("Jobs.Run(() => 1)", "Sample.cs")]

@@ -1,0 +1,7 @@
+<Project>
+  <!-- Roslyn 只按分析器清单解析依赖，放在同一目录还不够。 -->
+  <ItemGroup>
+    <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Analyzer.dll"/>
+    <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Hot.dll"/>
+  </ItemGroup>
+</Project>
