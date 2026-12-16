@@ -1,6 +1,7 @@
 using Xunit;
 using Aix.Alc;
 using Aix.Core;
+using Aix.Core.Service;
 using Aix.Hosting;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
@@ -55,10 +56,28 @@ public class BooterTests
         // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
         // Run 起完会挂住等停止信号:等两个服务都构造过,再喊停,唤醒它走收尾
         var run = booter.Run();
-        // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时
-        await WaitFor(() => TryOrder()?.Count == 2 || run.IsFaulted);
-        if (run.IsFaulted) await run;
-        StopGate.Stop("test");
+        try
+        {
+            // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时;
+            // 等构造顺序和两个业务服务的 Reference 都落账再做断言(构造先于 Reference.GetOrAdd)
+            await WaitFor(() => (TryOrder()?.Count == 2 && Reference.All().Count(r => r.Kind.StartsWith("sample.")) == 2) || run.IsFaulted);
+            if (run.IsFaulted) await run;
+
+            // 是否参与热更只看服务的类位于哪一侧, 没有按服务关闭热更的开关:
+            // 样例 dll 装在可回收加载上下文里, 它的服务会换版; 框架自带的两个内置服务在默认加载上下文里, 不会
+            var references = Reference.All();
+            var business = references.Where(r => r.Kind.StartsWith("sample.")).ToList();
+            var framework = references.Where(r => !r.Kind.StartsWith("sample.")).ToList();
+            Assert.Equal(["sample.Agent", "sample.Counter"], business.Select(r => r.Kind).Order());
+            Assert.Equal(["Aix.AdminConsole", "Aix.ServiceManager"], framework.Select(r => r.Kind).Order());
+            Assert.All(business, r => Assert.True(r.Reloadable, r.Kind));
+            Assert.All(framework, r => Assert.False(r.Reloadable, r.Kind));
+        }
+        finally
+        {
+            StopGate.Stop("test");
+        }
+
         var code = await run;
 
         Assert.Equal(0, code);

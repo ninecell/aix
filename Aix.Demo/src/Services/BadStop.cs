@@ -8,14 +8,15 @@ namespace Aix.Demo.Services;
 // 演示停服失败后的节点保活与人工重试(Booter.Shutdown 的 catch + StopGate.Rearm 那条腿)。
 // 用大种子权重让它最先起、最后停: 一轮失败后, 排在它后面的服务都已停掉退场,
 // 重试轮里 Reference.Exists 跳过已退场服务的分支(断点续停)也能被观察到。
-// Reloadable=false: 失败计数是本进程这一辈子的状态, 热更换实例会让它半途失忆
-[Service("demo.BadStop", Conf = typeof(BadStopSection), Reloadable = false)]
+// 失败计数是本进程这一辈子的状态: 换版会换成新实例, 计数靠 [StateField] 迁进新实例(不标就半途失忆)
+[Service("demo.BadStop", Conf = typeof(BadStopSection))]
 public sealed class BadStop : ServiceBase
 {
-    private int _failTimes;
+    // 换版后不重跑 Init, 从配置读进来的阈值也要跟着迁, 不然换版后归零
+    [StateField(Id = 1)] private int _failTimes;
 
     // 已失败的次数; 业务 Stop 抛错不会置 _stopping, 重试轮会真重跑这段(不是空转)
-    private int _attempts;
+    [StateField(Id = 2)] private int _attempts;
 
 
     protected override Task<InitResponse> Init(InitRequest req)

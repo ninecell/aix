@@ -20,9 +20,6 @@ public sealed class ServiceAttribute(string kind) : Attribute
     /// </summary>
     public string[]? Depends { get; init; }
 
-    // 是否可热更, 有些服务(比如在 aix.Hosting 中的服务没法热更)
-    public bool Reloadable { get; init; } = true;
-
     /// <summary>
     ///     服务实例数量。
     ///     0: 不限，1: 单例，大于1: 多实例。

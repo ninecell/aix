@@ -8,8 +8,6 @@ public readonly partial struct Meta : IEquatable<Meta>
     // 服务类型。
     public string Kind { get; init; }
 
-    public bool Reloadable { get; init; }
-
     // service class type
     public Type Class { get; init; }
 
@@ -36,7 +34,6 @@ public readonly partial struct Meta : IEquatable<Meta>
         Conf = attr.Conf;
         Depends = attr.Depends ?? [];
         Weight = attr.Weight;
-        Reloadable = attr.Reloadable;
     }
 
     public bool IsSingleton()
