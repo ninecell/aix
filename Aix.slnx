@@ -48,6 +48,10 @@
         <Project Path="Aix.Cli/Aix.Cli.csproj"/>
         <Project Path="Aix.Cli/Aix.Cli.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Analyzer/">
+        <Project Path="Aix.Analyzer/Aix.Analyzer.csproj"/>
+        <Project Path="Aix.Analyzer/Aix.Analyzer.Tests.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Dev/">
         <Project Path="Aix.Dev/Aix.Dev.csproj"/>
         <Project Path="Aix.Dev/Aix.Dev.Tests.csproj"/>
