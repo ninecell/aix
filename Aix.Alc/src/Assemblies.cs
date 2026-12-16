@@ -9,6 +9,9 @@ namespace Aix.Alc;
 // ReSharper disable once ClassNeverInstantiated.Global
 public partial class Assemblies
 {
+    // 两条日志都按 Debug 而不是 Info: 它们记的是同一类事(装载时读的是哪个文件), 要么都写要么都不写;
+    // 而 Require 执行时可能还没有 Logger.Config, 那时日志只能走出厂默认控制台(Info 及以上、写标准输出),
+    // 这个阶段的标准输出可能是 aix 命令的输出, 按 Info 会混进去(同 Metadata.Scan)
     private static readonly ILogger Logger = Logging.Logger.Create<Assemblies>();
 
     // 按程序集名查经 Require 装进可卸载 ALC（AssemblyLoadContext）的程序集; 没装载过的、交给 Default 装载的、Load 临时装的都查不到, 给 null
@@ -26,7 +29,7 @@ public partial class Assemblies
     // 加载程序集，如果缓存中已存在则返回缓存的版本
     public static Assembly Require(string file)
     {
-        Logger.Info("require assembly from {file}", file);
+        Logger.Debug("require assembly from {file}", file);
         return RequireAndCache(file);
     }
 
@@ -39,7 +42,7 @@ public partial class Assemblies
     // 从文件中加载程序集(不管是否已加载过); aix 自己和 .NET 自带的程序集不能热更, 这样加载直接报错
     public static (Metadata, Assembly) Load(string file)
     {
-        Logger.Info("load assembly from {file}", file);
+        Logger.Debug("load assembly from {file}", file);
         return LoadFromFile(file);
     }
 }

@@ -28,7 +28,7 @@ public sealed partial record Metadata
 
         // Debug 而不是 Info: 扫描早于 Logger.Config, 这行只能走出厂默认控制台(Info 及以上、写标准输出),
         // 而这个阶段的标准输出是 aix 命令的输出, 按 Info 会混进去(aix version 的输出就不止版本号了)
-        Logger.Info("Scanning assemblies from dirs {dirs}", [dirs]);
+        Logger.Debug("Scanning assemblies from dirs {dirs}", [dirs]);
 
         var problems = new List<string>();
         var metas = new List<Metadata>();
@@ -36,7 +36,7 @@ public sealed partial record Metadata
             try
             {
                 var meta = Read(file, false);
-                Logger.Info("create metadata for assembly: {name}", meta.Name.Name);
+                Logger.Debug("create metadata for assembly: {name}", meta.Name.Name);
                 metas.Add(meta);
             }
             // 全量扫描时忽略没有元数据的 dll: 这些程序集可能是 native 的
