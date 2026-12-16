@@ -6,4 +6,8 @@
     <NuGetLockFilePath>Aix.Hot.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Analyzer"/>
+  </ItemGroup>
+
 </Project>

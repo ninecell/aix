@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Xunit;
 
+// 检查热更类库的运行时依赖，防止共享规则把编译器或服务运行时带进来。
+
 namespace Aix.Hot.Tests;
 
 public class DependencyTests

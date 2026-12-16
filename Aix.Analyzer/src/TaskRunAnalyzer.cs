@@ -1,17 +1,20 @@
 using System.Collections.Immutable;
+using Aix.Hot;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+
+// 按编译器绑定的符号识别 Task.Run 调用和方法组，避免漏掉别名或误报同名方法。
+// 不追踪动态调用，也不判断任务是否脱离了调用者。
 
 namespace Aix.Analyzer;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class TaskRunAnalyzer : DiagnosticAnalyzer
 {
-    // 只识别编译期已绑定的调用和方法组，不追踪动态调用，也不判断任务是否脱离了调用者。
     private static readonly DiagnosticDescriptor Rule = new(
-        "AIXLAB001", "Direct Task.Run reference", "Direct reference to System.Threading.Tasks.Task.Run",
-        "Experiment", DiagnosticSeverity.Warning, isEnabledByDefault: false);
+        TaskRunRule.Id, TaskRunRule.Title, TaskRunRule.Message, TaskRunRule.Category,
+        DiagnosticSeverity.Warning, TaskRunRule.EnabledByDefault);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];
 

@@ -88,6 +88,12 @@
         }
       },
       "aix.analyzer": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Hot": "[2026.12.16, )"
+        }
+      },
+      "aix.hot": {
         "type": "Project"
       }
     }

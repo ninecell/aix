@@ -4,11 +4,32 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
+// 用编译后的符号验证 Task.Run 诊断，既要找到真正的引用，也不能拦住同名业务方法。
+
 namespace Aix.Analyzer.Tests;
 
 public class TaskRunAnalyzerTests
 {
     private static readonly MetadataReference Core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+
+    [Fact]
+    public void 实验规则_诊断描述与默认级别不变()
+    {
+        var rule = Assert.Single(new TaskRunAnalyzer().SupportedDiagnostics);
+        Assert.Equal("AIXLAB001", rule.Id);
+        Assert.Equal("Direct Task.Run reference", rule.Title.ToString());
+        Assert.Equal("Direct reference to System.Threading.Tasks.Task.Run", rule.MessageFormat.ToString());
+        Assert.Equal("Experiment", rule.Category);
+        Assert.Equal(DiagnosticSeverity.Warning, rule.DefaultSeverity);
+        Assert.False(rule.IsEnabledByDefault);
+    }
+
+    [Fact]
+    public void 分析器程序集不保留对热更类库的运行时引用()
+    {
+        var references = typeof(TaskRunAnalyzer).Assembly.GetReferencedAssemblies();
+        Assert.DoesNotContain(references, reference => reference.Name == "Aix.Hot");
+    }
 
     [Theory]
     [InlineData("Task.Run(() => {})", "Sample.cs")]
