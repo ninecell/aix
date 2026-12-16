@@ -13,7 +13,7 @@ namespace Aix.Hosting;
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed class Server(Context ctx) : Command(ctx)
 {
-    private static string ResolveBasedir()
+    internal static string ResolveBasedir()
     {
         return Environment.GetEnvironmentVariable("BASEDIR") is { Length: > 0 } dir
             ? Path.GetFullPath(dir)
@@ -76,11 +76,4 @@ public sealed class Server(Context ctx) : Command(ctx)
         throw new NotImplementedException();
     }
 
-    [Action("server admin")]
-    public Task<int> Admin(
-        [Desc("server name")] string name,
-        [Desc("action and params")] params string[] args)
-    {
-        throw new NotImplementedException();
-    }
 }

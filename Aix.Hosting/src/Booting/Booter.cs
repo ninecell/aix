@@ -3,6 +3,7 @@ using Aix.Alc;
 using Aix.Conf;
 using Aix.Core;
 using Aix.Core.Messaging;
+using Aix.Core.Service;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
 using Aix.Hosting.Orchestration;
@@ -42,17 +43,29 @@ internal partial class Booter
         // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾~
         using var gate = new StopGate();
 
-        await StartAdminConsole();
-
-        var assemblies = LoadAssemblies();
-        var services = StartOrchestration(assemblies);
-
-        // start service manager
-        await StartServiceManager(services);
-
-        // 挂住,等三源停止信号(Ctrl+C/SIGTERM/StopGate.Stop),收到按 0 退
-        await StopSignal(gate);
+        var admin = await StartAdminConsole();
+        try
+        {
+            var assemblies = LoadAssemblies();
+            var services = StartOrchestration(assemblies);
+            await StartServiceManager(services);
+            await StopSignal(gate);
+        }
+        finally
+        {
+            // 后续启动失败也要停管理服务；业务停服失败时仍在 StopSignal 内等待重试。
+            await StopAdminConsole(admin, gate.Stopped.IsCompleted ? gate.Reason : "startup failed");
+        }
+        Log.Info("server stop finished");
         return 0;
+    }
+
+    private async Task<Reference> StartAdminConsole()
+    {
+        Log.Info("starting admin console");
+        var admin = Services.New<AdminConsole>();
+        await admin.Init();
+        return admin;
     }
 
 
@@ -70,15 +83,6 @@ internal partial class Booter
             ? throw new Exception($"no assemblies found for node {NodeName} in manifest {file}")
             : Assemblies.Require([.. manifest.Libs.Values.SelectMany(v => v), .. apps]);
     }
-
-    // 获取需要单独启动的系统核心服务列表
-    private Task<InitResponse> StartAdminConsole()
-    {
-        Log.Info("starting admin console");
-        var ac = Services.New<AdminConsole>();
-        return ac.Init();
-    }
-
 
     private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
     {

@@ -16,14 +16,14 @@ public abstract class Command(Context ctx)
     protected readonly Context Context = ctx;
 
     // 命令的输出能力:执行结果走 WriteLine(stdout),出错走 WriteError(stderr);
-    // 经 Logger 输出,与程序入口一侧(报错收口、banner)同一条通道
+    // 在节点内执行时，输出随本次调用返回，不写到服务器控制台。
     public static void WriteLine(string? txt = null)
     {
-        Logger.WriteLine(txt);
+        CommandOutput.WriteLine(txt);
     }
 
     public static void WriteError(string? txt = null)
     {
-        Logger.WriteError(txt);
+        CommandOutput.WriteError(txt);
     }
 }

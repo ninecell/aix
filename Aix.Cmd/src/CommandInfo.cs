@@ -14,6 +14,13 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     public string AsmName { get; init; } = "";
     public bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
 
+    public bool ForwardChildren { get; init; }
+
+    internal ActionInfo? FindNamedAction(string name)
+    {
+        return Actions.FirstOrDefault(a => !a.Default && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
     // 从根到本节点的完整命令路径，如 "admin sys"。
     public string Path { get; init; } = name;
 

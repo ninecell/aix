@@ -45,6 +45,9 @@ public sealed class CommandAttribute(string name) : Attribute
     // 默认开放;不想被挂靠的命令(如 help/version)写 Extensible = false,别的 dll 往下挂时扫描期报错
     public bool Extensible { get; set; } = DefaultExtensible;
 
+    // 本地只执行本层的具名动作，子命令交给默认 Raw 动作转发，接收方再按原参数执行。
+    public bool ForwardChildren { get; set; }
+
     // Extensible 的默认值:扫描侧读的是元数据,没写这个命名参数时元数据里没有它,按这个值算
     public const bool DefaultExtensible = true;
 }
@@ -59,7 +62,7 @@ public sealed class ActionAttribute(string desc = "") : Attribute
     public bool Default { get; set; }
 
     // 原样接收动作之后的所有词，不按选项绑定。方法必须恰有一个 string[] 参数。
-    // 若同时标为默认，必须是本命令唯一的动作，且不能有子命令；否则尾参可能被误认成路径。
+    // 除非命令明确声明 ForwardChildren，默认 Raw 动作不能与其它动作或子命令并存。
     public bool Raw { get; set; }
 }
 

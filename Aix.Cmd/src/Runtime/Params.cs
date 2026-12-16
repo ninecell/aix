@@ -1,8 +1,7 @@
 ﻿using System.Globalization;
 using System.Reflection;
-using Aix.Cmd;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd;
 
 // [Action] 方法的解析模块:参数表(Resolve)与返回形状(IsIntOrTaskInt)都在这
 internal static class Params

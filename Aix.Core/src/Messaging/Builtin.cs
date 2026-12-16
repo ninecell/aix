@@ -18,7 +18,11 @@ public class StopRequest : Request<StopResponse>, ILifecycleRequest
 
 public class ExitRequest : Request<ExitResponse>, ILifecycleRequest;
 
-public class AdminRequest : Request<AdminResponse>;
+public class AdminRequest : Request<AdminResponse>
+{
+    // 每个词单独传递，保留空格、空字符串和重复选项。
+    public string[] Args { get; init; } = [];
+}
 
 #endregion
 
@@ -46,9 +50,11 @@ public sealed class StopResponse(bool ok) : Response(ok);
 
 public sealed class ExitResponse(bool ok) : Response(ok);
 
-// error 是给 admin HTTP 客户端的失败详情, 成功时为 null
+// 命令退出码和两路输出原样交回命令行，HTTP 错误也可以只返回错误说明。
 public sealed class AdminResponse(bool ok, string? error = null) : Response(ok)
 {
+    public int ExitCode { get; init; } = ok ? 0 : 1;
+    public string Output { get; init; } = "";
     public string? Error { get; init; } = error;
 }
 

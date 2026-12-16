@@ -51,7 +51,9 @@ internal static partial class Discover
         {
             ParentType = ParentName(type, cmd),
             AsmName = type.Assembly.GetName().Name ?? "",
-            Extensible = extensible
+            Extensible = extensible,
+            ForwardChildren = cmd.NamedArguments.Any(a =>
+                a.MemberName == nameof(CommandAttribute.ForwardChildren) && a.TypedValue.Value is true)
         };
     }
 

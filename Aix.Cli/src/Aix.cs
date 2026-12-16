@@ -76,7 +76,8 @@ internal static class Aix
     {
         var roots = SelfLoad();
         Discover.Merge(roots, DiscoverCommands());
-        return new Context(args, roots);
+        Cmd.Commands.Publish(roots);
+        return new Context(args);
     }
 
     // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;

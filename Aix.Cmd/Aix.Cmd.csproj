@@ -10,4 +10,12 @@
     <NuGetLockFilePath>Aix.Cmd.packages.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
+  <!-- 命令行与管理口共用执行器，业务只需引用命令声明和只读清单。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="aix"/>
+    <InternalsVisibleTo Include="Aix.Cli.Tests"/>
+    <InternalsVisibleTo Include="Aix.Hosting"/>
+    <InternalsVisibleTo Include="Aix.Cmd.Tests"/>
+  </ItemGroup>
+
 </Project>

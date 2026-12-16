@@ -145,6 +145,21 @@ public class BuildTreeTests
     }
 
     [Fact]
+    public void 建树_转交子命令必须有Raw默认动作()
+    {
+        var root = Node("root", "Root", null, new ActionInfo("List", "", [])) with { ForwardChildren = true };
+        var nodes = new Dictionary<string, CommandDeclaration> { ["Root"] = root };
+        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        Assert.Equal("command 'root' (Root) with ForwardChildren must have a default raw action", e.Message);
+
+        nodes["Root"] = root with { Actions = [.. root.Actions, new ActionInfo("Run", "", []) { Default = true, Raw = true }] };
+        nodes["Leaf"] = Node("leaf", "Leaf", "Root", new ActionInfo("Go", "", []));
+        var cmd = Discover.BuildTree(nodes)["root"];
+        Assert.True(cmd.ForwardChildren);
+        Assert.Equal("leaf", Assert.Single(cmd.Children).Name);
+    }
+
+    [Fact]
     public void 建树_Raw默认动作不可有同级动作()
     {
         var nodes = new Dictionary<string, CommandDeclaration>

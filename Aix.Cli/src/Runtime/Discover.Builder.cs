@@ -73,7 +73,9 @@ internal static partial class Discover
         if (node.Actions.Count == 0 && subs is null)
             throw new Exception($"command '{path}' ({node.Classname}) has no [Action] method and no sub command");
 
-        if ((node.Actions.Count > 1 || subs is not null) &&
+        if (node.ForwardChildren && !node.Actions.Any(a => a.Default && a.Raw))
+            throw new Exception($"command '{path}' ({node.Classname}) with ForwardChildren must have a default raw action");
+        if (!node.ForwardChildren && (node.Actions.Count > 1 || subs is not null) &&
             node.Actions.FirstOrDefault(a => a.Default && a.Raw) is { } raw)
             throw new Exception($"command '{path}' ({node.Classname}) with default raw action '{raw.Name}' " +
                                 "cannot have other actions or sub commands");
@@ -83,6 +85,7 @@ internal static partial class Discover
             Path = path,
             AsmName = node.AsmName,
             Extensible = node.Extensible,
+            ForwardChildren = node.ForwardChildren,
             Children = subs is null
                 ? ImmutableArray<CommandInfo>.Empty
                 : subs.Values.OrderBy(s => s.Name, StringComparer.Ordinal)

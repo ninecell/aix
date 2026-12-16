@@ -1,6 +1,4 @@
-﻿using Aix.Cmd;
-
-namespace Aix.Cli.Runtime;
+﻿namespace Aix.Cmd;
 
 // 命令类违反契约(扫描期校验抛出):不是 Command 的子类、动作签名不合法、名字带空白等。
 // Discover.Scan 认它:一条命令记一条问题,接着看下一个类型;别的异常不是命令写错,是元数据读不出来,另有处置

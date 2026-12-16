@@ -32,20 +32,14 @@ internal partial class Booter
                 gate.Rearm();
             }
         }
-
-        // 最后停 admin console(失败也没关系)
-        await StopAdminConsole(gate);
     }
 
-    private async Task StopAdminConsole(StopGate gate)
+    private async Task StopAdminConsole(Reference admin, string reason)
     {
-        var admin = Reference.Get<AdminConsole>();
-        if (admin == null) return;
-
         try
         {
-            await admin.Stop(gate.Reason);
-            Log.Info("server stop finished");
+            await admin.Stop(reason);
+            Log.Info("admin console stopped");
         }
         catch (Exception e)
         {

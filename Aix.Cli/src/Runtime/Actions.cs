@@ -6,13 +6,6 @@ namespace Aix.Cli.Runtime;
 // [Action] 方法的发现模块:命令类的动作表(Resolve)在这
 internal static class Actions
 {
-    // 默认动作没有命令行名字，只有显式动作按方法名匹配。
-    internal static ActionInfo? FindNamedAction(this CommandInfo cmd, string name)
-    {
-        return cmd.Actions.FirstOrDefault(a =>
-            !a.Default && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
-    }
-
     internal static List<ActionInfo> Resolve(Type type, string name)
     {
         var actionFullname = typeof(ActionAttribute).FullName!;

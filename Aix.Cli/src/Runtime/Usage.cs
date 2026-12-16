@@ -73,15 +73,23 @@ internal static class Usage
     }
 
     private static string ActionPath(CommandInfo cmd, ActionInfo action) =>
-        action.Default ? cmd.Path : $"{cmd.Path} {action.Name}";
+        action.Default ? PathForUsage(cmd) : $"{PathForUsage(cmd)} {action.Name}";
+
+    private static string PathForUsage(CommandInfo cmd)
+    {
+        var space = cmd.Path.IndexOf(' ');
+        if (space < 0 || Cmd.Commands.Get(cmd.Path[..space]) is not { ForwardChildren: true } root)
+            return cmd.Path;
+        return $"{root.Name} --name=<node>{cmd.Path[space..]}";
+    }
 
     private static List<string?> CommandSyntax(CommandInfo cmd, string program, ActionInfo? def, ActionInfo[] named)
     {
-        var prefix = $"Usage: {program} {cmd.Path}";
+        var prefix = $"Usage: {program} {PathForUsage(cmd)}";
         var lines = new List<string?>();
         if (def is not null) lines.Add($"{prefix} {TailSyntax(def.Raw)}");
         // 子命令可能还有下一级、动作或原样尾参；不能用本层的动作语法描述它。
-        if (cmd.Children.Count > 0) lines.Add($"{prefix} <sub command> ...");
+        if (cmd.Children.Count > 0 && !cmd.ForwardChildren) lines.Add($"{prefix} <sub command> ...");
         if (named.Length == 0) return lines;
 
         if (named.Any(a => a.Raw))

@@ -8,6 +8,7 @@ internal sealed record CommandDeclaration(string Name, string Classname, string 
     internal string? ParentType { get; init; }
     internal string AsmName { get; init; } = "";
     internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
+    internal bool ForwardChildren { get; init; }
 }
 
 // [Command] 的发现与建树:Resolve 认单个类型(Discover.Resolver.cs),Scan 把一组类型收进收集表(本文件),

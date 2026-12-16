@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Reflection;
-using Aix.Cmd;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd;
 
-internal static partial class Runner
+internal static partial class CommandRunner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
