@@ -47,6 +47,34 @@ public class RulesTests
         });
     }
 
+    [Fact]
+    public void 每条规则至少指定一个阶段且只使用已定义的标志位()
+    {
+        // Enum.IsDefined 不能判断用多个标志组合出的值是否合法。
+        var valid = Stage.Compile | Stage.Build | Stage.Startup | Stage.Runtime
+                    | Stage.PreReload | Stage.Reload | Stage.PostReload;
+        Assert.All(Definitions, rule =>
+        {
+            Assert.NotEqual(Stage.None, rule.Stages);
+            Assert.Equal(Stage.None, rule.Stages & ~valid);
+        });
+    }
+
+    [Theory]
+    [InlineData("AIX_HOT_TASK_RUN", Stage.Compile)]
+    [InlineData("AIX_HOT_ARTIFACT_MISMATCH", Stage.Build | Stage.Startup | Stage.PreReload)]
+    [InlineData("AIX_HOT_CALLBACK_REGISTRATION", Stage.Compile | Stage.Runtime)]
+    [InlineData("AIX_HOT_INCOMPATIBLE_STATE", Stage.Build | Stage.PreReload | Stage.Reload)]
+    [InlineData("AIX_HOT_SHARED_STATE_WRITE", Stage.Compile | Stage.Reload)]
+    [InlineData("AIX_HOT_PREMATURE_SIDE_EFFECT", Stage.Compile | Stage.PreReload | Stage.Reload)]
+    [InlineData("AIX_HOT_PENDING_WORK", Stage.Reload)]
+    [InlineData("AIX_HOT_RETIREMENT_PENDING", Stage.PostReload)]
+    public void 检查阶段区分单阶段与跨阶段规则(string id, Stage expected)
+    {
+        var rule = Assert.Single(Definitions, candidate => candidate.Id == id);
+        Assert.Equal(expected, rule.Stages);
+    }
+
     [Theory]
     [InlineData("AIX_HOT_TASK_RUN", Severity.Attention)]
     [InlineData("AIX_HOT_UNOWNED_WORK", Severity.Forbidden)]

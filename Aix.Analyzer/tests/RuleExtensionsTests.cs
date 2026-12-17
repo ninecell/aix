@@ -13,7 +13,7 @@ public class RuleExtensionsTests
     [InlineData(Severity.Attention, DiagnosticSeverity.Warning)]
     public void 规则默认启用_按严重程度报告(Severity severity, DiagnosticSeverity expected)
     {
-        var rule = new Rule("AIX_HOT_SAMPLE", "Sample", "Message", "Impact", severity);
+        var rule = new Rule("AIX_HOT_SAMPLE", "Sample", "Message", "Impact", severity, Stage.Compile);
         var descriptor = rule.ToDescriptor();
 
         Assert.Equal(rule.Id, descriptor.Id);
@@ -25,7 +25,7 @@ public class RuleExtensionsTests
     [Fact]
     public void 未知严重程度不能默认为警告()
     {
-        var rule = new Rule("AIX_HOT_SAMPLE", "Sample", "Message", "Impact", (Severity)(-1));
+        var rule = new Rule("AIX_HOT_SAMPLE", "Sample", "Message", "Impact", (Severity)(-1), Stage.Compile);
         Assert.Throws<ArgumentOutOfRangeException>("rule", () => rule.ToDescriptor());
     }
 }
