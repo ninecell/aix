@@ -7,9 +7,16 @@ namespace Aix.Analyzer;
 
 internal static class RuleExtensions
 {
-    internal static DiagnosticDescriptor ToDescriptor(this Rule rule)
+    internal static DiagnosticDescriptor ToDescriptor(this Rule rule, bool enabledByDefault = true)
     {
-        return new DiagnosticDescriptor(rule.Id, rule.Title, rule.Message, rule.Category,
-            DiagnosticSeverity.Warning, rule.EnabledByDefault);
+        var severity = rule.Severity switch
+        {
+            Severity.Forbidden => DiagnosticSeverity.Error,
+            Severity.Attention => DiagnosticSeverity.Warning,
+            _ => throw new ArgumentOutOfRangeException(nameof(rule), rule.Severity, "Unknown rule severity.")
+        };
+
+        return new DiagnosticDescriptor(rule.Id, rule.Title, rule.Message, "Aix.Hot",
+            severity, enabledByDefault, description: rule.Impact);
     }
 }

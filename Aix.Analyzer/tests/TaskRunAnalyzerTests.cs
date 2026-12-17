@@ -10,18 +10,22 @@ namespace Aix.Analyzer.Tests;
 
 public class TaskRunAnalyzerTests
 {
+    private const string Id = "AIX_HOT_TASK_RUN";
+    private const string Message = "Ensure the task is awaited or managed throughout its lifetime.";
     private static readonly MetadataReference Core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
 
     [Fact]
-    public void 实验规则_诊断描述与默认级别不变()
+    public void 实验规则_默认关闭并说明热更影响()
     {
-        var rule = Assert.Single(new TaskRunAnalyzer().SupportedDiagnostics);
-        Assert.Equal("AIXLAB001", rule.Id);
-        Assert.Equal("Direct Task.Run reference", rule.Title.ToString());
-        Assert.Equal("Direct reference to System.Threading.Tasks.Task.Run", rule.MessageFormat.ToString());
-        Assert.Equal("Experiment", rule.Category);
-        Assert.Equal(DiagnosticSeverity.Warning, rule.DefaultSeverity);
-        Assert.False(rule.IsEnabledByDefault);
+        var descriptor = Assert.Single(new TaskRunAnalyzer().SupportedDiagnostics);
+        Assert.Equal(Id, descriptor.Id);
+        Assert.Equal("Direct Task.Run reference", descriptor.Title.ToString());
+        Assert.Equal(Message, descriptor.MessageFormat.ToString());
+        Assert.Equal("An unfinished task may continue executing old code, modify shared state or prevent the old assembly from unloading.",
+            descriptor.Description.ToString());
+        Assert.Equal("Aix.Hot", descriptor.Category);
+        Assert.Equal(DiagnosticSeverity.Warning, descriptor.DefaultSeverity);
+        Assert.False(descriptor.IsEnabledByDefault);
     }
 
     [Theory]
@@ -99,7 +103,7 @@ public class TaskRunAnalyzerTests
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
         if (enabled)
         {
-            var rules = options.SpecificDiagnosticOptions.Add("AIXLAB001", ReportDiagnostic.Error);
+            var rules = options.SpecificDiagnosticOptions.Add(Id, ReportDiagnostic.Error);
             options = options.WithSpecificDiagnosticOptions(rules);
         }
 
@@ -112,9 +116,9 @@ public class TaskRunAnalyzerTests
     private static void AssertReference(ImmutableArray<Diagnostic> diagnostics, string file, string expression)
     {
         var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal("AIXLAB001", diagnostic.Id);
+        Assert.Equal(Id, diagnostic.Id);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Equal("Direct reference to System.Threading.Tasks.Task.Run", diagnostic.GetMessage());
+        Assert.Equal(Message, diagnostic.GetMessage());
         var syntax = Assert.IsAssignableFrom<SyntaxTree>(diagnostic.Location.SourceTree);
         Assert.Equal(file, syntax.FilePath);
         Assert.Equal(expression, syntax.GetText().ToString(diagnostic.Location.SourceSpan));

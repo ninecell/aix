@@ -16,7 +16,7 @@ public class AnalyzerLoadTests : IDisposable
 
     [Theory]
     [InlineData(true, false, null)]
-    [InlineData(true, true, "AIXLAB001")]
+    [InlineData(true, true, "AIX_HOT_TASK_RUN")]
     [InlineData(false, true, "CS0006")]
     public async Task 显式导入分析器_缺少依赖不能静默通过(bool includeHot, bool enabled, string? expectedError)
     {
@@ -33,6 +33,7 @@ public class AnalyzerLoadTests : IDisposable
         }
 
         Assert.True(code == 0, output);
+        Assert.DoesNotContain("AIX_HOT_TASK_RUN", output);
         var files = new DirectoryInfo(Path.Combine(_dir.FullName, "bin")).GetFiles("*.dll", SearchOption.AllDirectories);
         Assert.Equal("Sample.dll", Assert.Single(files).Name);
     }
@@ -50,7 +51,7 @@ public class AnalyzerLoadTests : IDisposable
         Assert.NotEqual(0, code);
         Assert.Contains("error AIXBUILD001: Aix requires analyzers during compilation. " +
                         "Set RunAnalyzers=true and OptimizeImplicitlyTriggeredBuild=false.", output);
-        Assert.DoesNotContain("AIXLAB001", output);
+        Assert.DoesNotContain("AIX_HOT_TASK_RUN", output);
     }
 
     [Theory]
@@ -61,7 +62,7 @@ public class AnalyzerLoadTests : IDisposable
         PrepareSample();
         var (code, output) = await Build(first, second);
         Assert.NotEqual(0, code);
-        Assert.Contains("error AIXLAB001:", output);
+        Assert.Contains("error AIX_HOT_TASK_RUN:", output);
         Assert.DoesNotContain("AIXBUILD001", output);
     }
 
@@ -114,7 +115,7 @@ public class AnalyzerLoadTests : IDisposable
             class Sample { Task Work() => Task.Run(() => {}); }
             """);
         var config = "root = true\n";
-        if (enabled) config += "[*.cs]\ndotnet_diagnostic.AIXLAB001.severity = error\n";
+        if (enabled) config += "[*.cs]\ndotnet_diagnostic.AIX_HOT_TASK_RUN.severity = error\n";
         File.WriteAllText(Path.Combine(dir.FullName, ".editorconfig"), config);
     }
 

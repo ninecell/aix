@@ -12,7 +12,8 @@ namespace Aix.Analyzer;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class TaskRunAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly DiagnosticDescriptor Descriptor = Rules.TaskRun.ToDescriptor();
+    // 实验诊断只在验证检查范围时启用。
+    private static readonly DiagnosticDescriptor Descriptor = Rules.TaskRun.ToDescriptor(enabledByDefault: false);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Descriptor];
 
