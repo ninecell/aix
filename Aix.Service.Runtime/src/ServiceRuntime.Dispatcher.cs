@@ -2,9 +2,9 @@
 using Aix.Core.Reloading;
 using Proto;
 
-namespace Aix.Core.Runtime;
+namespace Aix.Service.Runtime;
 
-public partial class Runtime
+public partial class ServiceRuntime
 {
     // 找到这条消息的处理方法, 调用它; 有人在等回信, 就把返回值回给它。
     // 这里不接异常: 出错交给 ReceiveAsync 统一处理

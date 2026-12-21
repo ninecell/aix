@@ -1,9 +1,8 @@
-﻿using Aix.Core.Messaging;
-using Aix.Core.Service;
+﻿using Aix.Service.Messaging;
 
-namespace Aix.Core.Runtime;
+namespace Aix.Service.Runtime;
 
-public partial class Runtime
+public partial class ServiceRuntime
 {
     private bool _inited;
 

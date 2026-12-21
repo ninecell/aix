@@ -1,4 +1,4 @@
-﻿namespace Aix.Core.Messaging;
+﻿namespace Aix.Service.Messaging;
 
 // 框架内置请求
 

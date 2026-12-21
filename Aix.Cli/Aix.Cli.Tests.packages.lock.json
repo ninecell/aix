@@ -12,12 +12,6 @@
           "Microsoft.TestPlatform.TestHost": "18.10.1"
         }
       },
-      "System.Reflection.MetadataLoadContext": {
-        "type": "Direct",
-        "requested": "[10.0.0, )",
-        "resolved": "10.0.0",
-        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
-      },
       "xunit": {
         "type": "Direct",
         "requested": "[2.9.3, )",
@@ -101,20 +95,20 @@
       "aix": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[2026.12.15, )",
-          "Aix.Cmd": "[2026.12.15, )",
-          "Aix.Conf": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "Aix.Utils": "[2026.12.15, )",
-          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
+          "Aix.Alc": "[2026.12.21, )",
+          "Aix.Cmd": "[2026.12.21, )",
+          "Aix.Conf": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
+          "Aix.Utils": "[2026.12.21, )"
         }
       },
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "Aix.Utils": "[2026.12.15, )"
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
+          "Aix.Utils": "[2026.12.21, )",
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
       "aix.annos": {
@@ -146,6 +140,12 @@
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
         }
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
       },
       "Tomlyn": {
         "type": "CentralTransitive",

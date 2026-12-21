@@ -1,0 +1,69 @@
+using System.Collections;
+using System.Reflection;
+
+namespace Aix.Alc;
+
+// 一次扫描的只读类型集合。用 using 限定寿命，取出的类型也只能在快照有效期间使用。
+public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
+{
+    private MetadataLoadContext? _context;
+    private Type[]? _items;
+
+    internal TypeSnapshot(MetadataLoadContext context, Type[] items)
+    {
+        _context = context;
+        _items = items;
+    }
+
+    private Type[] Items => _items ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+
+    public int Count => Items.Length;
+    public Type this[int index] => Items[index];
+
+    // 匹配注解和判断继承关系时，比较的两端都要来自同一份快照的元数据上下文。
+    public Type Resolve<T>() => Resolve(typeof(T));
+
+    public Type Resolve(Type type)
+    {
+        var context = _context ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+        return context.LoadFromAssemblyName(type.Assembly.GetName()).GetType(type.FullName!, true)!;
+    }
+
+    // 结果是独立数组，修改数组不影响快照。
+    public Type[] FindAll(Func<Type, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return [.. this.Where(predicate)];
+    }
+
+    public IEnumerator<Type> GetEnumerator() => new Enumerator(this);
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    public void Dispose()
+    {
+        _items = null;
+        _context?.Dispose();
+        _context = null;
+    }
+
+    // 枚举器只保存位置，不在 Current 里另外保留一个已释放上下文的类型。
+    private sealed class Enumerator(TypeSnapshot snapshot) : IEnumerator<Type>
+    {
+        private int _index = -1;
+
+        public Type Current => (uint)_index < (uint)snapshot.Count
+            ? snapshot[_index]
+            : throw new InvalidOperationException("Enumerator is not positioned on a type.");
+        object IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            var count = snapshot.Count;
+            if (_index < count) _index++;
+            return _index < count;
+        }
+
+        public void Reset() => _index = -1;
+        public void Dispose() { }
+    }
+}

@@ -26,7 +26,7 @@
     <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
     <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
     <ProjectReference Include="..\Aix.Serilog\Aix.Serilog.csproj"/>
-    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
+    <ProjectReference Include="..\Aix.Service.Runtime\Aix.Service.Runtime.csproj"/>
   </ItemGroup>
 
 </Project>

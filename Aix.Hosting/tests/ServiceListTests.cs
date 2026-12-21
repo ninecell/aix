@@ -1,17 +1,17 @@
 using Xunit;
-using Aix.Core.Service;
+using Aix.Annos;
 using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
-// ServiceList.Add<T>:类型直装,kind 从 [Service] 特性读,补充走具名参数
+// ServiceList.Add<T>:类型直装,kind 从 [ServiceDescriptor] 特性读,补充走具名参数
 public class ServiceListTests
 {
     // 测试内嵌类不进任何 manifest,不会被装载扫描,只当特性载体用
-    [Service("test.Alpha")]
+    [ServiceDescriptor("test.Alpha")]
     private sealed class Alpha;
 
-    [Service("test.Beta")]
+    [ServiceDescriptor("test.Beta")]
     private sealed class Beta;
 
     private sealed class NotAService;

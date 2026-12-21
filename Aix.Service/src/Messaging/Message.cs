@@ -1,7 +1,7 @@
 ﻿using Aix.Core.Runtime;
 using Proto;
 
-namespace Aix.Core.Messaging;
+namespace Aix.Service.Messaging;
 
 public abstract class Message
 {

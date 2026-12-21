@@ -1,4 +1,3 @@
-using System.Reflection;
 using Aix.Alc;
 using Aix.Cli.Runtime;
 using Aix.Cmd;
@@ -100,41 +99,12 @@ internal static class Aix
     private static Dictionary<string, CommandInfo> DiscoverCommands()
     {
         // 扫描本次启动要加载的程序集，建立基本信息；部署有问题（同一个程序集带了不止一份等）直接报错，不启动
-        var metas = Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        var pool = metas.Select(m => m.Dll).Concat(Defaults.FrameworkAssemblies());
-        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(pool));
-
-        var commands = new Dictionary<string, CommandDeclaration>();
+        Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
         var problems = new List<string>();
-        foreach (var meta in metas)
-            ScanCommandsFromAssembly(mlc, meta, commands, problems);
-
-        return problems.Count > 0 ? throw new AssemblyScanException(problems) : Discover.BuildTree(commands);
-    }
-
-    // 读一个 dll 的类型交给 Discover:类型读不出来的 dll 记一条问题,不耽误别的 dll 继续扫
-    private static void ScanCommandsFromAssembly(MetadataLoadContext mlc, Metadata meta,
-        Dictionary<string, CommandDeclaration> commands, List<string> problems)
-    {
-        Type[] types;
-        try
-        {
-            using var stream = File.OpenRead(meta.Dll);
-            types = mlc.LoadFromStream(stream).GetTypes();
-        }
-        catch (ReflectionTypeLoadException e)
-        {
-            // 它的消息把每个加载失败的原因各占一行,这里取出来去重后压成一行
-            var reasons = e.LoaderExceptions.OfType<Exception>().Select(x => x.Message).Distinct();
-            problems.Add($"cannot load types of '{meta.Dll}': {string.Join("; ", reasons)}");
-            return;
-        }
-        catch (Exception e)
-        {
-            problems.Add($"cannot load types of '{meta.Dll}': {(e.InnerException ?? e).Message}");
-            return;
-        }
-
-        Discover.Scan(types, commands, problems);
+        var commands = new Dictionary<string, CommandDeclaration>();
+        using (var types = TypeScanner.Scan(problems: problems))
+            Discover.Scan(types, commands, problems);
+        if (problems.Count > 0) throw new AssemblyScanException(problems);
+        return Discover.BuildTree(commands);
     }
 }

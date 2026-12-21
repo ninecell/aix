@@ -1,64 +1,65 @@
 using Xunit;
-using Aix.Core.Service;
+using Aix.Annos;
+using Aix.Service;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
 // StartupOrder: 编排清单展开成启动顺序(依赖补全 + 累计权重排序 + 对账)
-// 登记表用内嵌 [Service] 类造:Meta.Resolve 只读特性,不进全局表
+// 用内嵌类型的声明构造排序输入，只读特性，不登记服务实例。
 public class StartupOrderTests
 {
     // 链:a → b → c
-    [Service("a", Depends = ["b"])] private sealed class A;
-    [Service("b", Depends = ["c"])] private sealed class B;
-    [Service("c")] private sealed class C;
+    [ServiceDescriptorAttribute("a", Depends = ["b"])] private sealed class A;
+    [ServiceDescriptorAttribute("b", Depends = ["c"])] private sealed class B;
+    [ServiceDescriptorAttribute("c")] private sealed class C;
 
     // 菱形:d → [e, f],e/f 都依赖 g
-    [Service("d", Depends = ["e", "f"])] private sealed class D;
-    [Service("e", Depends = ["g"])] private sealed class E;
-    [Service("f", Depends = ["g"])] private sealed class F;
-    [Service("g")] private sealed class G;
+    [ServiceDescriptorAttribute("d", Depends = ["e", "f"])] private sealed class D;
+    [ServiceDescriptorAttribute("e", Depends = ["g"])] private sealed class E;
+    [ServiceDescriptorAttribute("f", Depends = ["g"])] private sealed class F;
+    [ServiceDescriptorAttribute("g")] private sealed class G;
 
     // 最小依赖对:r 依赖 q
-    [Service("r", Depends = ["q"])] private sealed class R;
-    [Service("q")] private sealed class Q;
+    [ServiceDescriptorAttribute("r", Depends = ["q"])] private sealed class R;
+    [ServiceDescriptorAttribute("q")] private sealed class Q;
 
     // 互不相干的三个,z 声明大权重
-    [Service("x")] private sealed class X;
-    [Service("y")] private sealed class Y;
-    [Service("z", Weight = 9)] private sealed class Z;
+    [ServiceDescriptorAttribute("x")] private sealed class X;
+    [ServiceDescriptorAttribute("y")] private sealed class Y;
+    [ServiceDescriptorAttribute("z", Weight = 9)] private sealed class Z;
 
     // 声明的权重小于 1
-    [Service("w0", Weight = 0)] private sealed class W0;
+    [ServiceDescriptorAttribute("w0", Weight = 0)] private sealed class W0;
 
     // n 声明大权重
-    [Service("n", Weight = 9)] private sealed class N;
+    [ServiceDescriptorAttribute("n", Weight = 9)] private sealed class N;
 
     // m 依赖一个不存在的 kind
-    [Service("m", Depends = ["missing"])] private sealed class M;
+    [ServiceDescriptorAttribute("m", Depends = ["missing"])] private sealed class M;
 
     // p 依赖多实例 multi
-    [Service("p", Depends = ["multi"])] private sealed class P;
-    [Service("multi", Amount = 2)] private sealed class Multi;
+    [ServiceDescriptorAttribute("p", Depends = ["multi"])] private sealed class P;
+    [ServiceDescriptorAttribute("multi", Amount = 2)] private sealed class Multi;
 
     // 环:u → v → w → u
-    [Service("u", Depends = ["v"])] private sealed class U;
-    [Service("v", Depends = ["w"])] private sealed class V;
-    [Service("w", Depends = ["u"])] private sealed class W;
+    [ServiceDescriptorAttribute("u", Depends = ["v"])] private sealed class U;
+    [ServiceDescriptorAttribute("v", Depends = ["w"])] private sealed class V;
+    [ServiceDescriptorAttribute("w", Depends = ["u"])] private sealed class W;
 
     // 自依赖
-    [Service("s", Depends = ["s"])] private sealed class S;
+    [ServiceDescriptorAttribute("s", Depends = ["s"])] private sealed class S;
 
     // 重复依赖边
-    [Service("dd", Depends = ["q", "q"])] private sealed class Dd;
+    [ServiceDescriptorAttribute("dd", Depends = ["q", "q"])] private sealed class Dd;
 
-    private static Dictionary<string, Meta> Registry(params Type[] types)
+    private static Dictionary<string, ServiceDescriptor> Registry(params Type[] types)
     {
-        var registry = new Dictionary<string, Meta>();
+        var registry = new Dictionary<string, ServiceDescriptor>();
         foreach (var type in types)
         {
-            var meta = Meta.Resolve(type);
+            var meta = ServiceDescriptor.Resolve(type);
             // 撞 kind 当场报,别让被遮蔽的类以"not registered"的面目绕远
             if (!registry.TryAdd(meta.Kind, meta))
                 throw new Exception($"duplicate kind in test registry: {meta.Kind}");
@@ -275,7 +276,7 @@ public class StartupOrderTests
     [Fact]
     public void 展开条目_实例数声明值复写进输出条目()
     {
-        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [Service(Depends)] 进依赖补全):
+        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [ServiceDescriptorAttribute(Depends)] 进依赖补全):
         // 声明的 Amount = 2 复写进输出条目,表里照排,不回登记表查
         var order = StartupOrder.Expand([Entry("multi")], Registry(typeof(Multi)));
 

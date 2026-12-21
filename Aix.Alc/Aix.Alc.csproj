@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.Reflection.MetadataLoadContext"/>
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Aix.Alc.Tests"/>
     <InternalsVisibleTo Include="Aix.Cli.Tests"/>
   </ItemGroup>

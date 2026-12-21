@@ -10,7 +10,7 @@ namespace Aix.Demo.Services;
 // 用大种子权重让它最先起、最后停: 一轮失败后, 排在它后面的服务都已停掉退场,
 // 重试轮里 Reference.Exists 跳过已退场服务的分支(断点续停)也能被观察到。
 // 失败计数是本进程这一辈子的状态: 换版会换成新实例, 计数靠 [Stateful] 迁进新实例(不标就半途失忆)
-[Service("demo.BadStop", Conf = typeof(BadStopSection))]
+[ServiceDescriptor("demo.BadStop", Conf = typeof(BadStopSection))]
 public sealed class BadStop : ServiceBase
 {
     // 换版后不重跑 Init, 从配置读进来的阈值也要跟着迁, 不然换版后归零

@@ -23,16 +23,6 @@
         "resolved": "3.30.2",
         "contentHash": "Y2aOVLIt75yeeEWigg9V9YnjsEm53sADtLGq0gLhwaXpk3iu8tYSoauolyhenagA2sWno2TQ2WujI0HQd6s1Vw=="
       },
-      "MemoryPack.Core": {
-        "type": "Transitive",
-        "resolved": "1.21.4",
-        "contentHash": "6RszGorZ0ejNmp37ZcboPBMvvPCuNW2jlrdQfcs/lMzE5b3pmPF6hsm/laDc34hRlbAST1ZxaX/DvYu2DF5sBQ=="
-      },
-      "MemoryPack.Generator": {
-        "type": "Transitive",
-        "resolved": "1.21.4",
-        "contentHash": "g14EsSS85yn0lHTi0J9ivqlZMf09A2iI51fmI+0KkzIzyCbWOBWPi5mdaY7YWmXprk12aYh9u/qfWHQUYthlwg=="
-      },
       "Microsoft.Build.Tasks.Git": {
         "type": "Transitive",
         "resolved": "8.0.0",
@@ -83,9 +73,10 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "Aix.Utils": "[2026.12.15, )"
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
+          "Aix.Utils": "[2026.12.21, )",
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
       "aix.annos": {
@@ -100,16 +91,6 @@
           "Tomlyn": "[2.10.1, )"
         }
       },
-      "aix.core": {
-        "type": "Project",
-        "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Conf": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "MemoryPack": "[1.21.4, )",
-          "Proto.Actor": "[1.8.0, )"
-        }
-      },
       "aix.logging": {
         "type": "Project",
         "dependencies": {
@@ -119,8 +100,8 @@
       "aix.serilog": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
           "Serilog": "[4.4.0, )",
           "Serilog.Extensions.Logging": "[10.0.0, )",
           "Serilog.Sinks.Async": "[2.1.0, )",
@@ -128,18 +109,23 @@
           "Serilog.Sinks.File": "[7.0.0, )"
         }
       },
+      "aix.service": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Conf": "[2026.12.21, )"
+        }
+      },
+      "aix.service.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Alc": "[2026.12.21, )",
+          "Aix.Service": "[2026.12.21, )",
+          "Proto.Actor": "[1.8.0, )"
+        }
+      },
       "aix.utils": {
         "type": "Project"
-      },
-      "MemoryPack": {
-        "type": "CentralTransitive",
-        "requested": "[1.21.4, )",
-        "resolved": "1.21.4",
-        "contentHash": "wy3JTBNBsO8LfQcBvvYsWr3lm2Oakolrfu0UQ3oSJSEiD+7ye0GUhYTaXuYYBowqsXBXWD9gf2218ae0JRiYVQ==",
-        "dependencies": {
-          "MemoryPack.Core": "1.21.4",
-          "MemoryPack.Generator": "1.21.4"
-        }
       },
       "Microsoft.Extensions.Logging.Abstractions": {
         "type": "CentralTransitive",
@@ -203,6 +189,12 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
       },
       "Tomlyn": {
         "type": "CentralTransitive",

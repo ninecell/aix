@@ -1,9 +1,9 @@
 ﻿using Aix.Core.Reloading;
 using Aix.Core.Service;
 
-namespace Aix.Core.Runtime;
+namespace Aix.Service.Runtime;
 
-public partial class Runtime
+public partial class ServiceRuntime
 {
     // 热更流程：
     // 热更必须保证 所有服务都成功才算成功

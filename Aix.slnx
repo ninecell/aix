@@ -27,6 +27,14 @@
         <Project Path="Aix.Core/Aix.Core.csproj"/>
         <Project Path="Aix.Core/Aix.Core.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Service.Runtime/">
+        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.csproj"/>
+        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.Tests.csproj"/>
+    </Folder>
+    <Folder Name="/Aix.Service/">
+        <Project Path="Aix.Service/Aix.Service.csproj"/>
+        <Project Path="Aix.Service/Aix.Service.Tests.csproj"/>
+    </Folder>
     <Folder Name="/Aix.Alc/">
         <Project Path="Aix.Alc/Aix.Alc.csproj"/>
         <Project Path="Aix.Alc/Aix.Alc.Tests.csproj"/>

@@ -57,9 +57,10 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "Aix.Utils": "[2026.12.15, )"
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
+          "Aix.Utils": "[2026.12.21, )",
+          "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
       "aix.annos": {
@@ -77,9 +78,9 @@
       "aix.core": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Conf": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Conf": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
           "MemoryPack": "[1.21.4, )",
           "Proto.Actor": "[1.8.0, )"
         }
@@ -87,12 +88,12 @@
       "aix.hosting": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[2026.12.15, )",
-          "Aix.Cmd": "[2026.12.15, )",
-          "Aix.Conf": "[2026.12.15, )",
-          "Aix.Core": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
-          "Aix.Serilog": "[2026.12.15, )"
+          "Aix.Alc": "[2026.12.21, )",
+          "Aix.Cmd": "[2026.12.21, )",
+          "Aix.Conf": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
+          "Aix.Serilog": "[2026.12.21, )",
+          "Aix.Service.Runtime": "[2026.12.21, )"
         }
       },
       "aix.logging": {
@@ -104,13 +105,28 @@
       "aix.serilog": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.15, )",
-          "Aix.Logging": "[2026.12.15, )",
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.21, )",
           "Serilog": "[4.4.0, )",
           "Serilog.Extensions.Logging": "[10.0.0, )",
           "Serilog.Sinks.Async": "[2.1.0, )",
           "Serilog.Sinks.Console": "[6.1.1, )",
           "Serilog.Sinks.File": "[7.0.0, )"
+        }
+      },
+      "aix.service": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Annos": "[2026.12.21, )",
+          "Aix.Conf": "[2026.12.21, )"
+        }
+      },
+      "aix.service.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Aix.Alc": "[2026.12.21, )",
+          "Aix.Service": "[2026.12.21, )",
+          "Proto.Actor": "[1.8.0, )"
         }
       },
       "aix.utils": {
@@ -188,6 +204,12 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
       },
       "Tomlyn": {
         "type": "CentralTransitive",

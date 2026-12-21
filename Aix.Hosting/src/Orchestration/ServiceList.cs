@@ -1,4 +1,4 @@
-using Aix.Core.Service;
+using Aix.Service;
 
 namespace Aix.Hosting.Orchestration;
 
@@ -11,12 +11,12 @@ public sealed class ServiceList
 {
     private readonly List<ServiceEntry> _entries = [];
 
-    // 类型直装(services.AddSingleton<T> 同款形状):kind 从 [Service] 特性读,
+    // 类型直装(services.AddSingleton<T> 同款形状):kind 从 [ServiceDescriptor] 特性读,
     // 类改名/删类在编排器这边编译期就红;要条目级补充上具名参数。
     // 类型只在这次调用里经手,清单里落下的还是字符串,不钉业务程序集
     public void Add<T>(string[]? depends = null, long? weight = null)
     {
-        _entries.Add(new ServiceEntry(Meta.Resolve<T>().Kind) { Depends = depends, Weight = weight });
+        _entries.Add(new ServiceEntry(ServiceDescriptor.Resolve(typeof(T)).Kind) { Depends = depends, Weight = weight });
     }
 
     // 装条目(params + 隐式转换:纯字符串可以装一串)

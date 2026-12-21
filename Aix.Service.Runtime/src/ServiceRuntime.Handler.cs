@@ -1,13 +1,13 @@
 ﻿using System.Reflection;
 using System.Runtime.ExceptionServices;
-using Aix.Core.Messaging;
+using Aix.Service.Messaging;
 using Proto;
 
-namespace Aix.Core.Runtime;
+namespace Aix.Service.Runtime;
 
 // runtime request handler binding
 
-public partial class Runtime
+public partial class ServiceRuntime
 {
     // Request -> Method 对照表，用来支持根据 Request 类型来分发请求到具体函数
     // key: typeof(request), value: method of service instance

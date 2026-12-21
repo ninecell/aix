@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 服务运行时：让服务持续运行，负责消息的投递和回复，以及业务环境的创建和退役。 -->
+
+  <PropertyGroup>
+    <Description>Aix 服务运行时</Description>
+    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
+    <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
+    <NuGetLockFilePath>Aix.Service.Runtime.packages.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Proto.Actor"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aix.Service.Runtime.Tests"/>
+    <InternalsVisibleTo Include="Aix.Hosting"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
+    <ProjectReference Include="..\Aix.Service\Aix.Service.csproj"/>
+  </ItemGroup>
+
+</Project>

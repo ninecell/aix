@@ -1,40 +1,38 @@
 ﻿using Aix.Conf;
-using Aix.Core.Reloading;
-using Aix.Core.Service;
 using Proto;
 using ActorContext = Proto.IContext;
 
 // aix 框架与 proto.actor 的连接层。
 // 每个 `aix service` 在运行层面来看,都是由 `runtime` 来负责消息调度的
 
-namespace Aix.Core.Runtime;
+namespace Aix.Service.Runtime;
 
 // 注: 不能使用泛型类型 Runtime<T>
 // 否则框架层在创建具体 service 的 Runtime 实例时
 // 会将业务层的 service class 绑死在框架层的 runtime 实例
 // 从而导致 T 被框架层的 ALC 持有, 导致热更后无法释放 T
-public partial class Runtime : IActor
+public partial class ServiceRuntime : IActor
 {
     // 每个服务(Actor)的运行时上下文，被 Runtime 和 Service 实例同时持有
     // runtime 这边的是本体，service 那边的是为了写代码方便的一个引用
     // 在热更时，有一个步骤就是：使用新的 service 实例来替换老的 service 实例
     // 此时需要将 context 设置给新的 service 实例
-    private readonly Context _context;
+    private readonly IServiceContext _context;
 
     // 具体服务的实例对象
     // 在热更时,该对象会使用新的程序包中的类的实例, 替换 actor 中旧的实例
     // 因此 service 实例中的状态数据需要用专门的流程进行处理
     // 参见 ServiceBase 中的具体逻辑
     // 热更时要用新实例替换老实例
-    private ServiceBase _service;
+    private IService _service;
 
 
-    internal Runtime(string kind, Identity identity, ActorContext ctx)
+    internal ServiceRuntime(string kind, ServiceIdentity identity, ActorContext ctx)
     {
         if (!Meta.Get(kind, out var meta)) throw new Exception($"service {kind} not found.");
         Kind = kind;
         Identity = identity;
-        _context = new Context(kind, identity, ctx);
+        _context = new ServiceContext(kind, identity, ctx);
 
         (_service, _handlers) = SetupService(meta);
 
@@ -72,11 +70,11 @@ public partial class Runtime : IActor
     }
 
     // 设置当前 runtime 环境
-    private (ServiceBase, Dictionary<Type, Handler>) SetupService(Meta meta)
+    private (IService, Dictionary<Type, Handler>) SetupService(Meta meta)
     {
         var serviceClass = meta.Class;
         var handlers = BuildHandlers(serviceClass);
-        var service = (ServiceBase)Activator.CreateInstance(serviceClass)!;
+        var service = (IService)Activator.CreateInstance(serviceClass)!;
         service.Setup(_context);
         CheckConfig(meta, service);
         return (service, handlers);

@@ -1,4 +1,4 @@
-﻿namespace Aix.Core.Messaging;
+﻿namespace Aix.Service.Messaging;
 
 /// <summary>
 ///     调用别的服务没拿到结果时抛出：对方处理时出错、超时、对方不存在、回信类型不对，统一是这一种。

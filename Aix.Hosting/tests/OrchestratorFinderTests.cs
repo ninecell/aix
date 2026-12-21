@@ -1,107 +1,133 @@
-using Xunit;
+using System.Reflection;
+using System.Reflection.Emit;
+using Aix.Alc;
+using Aix.Annos;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Orchestration;
+using Xunit;
 
 namespace Aix.Hosting.Tests;
 
-// 本文件住在 Aix.Hosting.Tests 下,外层 Aix.Hosting 的 Orchestration 命名空间
-// 会把 using 进来的同名类型遮住(业务工程没这问题)。
-// 别名写在命名空间声明里面、用 global:: 限定,解析时抢先一步把类型顶回来
 using Orchestration = Aix.Hosting.Orchestration.Orchestration;
 
-// OrchestratorFinder: 在已装载程序集的类型里找编排器,有且只有一个
-// (从程序集取类型的那段由端到端测试覆盖,这里直测类型筛选规则)
-public class OrchestratorFinderTests
+public sealed class OrchestratorFinderTests : IDisposable
 {
-    private sealed class Good : IOrchestrator
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-orchestrator-");
+
+    public void Dispose() => _dir.Delete(true);
+
+    private enum Shape { Normal, Abstract, Generic, PrivateConstructor, Interface }
+
+    // 每个样例独立写成文件，测试直接走元数据扫描，不把样例装进执行环境。
+    private string Sample(string kind, Shape shape = Shape.Normal)
     {
-        public Orchestration Orchestrate()
-        {
-            return new Orchestration();
-        }
+        var name = $"Sample{Guid.NewGuid():N}";
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+        var module = assembly.DefineDynamicModule(name);
+        DefineOrchestrator(module, kind + ".Boot", shape);
+
+        var service = module.DefineType("Sample.Agent", TypeAttributes.Public, typeof(Aix.Service.Service));
+        service.DefineDefaultConstructor(MethodAttributes.Public);
+        var ctor = typeof(ServiceDescriptorAttribute).GetConstructor([typeof(string)])!;
+        service.SetCustomAttribute(new CustomAttributeBuilder(ctor, [kind]));
+        service.CreateType();
+        var file = Path.Combine(_dir.FullName, name + ".dll");
+        assembly.Save(file);
+        return file;
     }
 
-    private sealed class Another : IOrchestrator
+    private static void DefineOrchestrator(ModuleBuilder module, string name, Shape shape)
     {
-        public Orchestration Orchestrate()
+        if (shape == Shape.Interface)
         {
-            return new Orchestration();
+            module.DefineType(name, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
+                null, [typeof(IOrchestrator)]).CreateType();
+            return;
         }
+
+        var flags = TypeAttributes.Public;
+        if (shape == Shape.Abstract) flags |= TypeAttributes.Abstract;
+        var type = module.DefineType(name, flags, typeof(object), [typeof(IOrchestrator)]);
+        if (shape == Shape.Generic) type.DefineGenericParameters("T");
+        type.DefineDefaultConstructor(shape == Shape.PrivateConstructor ? MethodAttributes.Private : MethodAttributes.Public);
+        var method = type.DefineMethod(nameof(IOrchestrator.Orchestrate),
+            MethodAttributes.Public | MethodAttributes.Virtual, typeof(Orchestration), Type.EmptyTypes);
+        var il = method.GetILGenerator();
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Ret);
+        type.CreateType();
     }
 
-    private sealed class NoCtor : IOrchestrator
+    private static string Find(params string[] files)
     {
-        private NoCtor()
-        {
-        }
-
-        public Orchestration Orchestrate()
-        {
-            return new Orchestration();
-        }
-    }
-
-    private abstract class AbstractOne : IOrchestrator
-    {
-        public abstract Orchestration Orchestrate();
-    }
-
-    private sealed class Generic<T> : IOrchestrator
-    {
-        public Orchestration Orchestrate()
-        {
-            return new Orchestration();
-        }
+        using var types = TypeScanner.Scan(files);
+        return OrchestratorFinder.Find(types, files.ToHashSet()).FullName!;
     }
 
     [Fact]
-    public void 恰好一个_造出实例()
+    public void 编排器必须来自候选文件_不执行样例程序集()
     {
-        var orchestrator = OrchestratorFinder.Find([typeof(Good)]);
+        var file = Sample("test.App");
+        var builtin = Sample("test.Builtin");
+        using var types = TypeScanner.Scan([builtin, file, file]);
+        var entry = OrchestratorFinder.Find(types, new HashSet<string> { file });
+        Assert.Equal(file, entry.Assembly.Location);
+        Assert.Equal("test.App.Boot", entry.FullName);
+        foreach (var path in new[] { file, builtin })
+            Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(),
+                a => a.GetName().Name == Path.GetFileNameWithoutExtension(path));
+    }
 
-        Assert.IsType<Good>(orchestrator);
+    [Fact]
+    public void 同一份类型快照可以按不同候选范围独立查找编排器()
+    {
+        var file = Sample("test.App");
+        var other = Sample("test.Other");
+        using var types = TypeScanner.Scan([file, other]);
+        var candidates = new HashSet<string> { file };
+        var entry = OrchestratorFinder.Find(types, candidates);
+        Assert.Equal("test.App.Boot", entry.FullName);
+        var second = OrchestratorFinder.Find(types, new HashSet<string> { other });
+        Assert.Equal("test.Other.Boot", second.FullName);
+        Assert.Same(entry, OrchestratorFinder.Find(types, candidates));
     }
 
     [Fact]
     public void 一个都没有_报错()
     {
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(string), typeof(int)]));
-
+        var e = Assert.Throws<Exception>(() => Find());
         Assert.Contains("no IOrchestrator", e.Message);
     }
 
     [Fact]
     public void 两个_报错点名两边()
     {
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(Good), typeof(Another)]));
-
-        Assert.Contains(typeof(Good).FullName!, e.Message);
-        Assert.Contains(typeof(Another).FullName!, e.Message);
+        var e = Assert.Throws<Exception>(() => Find(Sample("First"), Sample("Second")));
+        Assert.Contains("First.Boot", e.Message);
+        Assert.Contains("Second.Boot", e.Message);
     }
 
     [Fact]
     public void 没有public无参构造_报错()
     {
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(NoCtor)]));
-
+        var file = Sample("test.App", Shape.PrivateConstructor);
+        var e = Assert.Throws<Exception>(() => Find(file));
         Assert.Contains("no public parameterless constructor", e.Message);
     }
 
     [Fact]
     public void 抽象类和接口不算数()
     {
-        // 只有抽象实现和接口本身时,一个都算不上
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(AbstractOne), typeof(IOrchestrator)]));
-
+        var files = new[] { Sample("abstract", Shape.Abstract), Sample("interface", Shape.Interface) };
+        var e = Assert.Throws<Exception>(() => Find(files));
         Assert.Contains("no IOrchestrator", e.Message);
     }
 
     [Fact]
     public void 开放泛型_报错()
     {
-        // 泛型编排器造不出实例,得报个明白话,不能漏到 Activator 抛反射细节
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find([typeof(Generic<>)]));
-
+        var file = Sample("test.App", Shape.Generic);
+        var e = Assert.Throws<Exception>(() => Find(file));
         Assert.Contains("closed type", e.Message);
     }
 }

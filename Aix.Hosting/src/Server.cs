@@ -6,6 +6,7 @@ using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
 using Aix.Logging;
 using Aix.Serilog;
+using Aix.Service.Runtime;
 
 namespace Aix.Hosting;
 
@@ -75,5 +76,4 @@ public sealed class Server(Context ctx) : Command(ctx)
         Prepare(basedir, name, Modes.Run, conf);
         throw new NotImplementedException();
     }
-
 }

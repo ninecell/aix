@@ -1,6 +1,6 @@
 ﻿using Proto;
 
-namespace Aix.Core.Messaging;
+namespace Aix.Service.Messaging;
 
 // 利用 proto.actor 的 header 构造 aix header
 

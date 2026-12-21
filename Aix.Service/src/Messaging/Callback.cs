@@ -1,4 +1,4 @@
-﻿namespace Aix.Core.Messaging;
+﻿namespace Aix.Service.Messaging;
 
 // callback function for async message call
 // usage:

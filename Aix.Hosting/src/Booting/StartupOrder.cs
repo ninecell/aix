@@ -1,4 +1,4 @@
-using Aix.Core.Service;
+using Aix.Service;
 using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Booting;
@@ -11,12 +11,12 @@ namespace Aix.Hosting.Booting;
 // 权重是启动顺序的唯一指标,依赖是形式上的声明(依赖图喂给权重算式):
 // 种子 ≥ 1 保证被依赖方的累计严格大于依赖方,所以按累计排,依赖天然在前。
 // 成环是数据错误,算权重时当场报
-// 纯函数:登记表(Discover 的结果)由调用方传入,函数自己不碰全局 Meta 表
+// 只读本次服务发现的结果，不依赖全局登记表。
 internal static class StartupOrder
 {
     internal static List<ServiceEntry> Expand(
         IReadOnlyList<ServiceEntry> entries,
-        IReadOnlyDictionary<string, Meta> registry)
+        IDictionary<string, ServiceDescriptor> registry)
     {
         var listed = Listed(entries);
         var deps = Deps(listed, registry);
@@ -98,7 +98,7 @@ internal static class StartupOrder
     // 顺路对账:kind 不在登记表、依赖不在登记表、依赖了非单例,都在这报
     private static Dictionary<string, string[]> Deps(
         Dictionary<string, ServiceEntry> listed,
-        IReadOnlyDictionary<string, Meta> registry)
+        IDictionary<string, ServiceDescriptor> registry)
     {
         var deps = new Dictionary<string, string[]>();
         var queue = new Queue<(string Kind, string By)>();
@@ -160,7 +160,7 @@ internal static class StartupOrder
     // 递归深度上限 = 最长被依赖链,现实量级无虞,数千级长链才需要换迭代写法
     private static Dictionary<string, long> Weights(
         Dictionary<string, string[]> deps,
-        IReadOnlyDictionary<string, Meta> registry,
+        IDictionary<string, ServiceDescriptor> registry,
         Dictionary<string, ServiceEntry> listed,
         Dictionary<string, List<string>> dependents)
     {
