@@ -2,10 +2,10 @@
 
   <!-- L0 纯净库：不依赖 Proto.* / Aix.*；各组件引用它写日志。
        接口是 Microsoft.Extensions.Logging 的 ILogger（本包给 ILogger 加短名方法），
-       内置同步控制台输出；服务端等运行时把自己的输出实例（如 Serilog）作为参数传给 Logger.Config。 -->
+       内置同步控制台输出；服务端等运行时把自己的输出实例（如 Serilog）作为参数传给 LoggerFactory.Config。 -->
 
   <PropertyGroup>
-    <Description>Aix 日志：给 ILogger 加 Debug/Info/Warn/Error 短名方法、级别控制、模板统计与内置控制台输出，外部输出实例作为参数传给 Logger.Config</Description>
+    <Description>Aix 日志：给 ILogger 加 Debug/Info/Warn/Error 短名方法、级别控制、模板统计与内置控制台输出，外部输出实例作为参数传给 LoggerFactory.Config</Description>
     <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->

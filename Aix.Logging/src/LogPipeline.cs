@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Aix.Logging;
 
 // 一次配置生效的完整输出管道：包含校验过的级别表、模板登记簿与底层 ILoggerProvider。
-// 每次 Logger.Config 或 Logger.Dispose 都会建一条新管道替换旧管道，GatedLogger 比对管道引用即可自动切换。
+// 每次 LoggerFactory.Config 或 LoggerFactory.Dispose 都会建一条新管道替换旧管道，GatedLogger 比对管道引用即可自动切换。
 internal sealed class LogPipeline : IDisposable
 {
     private readonly ILoggerProvider _provider;
@@ -75,8 +75,8 @@ internal sealed class LogPipeline : IDisposable
         return parsed;
     }
 
-    // 出厂默认控制台管道自用的配置：只输出控制台、Info 及以上、用 Logger.DefaultTemplate 当行格式，
-    // 保证调用 Logger.Config 之前和之后的日志行格式连续
+    // 出厂默认控制台管道自用的配置：只输出控制台、Info 及以上、用 LoggerFactory.DefaultTemplate 当行格式，
+    // 保证调用 LoggerFactory.Config 之前和之后的日志行格式连续
     private sealed class ConsoleDefaultOptions : ILoggerOptions
     {
         public static readonly ConsoleDefaultOptions Instance = new();
@@ -85,7 +85,7 @@ internal sealed class LogPipeline : IDisposable
 
         public bool Console => true;
 
-        public string Template => Logger.DefaultTemplate;
+        public string Template => LoggerFactory.DefaultTemplate;
 
         public FileOptions File { get; } = new();
     }

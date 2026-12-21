@@ -5,12 +5,12 @@ namespace Aix.Logging;
 /// <summary>
 /// 包在真正写日志的 logger 前面的级别闸门：先查级别表，不够级别的当场返回，连日志对象都不生成。
 /// 管道和级别表都没变时，解析结果缓存在手里，每条日志判断级别就是一次管道引用比对、一次版本号比对和一次枚举比较。
-/// 当 <see cref="Logger.Config"/> 或 <see cref="Logger.Dispose"/> 切换输出管道时，已有实例会自动切到新管道的
+/// 当 <see cref="LoggerFactory.Config"/> 或 <see cref="LoggerFactory.Dispose"/> 切换输出管道时，已有实例会自动切到新管道的
 /// 底层 logger 和级别表，调用方缓存的 <see cref="ILogger"/> 字段无需重新获取。
 /// 顺带在这里记各模板的账：模板串藏在 state 的 {OriginalFormat} 里，过得了级别闸门的才计数；
 /// 输出模板配了 {MessageTemplate} 再把模板串挂成日志属性（要推一个 scope，没配就不掏这份钱）。
 /// </summary>
-internal sealed class GatedLogger(string name, LogFactory owner) : ILogger
+internal sealed class GatedLogger(string name) : ILogger
 {
     private State? _state;
 
@@ -45,7 +45,7 @@ internal sealed class GatedLogger(string name, LogFactory owner) : ILogger
 
     private State Resolve()
     {
-        var pipeline = owner.Pipeline;
+        var pipeline = LoggerFactory.Pipeline;
         var current = Volatile.Read(ref _state);
         if (current is not null
             && ReferenceEquals(current.Pipeline, pipeline)

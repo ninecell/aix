@@ -6,7 +6,7 @@ namespace Aix.Logging;
 /// <summary>
 /// 模板登记簿：按消息模板串计数。模板串就是日志的身份（xis 那边 md5(格式串) 的等价物，
 /// 这里直接用原文，还能拿它 grep 回代码），按量优化日志（删哪条、调哪个级别）时哪句模板吵一目了然。
-/// GatedLogger 每放行一条日志就把它的模板带过来 +1。每条日志管道一份，随管道建（Logger.Config 切换管道后从头计数）。
+/// GatedLogger 每放行一条日志就把它的模板带过来 +1。每条日志管道一份，随管道建（LoggerFactory.Config 切换管道后从头计数）。
 /// 同时记着各模板的 {MessageTemplate} 属性值，供输出模板渲染用（桥不自带这个字段，靠推 scope 补上）。
 /// </summary>
 internal sealed class TemplateRegistry(bool wantsMessageTemplate)

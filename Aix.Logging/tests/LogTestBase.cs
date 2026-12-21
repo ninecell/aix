@@ -4,7 +4,7 @@ using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-// Logger 门面和 Console.Out 都是进程级共享状态，关闭并行防止不同测试类互相串扰
+// LoggerFactory和 Console.Out 都是进程级共享状态，关闭并行防止不同测试类互相串扰
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Logging.Tests;
@@ -94,13 +94,12 @@ internal sealed class CapturingProvider : ILoggerProvider
     }
 }
 
-internal static class TestFactory
+// xUnit 每个用例创建一个测试实例，即使用例失败也会释放，避免配置、级别和模板统计影响下一例。
+public abstract class LogTestBase : IDisposable
 {
-    public static LogFactory Create(ILoggerOptions options, ILoggerProvider? provider = null)
+    public void Dispose()
     {
-        var factory = new LogFactory();
-        factory.Config(options, provider);
-        return factory;
+        LoggerFactory.Dispose();
     }
 }
 

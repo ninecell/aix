@@ -2,9 +2,9 @@
 
 aix 的日志库。全仓库统一用它写日志：拿 `ILogger` 用短名方法（`Debug/Info/Warn/Error`），只依赖 `Microsoft.Extensions.Logging.Abstractions`，不引入任何具体日志框架。
 
-库本身出厂自带内置控制台输出（`Info` 及以上，支持 `template` 行格式，不写文件），没调 `Logger.Config` 时也能 `Logger.Create` 和写日志；`Logger.Config` 切换到正式管道后，之前已经缓存成字段的 `ILogger` 会自动切过去，无需重新获取。需要异步队列与滚动文件输出时，把外部实现的实例（服务端为 `Aix.Serilog` 包的 `SerilogProvider`）作为第二个参数传给 `Logger.Config`。
+库本身出厂自带内置控制台输出（`Info` 及以上，支持 `template` 行格式，不写文件），没调 `LoggerFactory.Config` 时也能 `LoggerFactory.Create` 和写日志；`LoggerFactory.Config` 切换到正式管道后，之前已经缓存成字段的 `ILogger` 会自动切过去，无需重新获取。需要异步队列与滚动文件输出时，把外部实现的实例（服务端为 `Aix.Serilog` 包的 `SerilogProvider`）作为第二个参数传给 `LoggerFactory.Config`。
 
-用法两步：**启动时 `Logger.Config` 建一次（要换输出实现就同时传入它的实例）→ 各处 `Logger.Create` 按名字拿 logger 用短名写**。
+用法两步：**启动时 `LoggerFactory.Config` 建一次（要换输出实现就同时传入它的实例）→ 各处 `LoggerFactory.Create` 按名字拿 logger 用短名写**。
 
 ## 1. 配置（node.toml 的 [logging] 段）
 
@@ -36,30 +36,30 @@ using Aix.Serilog;
 
 Configure.TryGet<LoggerSection>(out var section);
 var logging = section ?? LoggerSection.Default;    // [logging] 段没写就用全默认
-Logger.Config(logging, new SerilogProvider(logging));   // 第二个参数是输出实现实例；不传就用内置控制台
+LoggerFactory.Config(logging, new SerilogProvider(logging));   // 第二个参数是输出实现实例；不传就用内置控制台
 
-// ……运行期全进程各处 Logger.Create("Game.Lobby") 按名字拿 logger……
+// ……运行期全进程各处 LoggerFactory.Create("Game.Lobby") 按名字拿 logger……
 
-Logger.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，门面退回默认控制台态
+LoggerFactory.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，恢复默认控制台输出
 ```
 
-`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `Logger.DefaultTemplate`，配置前后的输出格式连续）；Serilog 输出实现在 `Aix.Serilog`，启动时 `Logger.Config(logging, new SerilogProvider(logging))`，`aix server start` 已内置这一步。
+`LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `LoggerFactory.DefaultTemplate`，配置前后的输出格式连续）；Serilog 输出实现在 `Aix.Serilog`，启动时 `LoggerFactory.Config(logging, new SerilogProvider(logging))`，`aix server start` 已内置这一步。
 
 不经过 `Aix.Hosting` 的进程：
 
-- 只写控制台：直接调用 `Logger.Create` 就能输出（默认控制台、`Info` 及以上），也可以自己实现 `ILoggerOptions` 传给 `Logger.Config` 调整级别或行格式。内置控制台实现不支持写文件，配置了 `file.path` 会直接抛出 `NotSupportedException`。
-- 要 Serilog 的控制台/文件输出：引用 `Aix.Serilog`，`Logger.Config(options, new SerilogProvider(options))`。
-- 换自定义输出实现：实现 `ILoggerProvider`，把实例传给 `Logger.Config(options, provider)`。实例从此归 `Logger` 所有：`Logger.Config` 没接住（抛错）时当场释放，接住了随 `Logger.Dispose` 释放。
+- 只写控制台：直接调用 `LoggerFactory.Create` 就能输出（默认控制台、`Info` 及以上），也可以自己实现 `ILoggerOptions` 传给 `LoggerFactory.Config` 调整级别或行格式。内置控制台实现不支持写文件，配置了 `file.path` 会直接抛出 `NotSupportedException`。
+- 要 Serilog 的控制台/文件输出：引用 `Aix.Serilog`，`LoggerFactory.Config(options, new SerilogProvider(options))`。
+- 换自定义输出实现：实现 `ILoggerProvider`，把实例传给 `LoggerFactory.Config(options, provider)`。实例从此归 `LoggerFactory` 所有：`LoggerFactory.Config` 没接住（抛错）时当场释放，接住了随 `LoggerFactory.Dispose` 释放。
 
 ## 3. 写日志（业务/组件代码）
 
 ```csharp
 using Aix.Logging;                          // 短名方法在这里
-using Microsoft.Extensions.Logging;
+using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 public sealed class LobbyService
 {
-    private readonly ILogger _log = Logger.Create("Game.Lobby");   // 拿一次存成字段，名字跟着组件走
+    private readonly ILogger _log = LoggerFactory.Create("Game.Lobby");   // 拿一次存成字段，名字跟着组件走
 
     public void Enter(long playerId)
     {
@@ -82,7 +82,7 @@ public sealed class LobbyService
 消息模板就是这条日志的"身份"（和 xis 那边给格式串算 md5 当签名是一个用途）：
 
 - 输出模板里配了 `{MessageTemplate}`，模板原文随行输出，从日志行直接看出这行是哪句模板写的；
-- `Logger.TemplateStats()` 列出各模板从当前管道启用以来写了多少条（多的在前）——按量优化日志（删哪条、调哪个级别）时看它；级别没开被拦下的不计。
+- `LoggerFactory.TemplateStats()` 列出各模板从当前管道启用以来写了多少条（多的在前）——按量优化日志（删哪条、调哪个级别）时看它；级别没开被拦下的不计。
 
 所以别把消息用 `$"..."` 拼好整句传进来——每条都成了独一份的"模板"，统计就废了；变化的部分写成占位符，值走参数。
 
@@ -195,14 +195,14 @@ default = "info"
 ```
 
 ```csharp
-Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
+LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
 ```
 
 改每行长什么样（时间格式、字段增减）配 `template`，见「时间戳与输出格式」。
 
 ## 时间戳与输出格式
 
-不配 `template` 时，每行日志用默认格式（原文定义在 `Logger.DefaultTemplate`，`LoggerSection.Template` 直接引用它）：
+不配 `template` 时，每行日志用默认格式（原文定义在 `LoggerFactory.DefaultTemplate`，`LoggerSection.Template` 直接引用它）：
 
 ```
 2026.1214.0930.05123 [INF] Game.Lobby: player 1001 entered
@@ -226,7 +226,7 @@ template = "{Timestamp:yyyy.MMdd.HHmm.ssffffff} [{Level:u3}] {SourceContext}: {M
 | `{Message:l}` | 消息 | `:l` 表示参数值不转义、按原文输出，写消息模板时一般都带上 |
 | `{Exception}` | 异常堆栈 | 没有异常时为空，所以可以常驻模板 |
 | `{NewLine}` | 换行 | 结尾要自己带，控制台和文件都**不会**自动换行，漏了整篇日志会挤成一行 |
-| `{MessageTemplate}` | 模板原文 | 这条日志的消息模板（如 `actor {Id} entered`），即日志的"身份"——配了它，行内容和 `Logger.TemplateStats()` 的账能对上；每行会多推一次 scope，没这个需求别配。参数名别起成 `MessageTemplate`，会撞名 |
+| `{MessageTemplate}` | 模板原文 | 这条日志的消息模板（如 `actor {Id} entered`），即日志的"身份"——配了它，行内容和 `LoggerFactory.TemplateStats()` 的账能对上；每行会多推一次 scope，没这个需求别配。参数名别起成 `MessageTemplate`，会撞名 |
 | 其他任何名字 | 这条日志的事件属性 | 来自消息模板里的参数名，如消息写 `"player {Id} entered"`，模板里就能用 `{Id}`；这条日志没有的属性渲染成空 |
 
 内置控制台实现按上述同一套规则渲染模板，与 Serilog 的边界差异：`{Message}` 直接走 `Microsoft.Extensions.Logging` 的格式化器（字符串参数不加引号，也不解析 `@`/`$` 解构前缀），不支持业务经 `BeginScope` 挂入的额外属性，也不支持 Serilog 专有字段（`UtcTimestamp`、`Properties`、`TraceId`、`SpanId`），遇到时按缺失属性渲染为空且不补齐对齐空格。
@@ -238,14 +238,14 @@ template = "{Timestamp:yyyy.MMdd.HHmm.ssffffff} [{Level:u3}] {SourceContext}: {M
 
 ## 运行时调整级别
 
-级别在建工厂时读一次配置当初始值，之后可以在线改，改完下一次日志调用立即生效——不用重启、不用重建 logger，业务手里存着的 logger 字段全部继续有效：
+`LoggerFactory.Config` 从配置读取初始级别。之后可以在线调整，下一次写日志就生效，不用重启，也不用重新获取 logger：
 
 ```csharp
-Logger.SetLevel(Level.Debug);                       // 全局默认
-Logger.SetLevel("Game", Level.Debug);               // 所有 Game.* 类别
-Logger.SetLevel("Game.Room.room-5", Level.Trace);   // 只这一个实例
-Logger.ClearLevel("Game.Room.room-5");              // 删掉这条运行时条目，回落到 node.toml
-Level level = Logger.GetLevel("Game.Lobby");        // 查当前生效的级别
+LoggerFactory.SetLevel(Level.Debug);                       // 全局默认
+LoggerFactory.SetLevel("Game", Level.Debug);               // 所有 Game.* 类别
+LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 只这一个实例
+LoggerFactory.ClearLevel("Game.Room.room-5");              // 删掉这条运行时条目，回落到 node.toml
+Level level = LoggerFactory.GetLevel("Game.Lobby");        // 查当前生效的级别
 ```
 
 规则与 [logging.level] 完全同一套：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），类别名不分大小写，都没有的用默认。所以**按实例调不需要单独的机制**——实例 logger 的名字里带上实例号（如 `Game.Room.room-5`），针对它加条目就是最长的那个，只影响它自己。
@@ -255,5 +255,5 @@ Level level = Logger.GetLevel("Game.Lobby");        // 查当前生效的级别
 - 全局默认不能设成 `Level.None`（等于全关），传了直接抛错；要静音某一类，就对那个类别名设 None。
 - 生效范围是本进程。要全集群调同一个服务，得由 Aix.Hosting 的管理命令广播到各节点（待建）。
 - 重启后回到 node.toml，运行时的改动不持久化。
-- 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `Logger.Create("Game.Room.room-5")` 就能用。
+- 实例 logger 的自动创建与清理（服务实例激活时拿、钝化时还）由 Aix.Core 接入时补上；在那之前手动 `LoggerFactory.Create("Game.Room.room-5")` 就能用。
 

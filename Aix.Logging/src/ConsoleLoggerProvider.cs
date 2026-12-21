@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace Aix.Logging;
 
 // 内置控制台日志实现：同步按 options.Template 写到标准输出，零外部依赖。
-// Logger.Config 没传输出实现时用它；不负责写文件，配了 file.path 直接拒绝。
+// LoggerFactory.Config 没传输出实现时用它；不负责写文件，配了 file.path 直接拒绝。
 internal sealed class ConsoleLoggerProvider : ILoggerProvider
 {
     private readonly bool _enabled;
@@ -16,7 +16,7 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
         if (!string.IsNullOrEmpty(options.File.Path))
             throw new NotSupportedException(
                 $"Built-in console logger does not support file output (file.path = \"{options.File.Path}\"). " +
-                "Pass a file-capable logger provider to Logger.Config.");
+                "Pass a file-capable logger provider to LoggerFactory.Config.");
 
         _enabled = options.Console;
         _template = OutputTemplate.Parse(options.Template);

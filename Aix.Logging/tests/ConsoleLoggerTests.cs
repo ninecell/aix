@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-public sealed class ConsoleLoggerTests
+public sealed class ConsoleLoggerTests : LogTestBase
 {
     private static readonly DateTimeOffset FixedTimestamp = new(2026, 12, 14, 9, 30, 5, 123, TimeSpan.Zero);
 
@@ -20,8 +20,8 @@ public sealed class ConsoleLoggerTests
 
         return ConsoleCapture.Run(() =>
         {
-            using var factory = TestFactory.Create(options);
-            write(factory.CreateLogger("Game.Lobby"));
+            LoggerFactory.Config(options);
+            write(LoggerFactory.Create("Game.Lobby"));
         });
     }
 
@@ -86,7 +86,7 @@ public sealed class ConsoleLoggerTests
         // 末段是秒和毫秒连写：06 秒 789 毫秒 → 06789
         Assert.Equal(
             "2026.1214.1545.06789 [INF] Game.Lobby: hello default" + Environment.NewLine,
-            OutputTemplate.Parse(Logger.DefaultTemplate).Render(in entry));
+            OutputTemplate.Parse(LoggerFactory.DefaultTemplate).Render(in entry));
     }
 
     [Fact]
@@ -249,8 +249,8 @@ public sealed class ConsoleLoggerTests
     {
         var output = ConsoleCapture.Run(() =>
         {
-            using var factory = TestFactory.Create(new TestOptions { Console = false });
-            factory.CreateLogger("Game").Info("silent");
+            LoggerFactory.Config(new TestOptions { Console = false });
+            LoggerFactory.Create("Game").Info("silent");
         });
 
         Assert.Equal("", output);
@@ -265,7 +265,7 @@ public sealed class ConsoleLoggerTests
             File = new FileOptions { Path = "logs/game-.log" }
         };
 
-        var ex = Assert.Throws<NotSupportedException>(() => TestFactory.Create(options));
+        var ex = Assert.Throws<NotSupportedException>(() => LoggerFactory.Config(options));
         Assert.Contains("file.path", ex.Message);
     }
 
@@ -277,7 +277,7 @@ public sealed class ConsoleLoggerTests
 
         var output = ConsoleCapture.Run(() =>
         {
-            using var factory = TestFactory.Create(new TestOptions
+            LoggerFactory.Config(new TestOptions
             {
                 Console = true,
                 Template = "{SourceContext}:{Message:l}{NewLine}"
@@ -286,7 +286,7 @@ public sealed class ConsoleLoggerTests
             var threads = new List<Thread>();
             for (var w = 0; w < writers; w++)
             {
-                var logger = factory.CreateLogger($"W{w}");
+                var logger = LoggerFactory.Create($"W{w}");
                 var id = w;
                 var t = new Thread(() =>
                 {

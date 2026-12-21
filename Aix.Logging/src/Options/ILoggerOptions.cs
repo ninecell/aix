@@ -4,7 +4,7 @@ namespace Aix.Logging.Options;
 /// 日志配置的形状：哪些级别的日志要写、要不要输出到控制台、写不写文件、每行日志长什么样。
 /// 接口只定形状，不给默认值——本库是底层库，只消费调用方传进来的配置，不为配置默认值负责；
 /// 配置默认值的唯一一份在调用方的实现（服务端是 Aix.Hosting 的 LoggerSection），配置文件里对应 [logging] 段。
-/// 唯一的例外是默认行格式的原文：Logger.Config 之前的出厂默认控制台输出也要有格式，所以它放在 Logger.DefaultTemplate。
+/// 唯一的例外是默认行格式的原文：LoggerFactory.Config 之前的出厂默认控制台输出也要有格式，所以它放在 LoggerFactory.DefaultTemplate。
 /// </summary>
 public interface ILoggerOptions
 {
@@ -19,7 +19,7 @@ public interface ILoggerOptions
 
     /// <summary>
     /// 每行日志的格式（控制台与文件共用一个）。必须包含 {Message}（区分大小写，{Message:l} 这样带格式、{Message,-20} 这样带对齐宽度的也算）；
-    /// 留空或全是空白也不行——要用默认格式，调用方给的配置里就保持默认值（Logger.DefaultTemplate）。
+    /// 留空或全是空白也不行——要用默认格式，调用方给的配置里就保持默认值（LoggerFactory.DefaultTemplate）。
     /// </summary>
     string Template { get; }
 
