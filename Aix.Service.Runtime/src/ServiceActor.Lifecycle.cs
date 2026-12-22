@@ -2,7 +2,7 @@
 
 namespace Aix.Service.Runtime;
 
-public partial class ServiceRuntime
+public partial class ServiceActor
 {
     private bool _inited;
 
@@ -18,12 +18,12 @@ public partial class ServiceRuntime
         {
             var resp = await _service.Init(request);
             _inited = true;
-            _context.Self.Send(new StartRequest());
+            _serviceContext.Self.Send(new StartRequest());
             return resp;
         }
         catch (Exception e)
         {
-            _context.Self.Send(new ExitRequest());
+            _serviceContext.Self.Send(new ExitRequest());
             throw new Exception($"Failed to init service {Kind}.{Identity}", e);
         }
     }
@@ -47,7 +47,7 @@ public partial class ServiceRuntime
         {
             var resp = await _service.Stop(request);
             _stopping = true;
-            _context.Self.Send(new ExitRequest());
+            _serviceContext.Self.Send(new ExitRequest());
             return resp;
         }
         catch (Exception e)
@@ -66,16 +66,16 @@ public partial class ServiceRuntime
         }
         catch (Exception e)
         {
-            _context.Warn(e, "exit service failed");
+            _serviceContext.Warn(e, "exit service failed");
         }
         finally
         {
-            var actor = _context.ActorContext;
+            var actor = _serviceContext.ActorContext;
             // 不能换 StopAsync: 它等"真的死掉", 而真死要等本条消息(ExitRequest)处理完才轮到,
             // 本条正在这里等 = 永远等不完(死锁)。在 actor 外面停别人的时候才用 StopAsync
             // ReSharper disable once MethodHasAsyncOverload
             actor.Stop(actor.Self);
-            Reference.Remove(_context.Kind, _context.Identity, actor.Self);
+            Reference.Remove(_serviceContext.Kind, _serviceContext.Identity, actor.Self);
         }
 
         return null;

@@ -104,7 +104,7 @@ internal static partial class Discover
                 $"command '{name}' ({type.FullName}) does not inherit from Command");
         var ok = type.GetConstructors().Any(c =>
             c.GetParameters() is { Length: 1 } ps
-            && ps[0].ParameterType.FullName == typeof(Context).FullName);
+            && ps[0].ParameterType.FullName == typeof(CommandContext).FullName);
         if (!ok)
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) must have a public constructor taking a Context");

@@ -3,16 +3,16 @@ using System.Collections.Immutable;
 namespace Aix.Cmd;
 
 // 一次调用的只读输入。参数按传入顺序原样保留。
-public class Context
+public class CommandContext
 {
-    public Context(string[] args)
+    public CommandContext(string[]? args)
     {
         ArgumentNullException.ThrowIfNull(args);
         Args = [.. args];
         Commands = Cmd.Commands.All;
     }
 
-    public Context(string[] args, Dictionary<string, CommandInfo> commands) : this(args)
+    public CommandContext(string[] args, Dictionary<string, CommandInfo> commands) : this(args)
     {
         Commands = commands.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase);
     }

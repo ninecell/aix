@@ -7,6 +7,8 @@ namespace Aix.Alc;
 public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
 {
     private MetadataLoadContext? _context;
+
+    // 所有 Type 都来自 MetadataLoadContext（MLC），不是真实运行时程序集中的 Type
     private Type[]? _items;
 
     internal TypeSnapshot(MetadataLoadContext context, Type[] items)
@@ -21,7 +23,10 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     public Type this[int index] => Items[index];
 
     // 匹配注解和判断继承关系时，比较的两端都要来自同一份快照的元数据上下文。
-    public Type Resolve<T>() => Resolve(typeof(T));
+    public Type Resolve<T>()
+    {
+        return Resolve(typeof(T));
+    }
 
     public Type Resolve(Type type)
     {
@@ -36,8 +41,15 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         return [.. this.Where(predicate)];
     }
 
-    public IEnumerator<Type> GetEnumerator() => new Enumerator(this);
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public IEnumerator<Type> GetEnumerator()
+    {
+        return new Enumerator(this);
+    }
+
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     public void Dispose()
     {
@@ -54,6 +66,7 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         public Type Current => (uint)_index < (uint)snapshot.Count
             ? snapshot[_index]
             : throw new InvalidOperationException("Enumerator is not positioned on a type.");
+
         object IEnumerator.Current => Current;
 
         public bool MoveNext()
@@ -63,7 +76,13 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
             return _index < count;
         }
 
-        public void Reset() => _index = -1;
-        public void Dispose() { }
+        public void Reset()
+        {
+            _index = -1;
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }

@@ -39,15 +39,13 @@ public static partial class Logo
     /// 字符画混进去就脏了);环境能显示彩色时,笔画按随机挑的一套渐变从左到右着色,笔画之间的空隙保持终端默认色;
     /// 不能显示彩色时(设置了 NO_COLOR 环境变量)原样输出。
     /// </summary>
-    public static void Print()
+    public static string? Render()
     {
         // 重定向时不打:logo 是给人看的装饰,重定向出去的 stdout 是给脚本读的数据
-        if (Console.IsOutputRedirected) return;
+        if (Console.IsOutputRedirected) return null;
 
         PrepareConsole();
-        Command.WriteLine();
-        Command.WriteLine(CanColor() ? Colorize(Plain, PickColors()) : Plain);
-        Command.WriteLine();
+        return CanColor() ? Colorize(Plain, PickColors()) : Plain;
     }
 
     // 随机挑一套渐变,按字符画最宽那一行的列数铺开

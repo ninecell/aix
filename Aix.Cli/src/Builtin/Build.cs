@@ -2,10 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Xml;
-using Aix.Cli.Runtime;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Builtin;
 
 // build 方法的参数列表
 [Options]
@@ -17,7 +17,7 @@ internal sealed record BuildOptions(
     string[]? Property = null);
 
 [Command("build", Desc = "build C# project/solution.", Extensible = false)]
-internal sealed class Build(Context ctx) : Command(ctx)
+internal sealed class Build(CommandContext ctx) : Command(ctx)
 {
     [Action(Default = true)]
     public async Task<int> Run(BuildOptions options)
@@ -29,7 +29,7 @@ internal sealed class Build(Context ctx) : Command(ctx)
         }
         catch (UsageException e)
         {
-            throw new CommandUsageException(e.Message, Context.Commands["build"]);
+            throw new CommandUsageException(e.Message, CommandContext.Commands["build"]);
         }
 
         if (StartFromPath(process) is { } startError)
@@ -75,6 +75,7 @@ internal sealed class Build(Context ctx) : Command(ctx)
                 firstFailure ??= $"cannot start dotnet '{file}': {reason}";
             }
         }
+
         return firstFailure ?? notFound;
     }
 
@@ -94,8 +95,8 @@ internal sealed class Build(Context ctx) : Command(ctx)
 
     private static bool IsMissingPathError(int error, bool windows)
     {
-        const int fileNotFound = 2;   // ERROR_FILE_NOT_FOUND / ENOENT
-        const int pathNotFound = 3;   // ERROR_PATH_NOT_FOUND
+        const int fileNotFound = 2; // ERROR_FILE_NOT_FOUND / ENOENT
+        const int pathNotFound = 3; // ERROR_PATH_NOT_FOUND
         const int notADirectory = 20; // ENOTDIR
         return error == fileNotFound || error == (windows ? pathNotFound : notADirectory);
     }
@@ -104,8 +105,8 @@ internal sealed class Build(Context ctx) : Command(ctx)
     private static bool IsPathTooLongError(int error)
     {
         const int filenameExcedRange = 206; // ERROR_FILENAME_EXCED_RANGE
-        const int linuxNameTooLong = 36;    // ENAMETOOLONG
-        const int bsdNameTooLong = 63;      // ENAMETOOLONG on macOS / FreeBSD
+        const int linuxNameTooLong = 36; // ENAMETOOLONG
+        const int bsdNameTooLong = 63; // ENAMETOOLONG on macOS / FreeBSD
         if (OperatingSystem.IsWindows()) return error == filenameExcedRange;
         if (OperatingSystem.IsLinux()) return error == linuxNameTooLong;
         return (OperatingSystem.IsMacOS() || OperatingSystem.IsFreeBSD()) && error == bsdNameTooLong;
@@ -113,11 +114,11 @@ internal sealed class Build(Context ctx) : Command(ctx)
 
     private static string? CandidateFailure(int error, bool windows)
     {
-        const int accessDenied = 5;       // ERROR_ACCESS_DENIED
-        const int badExeFormat = 193;     // ERROR_BAD_EXE_FORMAT
+        const int accessDenied = 5; // ERROR_ACCESS_DENIED
+        const int badExeFormat = 193; // ERROR_BAD_EXE_FORMAT
         const int machineTypeMismatch = 216; // ERROR_EXE_MACHINE_TYPE_MISMATCH
-        const int permissionDenied = 13;  // EACCES
-        const int execFormatError = 8;    // ENOEXEC
+        const int permissionDenied = 13; // EACCES
+        const int execFormatError = 8; // ENOEXEC
         if (error == (windows ? accessDenied : permissionDenied)) return "permission denied";
         var invalidFormat = windows ? error is badExeFormat or machineTypeMismatch : error == execFormatError;
         if (invalidFormat) return "invalid executable format";

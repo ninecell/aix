@@ -16,7 +16,7 @@ public class AdminTests
     [Fact]
     public async Task 命令行_未给节点名或命令时本地拒绝()
     {
-        var admin = new Commands.Admin(new Context([]));
+        var admin = new Commands.Admin(new CommandContext([]));
         var error = await Assert.ThrowsAsync<UsageException>(() => admin.Run(["player", "list"]));
         Assert.Equal("expected --name=<node> before the admin command", error.Message);
         error = await Assert.ThrowsAsync<UsageException>(() => admin.Run(["--name=demo"]));
@@ -36,6 +36,7 @@ public class AdminTests
                 Started.TrySetResult();
                 await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
             }
+
             return new AdminResponse(false, "details") { ExitCode = 7, Output = string.Join('|', request.Args) };
         }
     }
@@ -55,7 +56,8 @@ public class AdminTests
         {
             server.Start();
             await CheckProtocol(client);
-            using var response = await client.PostAsJsonAsync("/", new { args = new[] { "a b", "", "--id=7", "--id=9" } });
+            using var response =
+                await client.PostAsJsonAsync("/", new { args = new[] { "a b", "", "--id=7", "--id=9" } });
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var result = await response.Content.ReadFromJsonAsync<AdminResponse>();
             Assert.NotNull(result);
@@ -77,6 +79,7 @@ public class AdminTests
             await server.Stop().WaitAsync(TimeSpan.FromSeconds(5));
             await target.Stop("test");
         }
+
         using var next = new HttpListener();
         next.Prefixes.Add($"http://127.0.0.1:{port}/");
         next.Start();
@@ -124,9 +127,11 @@ public class AdminTests
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, plain.StatusCode);
         foreach (var body in new[] { "{", "{}", "{\"args\":[]}", "{\"args\":[null]}", "{\"args\":[1]}" })
         {
-            using var response = await client.PostAsync("/", new StringContent(body, Encoding.UTF8, "application/json"));
+            using var response =
+                await client.PostAsync("/", new StringContent(body, Encoding.UTF8, "application/json"));
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+
         using var large = await client.PostAsJsonAsync("/", new { args = new[] { new string('x', 65537) } });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
     }

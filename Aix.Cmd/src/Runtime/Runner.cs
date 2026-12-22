@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 
-namespace Aix.Cmd;
+namespace Aix.Cmd.Runtime;
 
 // 执行器按命令行顺序选定命令和动作，再加载程序集、构造实例、绑定参数并调用。
 // 扫描侧交过来的只有 CommandInfo 里的 AsmName、Classname 等字符串,不带扫描时的 Type/Assembly 对象
@@ -11,7 +11,8 @@ internal static partial class CommandRunner
     private const string HelpCommand = "help";
 
     // 路径必须是连续的前缀；选定动作以后再也不拿输入去查子命令或动作名。
-    internal static async Task<int> Execute(Context ctx, Func<CommandInfo, Assembly> resolve, CommandInfo? parent = null)
+    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, Assembly> resolve,
+        CommandInfo? parent = null)
     {
         var index = 0;
         var cmd = FindCommand(ctx, parent, ref index);
@@ -31,7 +32,7 @@ internal static partial class CommandRunner
 
     // 从命令行输入的一堆参数中，查找 [Command]
     // 如: aix server start --name=game
-    private static CommandInfo FindCommand(Context ctx, CommandInfo? parent, ref int index)
+    private static CommandInfo FindCommand(CommandContext ctx, CommandInfo? parent, ref int index)
     {
         var input = ctx.Args;
         if (parent is not null && input.Count == 0)
@@ -68,7 +69,7 @@ internal static partial class CommandRunner
         return cmd.Children.FirstOrDefault(sub => string.Equals(sub.Name, name, NoCase));
     }
 
-    private static ActionInfo PickAction(CommandInfo cmd, Context ctx, ref int index)
+    private static ActionInfo PickAction(CommandInfo cmd, CommandContext ctx, ref int index)
     {
         // 命令本身已经唯一确定默认动作；后面的词全是输入，即使恰好与方法同名。
         if (cmd.IsSole) return cmd.Actions[0];
@@ -84,6 +85,7 @@ internal static partial class CommandRunner
             index++;
             return action;
         }
+
         if (cmd.ForwardChildren) return RequireDefaultAction(cmd);
         var message = cmd.Children.Count == 0
             ? $"unknown action '{nextWord}' for command '{cmd.Path}'"
@@ -107,12 +109,12 @@ internal static partial class CommandRunner
         return word.StartsWith("--", StringComparison.Ordinal);
     }
 
-    private static Command CreateInstance(CommandInfo cmd, Context ctx, Assembly asm)
+    private static Command CreateInstance(CommandInfo cmd, CommandContext ctx, Assembly asm)
     {
         var type = asm.GetType(cmd.Classname) ??
                    throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
-            null, [typeof(Context)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
+            null, [typeof(CommandContext)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 

@@ -8,11 +8,11 @@ using Aix.Logging;
 using Aix.Serilog;
 using Aix.Service.Runtime;
 
-namespace Aix.Hosting;
+namespace Aix.Hosting.Commands;
 
 [Command("server", Desc = "server control")]
 // ReSharper disable once ClassNeverInstantiated.Global
-public sealed class Server(Context ctx) : Command(ctx)
+public sealed class Server(CommandContext ctx) : Command(ctx)
 {
     internal static string ResolveBasedir()
     {

@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Aix.Core;
 using Aix.Service.Messaging;
 using Proto;
 
@@ -7,7 +8,7 @@ namespace Aix.Service.Runtime;
 
 // runtime request handler binding
 
-public partial class ServiceRuntime
+public partial class ServiceActor
 {
     // Request -> Method 对照表，用来支持根据 Request 类型来分发请求到具体函数
     // key: typeof(request), value: method of service instance
@@ -82,12 +83,11 @@ public partial class ServiceRuntime
     }
 
     // 调用 handler 方法
-    private async Task<Response?> Invoke(IContext actorContext, Request request)
+    private async Task<IResponse?> Invoke(IContext actorContext, IRequest request)
     {
         var requestType = request.GetType();
         if (!_handlers.TryGetValue(requestType, out var handler))
             throw new Exception($"no handler found for {requestType}");
-
 
         var sender = actorContext.Sender;
         var responseType = handler.Result;
@@ -111,7 +111,7 @@ public partial class ServiceRuntime
 
         var task = (Task)raw;
         await task;
-        return (Response?)handler.Result?.GetValue(task);
+        return (IResponse?)handler.Result?.GetValue(task);
     }
 
     // 一条表目:方法本体 + 缓存好的 Task<T>.Result 属性(派发是热路径,别每条消息再 GetProperty)

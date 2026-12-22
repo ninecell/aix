@@ -1,5 +1,5 @@
 using Aix.Alc;
-using Aix.Annos;
+using Aix.Core;
 using Aix.Conf;
 
 namespace Aix.Service.Runtime;
@@ -23,6 +23,7 @@ internal static class ServiceDiscovery
             throw new Exception($"Duplicate service kind '{descriptor.Kind}': " +
                                 $"{old.AssemblyName}:{old.ClassName} and {descriptor.AssemblyName}:{descriptor.ClassName}");
         }
+
         return descriptors.AsReadOnly();
     }
 

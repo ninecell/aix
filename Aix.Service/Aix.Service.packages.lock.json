@@ -28,17 +28,14 @@
         "resolved": "8.0.0",
         "contentHash": "dk9JPxTCIevS75HyEQ0E4OVAFhB2N+V9ShCXf8Q6FkUQZDkgLI12y679Nym1YqsiSysuQskT7Z+6nUf3yab6Vw=="
       },
-      "aix.annos": {
-        "type": "Project"
-      },
-      "aix.cmd": {
-        "type": "Project"
-      },
       "aix.conf": {
         "type": "Project",
         "dependencies": {
           "Tomlyn": "[2.10.1, )"
         }
+      },
+      "aix.core": {
+        "type": "Project"
       },
       "Tomlyn": {
         "type": "CentralTransitive",

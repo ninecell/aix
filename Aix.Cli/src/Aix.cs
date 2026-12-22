@@ -1,14 +1,12 @@
 using Aix.Alc;
 using Aix.Cli.Runtime;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 
 namespace Aix.Cli;
 
-// aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块，
-// 按开头的裸词分发（命令名后可以逐级跟子命令名），help/version 也是其中两条普通命令。
-// Run 负责准备和兜底：自加载 aix.dll 里的命令，扫描部署目录，再把本次命令表和输入交给 Context，
-// 然后交给 Runner：逐词吃头下钻到命令/子命令 → 挑动作 → 创建 → 绑参数 → 执行，输出经 Command.WriteError 写到控制台；
-// 过程中抛出的用法错、运行错都回到 Run 里，收口成一行错误和退出码。
+// aix 命令行工具的入口：扫描脚下目录与 exe 旁目录的 [Command] 模块
+// aix 程序集将由 dotnet 直接启动，所以该程序集将被 Default ALC 持有, 不可热更
 internal static class Aix
 {
     private const string DebugEnv = "AIX_DEBUG";
@@ -24,33 +22,30 @@ internal static class Aix
     // aix help server start (help 自己解释目标路径，最后一段可以是动作)
     public static Task<int> Main(string[] args)
     {
-        Logo.Print();
-        return Run(args);
-    }
+        var logo = Logo.Render();
+        if (logo != null) CommandOutput.WriteLine(logo);
 
-    internal static async Task<int> Run(string[] args)
-    {
         try
         {
             var ctx = CreateContext(args);
-            return await Runner.Execute(ctx);
+            return CommandRunner.Execute(ctx);
         }
         catch (UsageException e)
         {
             // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
-            // 经 Command.WriteError 写 stderr——输出不依赖 Context
+            // 经 Command.WriteError 写 stderr
             if (e is CommandUsageException { Command: var cmd })
             {
-                Command.WriteError(
+                CommandOutput.WriteError(
                     $"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
-                Command.WriteError(Usage.Build(cmd, ProgramName));
+                CommandOutput.WriteError(Usage.Build(cmd, ProgramName));
             }
             else
             {
-                Command.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help'");
+                CommandOutput.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help'");
             }
 
-            return Command.Invalid;
+            return Task.FromResult(Command.Invalid);
         }
         catch (Exception e)
         {
@@ -66,17 +61,18 @@ internal static class Aix
                     ? e.Message
                     : $"{e.GetType().Name}: {e.Message}";
             foreach (var line in text.Split('\n'))
-                Command.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
-            return Command.Error;
+                CommandOutput.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
+            return Task.FromResult(Command.Error);
         }
     }
 
-    internal static Context CreateContext(string[] args)
+
+    internal static CommandContext CreateContext(string[] args)
     {
         var roots = SelfLoad();
         Discover.Merge(roots, DiscoverCommands());
-        Cmd.Commands.Publish(roots);
-        return new Context(args);
+        Commands.Publish(roots);
+        return new CommandContext(args);
     }
 
     // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
@@ -103,8 +99,12 @@ internal static class Aix
         var problems = new List<string>();
         var commands = new Dictionary<string, CommandDeclaration>();
         using (var types = TypeScanner.Scan(problems: problems))
+        {
             Discover.Scan(types, commands, problems);
-        if (problems.Count > 0) throw new AssemblyScanException(problems);
-        return Discover.BuildTree(commands);
+        }
+
+        return problems.Count > 0
+            ? throw new AssemblyScanException(problems)
+            : Discover.BuildTree(commands);
     }
 }

@@ -5,7 +5,7 @@ using Aix.Hosting.Commands;
 namespace Aix.Demo.Commands;
 
 [Command("player", Parent = typeof(Admin), Desc = "demo player commands")]
-public sealed class Player(Context ctx) : Command(ctx)
+public sealed class Player(CommandContext ctx) : Command(ctx)
 {
     [Action("list demo players")]
     public int List(int limit = 10, string[]? name = null)

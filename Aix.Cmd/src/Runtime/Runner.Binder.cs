@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Reflection;
 
-namespace Aix.Cmd;
+namespace Aix.Cmd.Runtime;
 
 internal static partial class CommandRunner
 {
     // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
     // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
-    private static object?[] BindArguments(CommandInfo cmd, ActionInfo action, MethodInfo method, IEnumerable<string> tail)
+    private static object?[] BindArguments(CommandInfo cmd, ActionInfo action, MethodInfo method,
+        IEnumerable<string> tail)
     {
         var options = ParseOptions(cmd, tail);
         var ctor = Params.OptionsConstructor(method);
@@ -26,23 +27,15 @@ internal static partial class CommandRunner
         {
             var p = parameters[i];
             if (p.Name is { } name && options.Remove(name, out var values))
-            {
                 args[i] = Convert(cmd, p, values);
-            }
             else if (p.HasDefaultValue)
-            {
                 args[i] = p.DefaultValue;
-            }
             else if (p.ParameterType.IsArray)
-            {
                 // 数组没给 = 空数组:值都在重复键里,没有"缺一个值"的形态
                 args[i] = Array.CreateInstance(p.ParameterType.GetElementType()!, 0);
-            }
             else
-            {
                 throw new CommandUsageException(
                     $"missing required option --{Params.OptionName(p)} for '{Scope(cmd, action)}'", cmd);
-            }
         }
 
         if (options.Count != 0)
@@ -65,6 +58,7 @@ internal static partial class CommandRunner
                 options.Add(key, values = []);
             values.Add(pos < 0 ? "true" : arg[(pos + 1)..]);
         }
+
         return options;
     }
 
@@ -104,7 +98,8 @@ internal static partial class CommandRunner
             var hit = names.FirstOrDefault(n => string.Equals(n, raw, StringComparison.OrdinalIgnoreCase));
             if (hit is null)
                 throw new CommandUsageException(
-                    $"invalid value '{raw}' for option --{Params.OptionName(p)} (expected: {string.Join("|", names)})", cmd);
+                    $"invalid value '{raw}' for option --{Params.OptionName(p)} (expected: {string.Join("|", names)})",
+                    cmd);
             return Enum.Parse(t, hit);
         }
 

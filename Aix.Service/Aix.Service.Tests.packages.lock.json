@@ -87,24 +87,20 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "aix.annos": {
-        "type": "Project"
-      },
-      "aix.cmd": {
-        "type": "Project"
-      },
       "aix.conf": {
         "type": "Project",
         "dependencies": {
           "Tomlyn": "[2.10.1, )"
         }
       },
+      "aix.core": {
+        "type": "Project"
+      },
       "aix.service": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.18, )",
-          "Aix.Cmd": "[2026.12.18, )",
-          "Aix.Conf": "[2026.12.18, )"
+          "Aix.Conf": "[2026.12.22, )",
+          "Aix.Core": "[2026.12.22, )"
         }
       },
       "Tomlyn": {

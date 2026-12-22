@@ -24,5 +24,5 @@ public interface IServiceReference
 
     void Send(IRequest request);
 
-    Task<T> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse;
+    Task<T?> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse;
 }

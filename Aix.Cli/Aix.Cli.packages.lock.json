@@ -46,7 +46,10 @@
         "type": "Project"
       },
       "aix.cmd": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Aix.Alc": "[2026.12.21, )"
+        }
       },
       "aix.conf": {
         "type": "Project",

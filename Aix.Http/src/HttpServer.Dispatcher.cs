@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Collections.Specialized;
+using System.Net;
 using Aix.Core;
 using Aix.Logging;
 
@@ -92,8 +93,8 @@ public partial class HttpServer
             Method = request.HttpMethod,
             RawUrl = request.RawUrl,
             Path = request.Url.AbsolutePath,
-            Query = new(request.QueryString),
-            Headers = new(request.Headers),
+            Query = new NameValueCollection(request.QueryString),
+            Headers = new NameValueCollection(request.Headers),
             // 每个循环会复用 buffer，不能让后一个请求覆盖服务仍在使用的原文。
             Body = buffer.AsSpan(0, count).ToArray()
         };

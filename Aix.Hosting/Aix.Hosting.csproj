@@ -24,6 +24,8 @@
     <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
     <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj" Private="false"/>
     <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
+    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
+    <ProjectReference Include="..\Aix.Http\Aix.Http.csproj"/>
     <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
     <ProjectReference Include="..\Aix.Serilog\Aix.Serilog.csproj"/>
     <ProjectReference Include="..\Aix.Service.Runtime\Aix.Service.Runtime.csproj"/>

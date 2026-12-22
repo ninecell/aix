@@ -18,6 +18,7 @@ public class StopRequest : Request<StopResponse>, ILifecycleRequest
 
 public class ExitRequest : Request<ExitResponse>, ILifecycleRequest;
 
+// TODO: 使用优先消息
 public class AdminRequest : Request<AdminResponse>
 {
     // 每个词单独传递，保留空格、空字符串和重复选项。

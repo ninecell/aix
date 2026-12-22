@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Aix.Core;
 using Aix.Service.Messaging;
 
 // ReSharper disable UnusedMember.Global
@@ -11,10 +12,8 @@ namespace Aix.Service;
 // 1. 将所有业务数据放在 StateStore 中,框架会自动处理 state store 中的数据
 // 2. 用 [Stateful] 标记需要保留的字段或属性, 由框架来处理(顺序号不能变)
 
-public abstract partial class Service : IService
+public abstract partial class Service
 {
-    #region hot-reload methods
-
     // 将老服务对象的状态数据，迁移到新的服务对象
     // 业务系统可以重写该方法来做自定义的迁移
     // param: serviceClass: 服务类的新版本，在热更时指的就是新加载的程序集中的类
@@ -29,12 +28,9 @@ public abstract partial class Service : IService
         return newOne;
     }
 
-    #endregion
-
 
     public void Setup(IServiceContext ctx)
     {
-        Kind = ctx.Kind;
         Identity = ctx.Identity;
         Context = ctx;
     }
@@ -72,10 +68,5 @@ public abstract partial class Service : IService
     public virtual Task<Response?> Exit(ExitRequest request)
     {
         return Task.FromResult<Response?>(null);
-    }
-
-    public virtual Task<AdminResponse> Reload(AdminRequest request)
-    {
-        return Task.FromResult(new AdminResponse(true));
     }
 }

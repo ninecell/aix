@@ -1,6 +1,8 @@
-﻿namespace Aix.Service.Messaging;
+﻿using Aix.Core;
 
-public abstract class Response(bool ok) : IMessage
+namespace Aix.Service.Messaging;
+
+public abstract class Response(bool ok) : IResponse
 {
     public bool Ok { get; } = ok;
 }

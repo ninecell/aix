@@ -1,4 +1,6 @@
-﻿namespace Aix.Service.Messaging;
+﻿using Aix.Core;
+
+namespace Aix.Service.Messaging;
 
 // 优先消息的标记，没有其他用途。
 // 消息类实现了它，这条消息就进目标服务的优先队列：服务取下一条消息时先看优先队列，
@@ -13,7 +15,7 @@ public interface IPriorityRequest;
 // 生命周期请求也是优先消息，所以继承上面的标记
 internal interface ILifecycleRequest : IPriorityRequest;
 
-public abstract class Request : IMessage
+public abstract class Request : IRequest
 {
     // 这条消息是不是框架自己的生命周期命令
     internal bool IsLifecycleRequest()

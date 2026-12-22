@@ -1,58 +1,73 @@
-﻿using System.Reflection;
+﻿using System.Net;
+using System.Reflection;
+using System.Text.Json;
 using Aix.Alc;
 using Aix.Cmd;
-using Aix.Core.Messaging;
-using Aix.Core.Reloading;
-using Aix.Core.Service;
-using Aix.Hosting.Admin;
+using Aix.Cmd.Runtime;
+using Aix.Core;
 using Aix.Hosting.Configs;
+using Aix.Http;
+using Aix.Service.Messaging;
 
 namespace Aix.Hosting.Builtin;
 
-[Service("Aix.AdminConsole", Conf = typeof(NodeSection))]
-public class AdminConsole : ServiceBase
+using Service = Service.Service;
+
+[ServiceDescriptor("Aix.AdminConsole", Conf = typeof(NodeSection))]
+public class AdminConsole : Service
 {
     private HttpServer? _server;
 
-    protected override Task<InitResponse> Init(InitRequest request)
+    public override Task<InitResponse> Init(InitRequest request)
     {
         GetConfig(out NodeSection? config);
         if (config is null) throw new Exception("config not found, section: [node]");
-
-        var server = new HttpServer(config.AdminPort, Context.Self);
-        server.Start();
-        _server = server;
+        var options = new ServerOption { Port = config.AdminPort };
+        _server = new HttpServer(options);
+        _server.Start(Context.Self);
         return Task.FromResult(new InitResponse(true));
     }
 
     // HTTP 只传命令词。只允许从启动时发现的 admin 子命令开始查找，不允许退回普通命令。
-    public async Task<AdminResponse> Admin(AdminRequest request)
+    public async Task<HttpResponse> Admin(HttpRequest request)
     {
-        if (_server is null || !_server.TryBegin(request))
-            return new AdminResponse(false, "admin request expired or server stopped");
-        var admin = Cmd.Commands.Get("admin");
-        if (admin is null) return new AdminResponse(false, "admin commands are not available");
+        return await Execute(request);
+    }
 
-        using var output = new CommandOutput();
+    public override async Task<StopResponse> Stop(StopRequest request)
+    {
+        if (_server is not null) await _server.Stop();
+        return new StopResponse(true);
+    }
+
+
+    private static async Task<HttpResponse> Execute(HttpRequest request)
+    {
+        // request.Body 类似: ["player", "kickoff", "--id=1", "--id=2", "--timeout=3"]
+        // 参考: Commands/Admin.cs: Send()
+        var args = JsonSerializer.Deserialize<string[]>(request.Body);
+        var admin = Cmd.Commands.Get("admin");
+        if (admin is null)
+            return new HttpResponse(HttpStatusCode.InternalServerError)
+                .WithBody("admin commands are not available");
+
         int code;
         try
         {
-            var ctx = new Cmd.Context(request.Args);
+            var ctx = new CommandContext(args);
+            // TODO: 不能只返回 code，要将内容返回过来
             code = await CommandRunner.Execute(ctx, ResolveAssembly, admin);
         }
         catch (UsageException e)
         {
-            Command.WriteError(e.Message);
-            code = Command.Invalid;
+            return new HttpResponse(HttpStatusCode.BadRequest).WithBody(e.Message);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Context.Error(e, "admin command failed");
-            Command.WriteError("admin command failed");
-            code = Command.Error;
+            return new HttpResponse(HttpStatusCode.InternalServerError).WithBody(e.Message);
         }
-        var (text, error) = output.Finish();
-        return new AdminResponse(code == Command.Ok, error) { ExitCode = code, Output = text };
+
+        return new HttpResponse().WithBody(code);
     }
 
     private static Assembly ResolveAssembly(CommandInfo cmd)
@@ -60,17 +75,5 @@ public class AdminConsole : ServiceBase
         // 部署目录里可能还有其它节点的命令，不能因为一次请求就把它们加载进当前节点。
         return Assemblies.Get(cmd.AsmName)
                ?? throw new UsageException($"command '{cmd.Path}' is not loaded on this node");
-    }
-
-    protected override Task<ReloadResponse> Reload(ReloadRequest request)
-    {
-        // TODO: 处理 HttpServer 的热更
-        return Task.FromResult(new ReloadResponse(true));
-    }
-
-    protected override async Task<StopResponse> Stop(StopRequest request)
-    {
-        if (_server is not null) await _server.Stop();
-        return new StopResponse(true);
     }
 }

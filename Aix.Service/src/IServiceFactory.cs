@@ -1,6 +1,10 @@
-﻿namespace Aix.Service;
+﻿using Aix.Core;
+
+namespace Aix.Service;
 
 public interface IServiceFactory
 {
-    IServiceReference New(string kind, ServiceIdentity? identity = null);
+    IServiceReference New(IServiceIdentity identity);
+
+    IServiceReference? GetReference(IServiceIdentity identity);
 }

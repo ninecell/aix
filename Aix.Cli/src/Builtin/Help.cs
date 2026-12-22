@@ -1,18 +1,19 @@
 using Aix.Cmd;
 using Aix.Cli.Runtime;
+using Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Commands;
+namespace Aix.Cli.Builtin;
 
 // help 也是普通命令:走同一条扫描-分发管线,清单从本次启动的命令表生成
 [Command("help", Desc = "print this usage", Extensible = false)]
-internal sealed class Help(Context ctx) : Command(ctx)
+internal sealed class Help(CommandContext ctx) : Command(ctx)
 {
     [Action("""
-        Give path segments as words or as --commands=name, in order.
+            Give path segments as words or as --commands=name, in order.
 
-        Options:
-          --commands  command names (string[], optional, repeatable)
-        """, Default = true, Raw = true)]
+            Options:
+              --commands  command names (string[], optional, repeatable)
+            """, Default = true, Raw = true)]
     public Task<int> ShowUsage(string[] args)
     {
         return args.Length == 0 ? ListAll() : ShowOne(ParsePath(args));
@@ -33,9 +34,9 @@ internal sealed class Help(Context ctx) : Command(ctx)
             var equals = arg.IndexOf('=');
             var option = equals < 0 ? arg : arg[..equals];
             if (!string.Equals(option, "--commands", StringComparison.OrdinalIgnoreCase))
-                throw new CommandUsageException($"unknown option {option} for 'help'", Context.Commands["help"]);
+                throw new CommandUsageException($"unknown option {option} for 'help'", CommandContext.Commands["help"]);
             if (equals < 0)
-                throw new CommandUsageException("expected --commands=name", Context.Commands["help"]);
+                throw new CommandUsageException("expected --commands=name", CommandContext.Commands["help"]);
             path[i] = arg[(equals + 1)..];
         }
 
@@ -49,11 +50,11 @@ internal sealed class Help(Context ctx) : Command(ctx)
         WriteLine("Commands:");
         // 列宽 = 全表最宽名字 + 两格空隙(名字恰好占满列宽也留得出空隙),
         // 垫宽按显示列算(CJK/全角占 2 列),中英文混排不错位
-        var width = Context.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
+        var width = CommandContext.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
         // 按名字排序输出:Dictionary 的遍历顺序不稳定(字符串哈希每进程随机),不排的话每次输出都不一样。
         // 只列根命令,子命令住父节点的用法页里
         foreach (var cmd in
-                 Context.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
+                 CommandContext.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
         {
             var subs = cmd.Children.Count > 0
                 ? $" (subs: {string.Join(", ", cmd.Children.Select(s => s.Name))})"
@@ -92,7 +93,7 @@ internal sealed class Help(Context ctx) : Command(ctx)
     // 子命令与动作名不许同名(建树时已拦),同一段是子命令还是动作没有歧义
     private (CommandInfo Cmd, ActionInfo? Action)? Find(string[] commands)
     {
-        if (!Context.Commands.TryGetValue(commands[0], out var cmd)) return null;
+        if (!CommandContext.Commands.TryGetValue(commands[0], out var cmd)) return null;
         for (var i = 1; i < commands.Length; i++)
         {
             var sub = cmd.Children.FirstOrDefault(s =>

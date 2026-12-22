@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Aix.Alc;
 using Aix.Cli;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 using Xunit;
 
 // 这些测试共享进程级的状态(程序集名册、工作目录、环境变量、控制台流),
@@ -41,8 +42,10 @@ public partial class AixTests : IDisposable
     }
 
     // 默认从测试输出目录启动，不依赖测试运行器的工作目录，也不会递归扫进整个仓库。
-    private static Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args) =>
-        RunIn(AppContext.BaseDirectory, args);
+    private static Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args)
+    {
+        return RunIn(AppContext.BaseDirectory, args);
+    }
 
     // 扫描一个进程只许做一次(启动时): 每次跑之前清场, 相当于一次新的启动
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir, params string[] args)
@@ -216,7 +219,8 @@ public partial class AixTests : IDisposable
         Assert.Contains("flag=True ratio=0.5 colors=", stdout);
 
         // float 按不变文化解析;枚举数组走重复键,每个值按名字绑(大小写不敏感)
-        var (code2, out2, err2) = await Run("shape-demo", "--flag=false", "--ratio=0.25", "--colors=red", "--colors=BLUE");
+        var (code2, out2, err2) =
+            await Run("shape-demo", "--flag=false", "--ratio=0.25", "--colors=red", "--colors=BLUE");
         Assert.Equal(0, code2);
         Assert.Empty(err2);
         Assert.Contains("flag=False ratio=0.25 colors=Red,Blue", out2);
@@ -277,7 +281,8 @@ public partial class AixTests : IDisposable
         Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
         // 多动作命令的报错带动作名消歧
-        Assert.Contains("aix: missing required option --userid for 'start-demo Kickoff', try 'aix help start-demo'", stderr);
+        Assert.Contains("aix: missing required option --userid for 'start-demo Kickoff', try 'aix help start-demo'",
+            stderr);
     }
 
     [Fact]
@@ -292,7 +297,8 @@ public partial class AixTests : IDisposable
         var (code2, out2, err2) = await Run("start-demo", "--nope=1");
         Assert.Equal(2, code2);
         Assert.Empty(out2);
-        Assert.StartsWith($"aix: unknown option --nope for 'start-demo', try 'aix help start-demo'{Environment.NewLine}", err2);
+        Assert.StartsWith(
+            $"aix: unknown option --nope for 'start-demo', try 'aix help start-demo'{Environment.NewLine}", err2);
 
         // --help 不做保留选项(用户拍板"够用就行",help 命令已覆盖):没人认领就按 unknown option 报
         var (code3, _, err3) = await Run("start-demo", "--help");
@@ -347,8 +353,10 @@ public partial class AixTests : IDisposable
         {
             Assemblies.Clear();
             Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-            var ctx = new Fixtures.DerivedContext(args, new(Aix.CreateContext(args).Commands, StringComparer.OrdinalIgnoreCase));
-            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Runtime.Runner.Execute(ctx));
+            var ctx = new Fixtures.DerivedCommandContext(args,
+                new Dictionary<string, CommandInfo>(Aix.CreateContext(args).Commands,
+                    StringComparer.OrdinalIgnoreCase));
+            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => CommandRunner.Execute(ctx);
             Assert.Equal("ctor boom", e.Message);
         }
         finally
@@ -483,7 +491,7 @@ public partial class AixTests : IDisposable
     }
 
     [Theory]
-    [InlineData("group-demo", "leaf-b", "Run")]  // 唯一默认 raw：Run 本身也是数据
+    [InlineData("group-demo", "leaf-b", "Run")] // 唯一默认 raw：Run 本身也是数据
     [InlineData("exit-demo", "Forward", "Five")] // 显式 raw：同级动作名也是数据
     [InlineData("deep-demo", "Forward", "mid-demo")] // 同级子命令名同理
     public async Task 运行_原样尾参逐个传入并保留边界(string command, string route, string first)
@@ -556,7 +564,6 @@ public partial class AixTests : IDisposable
         Assert.Contains("Usage: aix words-demo [options]", stdout);
         // 命令没写 Desc:sole 页拿动作的 Desc(回声)顶上
         Assert.Contains("回声", stdout);
-
     }
 
     [Theory]
@@ -621,7 +628,8 @@ public partial class AixTests : IDisposable
         var (exitCode, stdout, stderr) = await Run("help", "group-demo", "bogus", "x");
         Assert.Equal(2, exitCode);
         Assert.Empty(stdout);
-        Assert.Equal($"aix: unknown command or action 'group-demo bogus x', try 'aix help'{Environment.NewLine}", stderr);
+        Assert.Equal($"aix: unknown command or action 'group-demo bogus x', try 'aix help'{Environment.NewLine}",
+            stderr);
     }
 
     [Fact]
@@ -649,7 +657,8 @@ public partial class AixTests : IDisposable
         var (code, stdout, stderr) = await Run(["help", .. path]);
         Assert.Equal(Command.Invalid, code);
         Assert.Empty(stdout);
-        Assert.Equal($"aix: unknown command or action '{string.Join(' ', path)}', try 'aix help'{Environment.NewLine}", stderr);
+        Assert.Equal($"aix: unknown command or action '{string.Join(' ', path)}', try 'aix help'{Environment.NewLine}",
+            stderr);
     }
 
     [Fact]
@@ -876,7 +885,8 @@ public partial class AixTests : IDisposable
         var (exitCode, stdout, stderr) = await Run("group-demo", "leaf-a", "bogus");
         Assert.Equal((int)Command.Invalid, exitCode);
         Assert.Empty(stdout);
-        Assert.StartsWith($"aix: unexpected argument 'bogus', try 'aix help group-demo leaf-a'{Environment.NewLine}", stderr);
+        Assert.StartsWith($"aix: unexpected argument 'bogus', try 'aix help group-demo leaf-a'{Environment.NewLine}",
+            stderr);
         Assert.Contains("Usage: aix group-demo leaf-a [options]", stderr);
     }
 

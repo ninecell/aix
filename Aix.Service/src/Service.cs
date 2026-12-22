@@ -1,4 +1,5 @@
 ﻿using Aix.Conf;
+using Aix.Core;
 
 namespace Aix.Service;
 
@@ -8,8 +9,7 @@ public abstract partial class Service : IService
     private static IServiceFactory? _factory;
 
     private static IServiceFactory Factory => _factory ?? throw new Exception("Service factory is not initialized.");
-    public string Kind { get; private set; } = null!;
-    public ServiceIdentity Identity { get; private set; } = null!;
+    public IServiceIdentity Identity { get; private set; } = null!;
     public IServiceContext Context { get; private set; } = null!;
 
     internal static void SetFactory(IServiceFactory factory)

@@ -6,20 +6,26 @@ using Aix.Core;
 namespace Aix.Http;
 
 // 服务只返回响应数据，连接和输出流由 HttpServer 管理。
-public sealed class HttpResponse : IResponse
+public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IResponse
 {
     private Dictionary<string, string>? _headers;
     private byte[] _body = [];
     private string _contentType = "application/octet-stream";
 
-    public HttpResponse(HttpStatusCode status = HttpStatusCode.OK)
+    public HttpStatusCode Status { get; init; } = status;
+
+    public string ContentType
     {
-        Status = status;
+        get => _contentType;
+        private init => _contentType = value;
     }
 
-    public HttpStatusCode Status { get; init; }
-    public string ContentType { get => _contentType; init => _contentType = value; }
-    public byte[] Body { get => _body; init => _body = value; }
+    public byte[] Body
+    {
+        get => _body;
+        init => _body = value;
+    }
+
     public IReadOnlyDictionary<string, string> Headers =>
         _headers?.AsReadOnly() ?? System.Collections.ObjectModel.ReadOnlyDictionary<string, string>.Empty;
 
@@ -50,12 +56,16 @@ public sealed class HttpResponse : IResponse
             key.Equals("Connection", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Header '{key}' is managed by the HTTP server.", nameof(key));
 
-        if (key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) _contentType = value;
+        if (key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+        {
+            _contentType = value;
+        }
         else
         {
             _headers ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             _headers[key] = value;
         }
+
         return this;
     }
 

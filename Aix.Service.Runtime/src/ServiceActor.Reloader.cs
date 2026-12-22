@@ -3,7 +3,7 @@ using Aix.Core.Service;
 
 namespace Aix.Service.Runtime;
 
-public partial class ServiceRuntime
+public partial class ServiceActor
 {
     // 热更流程：
     // 热更必须保证 所有服务都成功才算成功

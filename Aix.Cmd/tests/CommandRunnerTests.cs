@@ -5,7 +5,7 @@ namespace Aix.Cmd.Tests;
 
 public class CommandRunnerTests
 {
-    private sealed class Forward(Context ctx) : Command(ctx)
+    private sealed class Forward(CommandContext ctx) : Command(ctx)
     {
         [Action(Default = true, Raw = true)]
         public int Run(string[] args)
@@ -15,17 +15,21 @@ public class CommandRunnerTests
         }
 
         [Action]
-        public int List() => Ok;
+        public int List()
+        {
+            return Ok;
+        }
     }
 
-    private sealed class Player(Context ctx) : Command(ctx)
+    private sealed class Player(CommandContext ctx) : Command(ctx)
     {
-        [Options] public sealed record Options(int Limit, string[] Name);
+        [Options]
+        public sealed record Options(int Limit, string[] Name);
 
         [Action]
         public async Task<int> List(Options options)
         {
-            WriteLine(Context.Args[0]);
+            WriteLine(CommandContext.Args[0]);
             await Task.Yield();
             WriteLine(string.Join('|', options.Name));
             WriteError($"limit={options.Limit}");
@@ -44,6 +48,7 @@ public class CommandRunnerTests
     public async Task 本地只执行父命令动作_其余参数原样转交()
     {
         var roots = new Dictionary<string, CommandInfo> { ["admin"] = Admin };
+
         Assembly Resolve(CommandInfo cmd)
         {
             Assert.Same(Admin, cmd);
@@ -51,9 +56,9 @@ public class CommandRunnerTests
         }
 
         using var output = new CommandOutput();
-        Assert.Equal(0, await CommandRunner.Execute(new Context(["admin", "list"], roots), Resolve));
-        Assert.Equal(2, await CommandRunner.Execute(new Context(["admin", "player", "list"], roots), Resolve));
-        var ctx = new Context(["admin", "--name=game", "player", "list", "--name=a b", "--name="], roots);
+        Assert.Equal(0, await CommandRunner.Execute(new CommandContext(["admin", "list"], roots), Resolve));
+        Assert.Equal(2, await CommandRunner.Execute(new CommandContext(["admin", "player", "list"], roots), Resolve));
+        var ctx = new CommandContext(["admin", "--name=game", "player", "list", "--name=a b", "--name="], roots);
         Assert.Equal(2, await CommandRunner.Execute(ctx, Resolve));
         Assert.Equal($"player|list{Environment.NewLine}--name=game|player|list|--name=a b|--name={Environment.NewLine}",
             output.Finish().Output);
@@ -65,7 +70,7 @@ public class CommandRunnerTests
     [InlineData("server")]
     public async Task 节点只认子命令_不退回根命令或父命令动作(string name)
     {
-        var ctx = new Context([name], new Dictionary<string, CommandInfo> { [name] = Admin });
+        var ctx = new CommandContext([name], new Dictionary<string, CommandInfo> { [name] = Admin });
         var error = await Assert.ThrowsAsync<UsageException>(() =>
             CommandRunner.Execute(ctx, _ => throw new InvalidOperationException(), Admin));
         Assert.Equal($"unknown command '{name}'", error.Message);
@@ -78,7 +83,7 @@ public class CommandRunnerTests
         await Task.WhenAll(Enumerable.Range(1, 20).Select(async n =>
         {
             using var output = new CommandOutput();
-            var ctx = new Context(["Player", "list", $"--limit={n}", $"--name={n} a", "--name=", "--name=x=y"]);
+            var ctx = new CommandContext(["Player", "list", $"--limit={n}", $"--name={n} a", "--name=", "--name=x=y"]);
             var code = await CommandRunner.Execute(ctx, _ => typeof(Player).Assembly, Admin);
             Assert.Equal(n, code);
             var (text, error) = output.Finish();

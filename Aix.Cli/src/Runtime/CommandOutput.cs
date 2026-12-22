@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Aix.Cmd;
+namespace Aix.Cli.Runtime;
 
 // 只收本次命令的输出，不替换进程的 Console。命令可以并行发起多个异步操作。
 internal sealed class CommandOutput : IDisposable
@@ -50,7 +50,11 @@ internal sealed class CommandOutput : IDisposable
 
     public void Dispose()
     {
-        lock (_gate) _closed = true;
+        lock (_gate)
+        {
+            _closed = true;
+        }
+
         Current.Value = _previous;
     }
 }

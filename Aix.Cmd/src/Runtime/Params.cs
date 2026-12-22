@@ -1,7 +1,7 @@
 ﻿using System.Globalization;
 using System.Reflection;
 
-namespace Aix.Cmd;
+namespace Aix.Cmd.Runtime;
 
 // [Action] 方法的解析模块:参数表(Resolve)与返回形状(IsIntOrTaskInt)都在这
 internal static class Params
@@ -31,7 +31,8 @@ internal static class Params
             throw new ContractException($"{action}: an [Options] parameter must be the only action parameter");
         RejectCustomConstant(p, action);
         if (p.ParameterType.IsByRef || p.IsOptional || p.HasDefaultValue)
-            throw new ContractException($"{action}: [Options] parameter '{p.Name}' must be required and passed by value");
+            throw new ContractException(
+                $"{action}: [Options] parameter '{p.Name}' must be required and passed by value");
 
         return ValidateOptionsConstructor(action, p.ParameterType);
     }
@@ -40,23 +41,27 @@ internal static class Params
     {
         var scope = $"{action}: [Options] type '{t.FullName ?? t.Name}'";
         if ((!t.IsClass && !t.IsValueType) || t.IsAbstract || t.ContainsGenericParameters ||
-            t.GetCustomAttributesData().Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute"))
+            t.GetCustomAttributesData().Any(a =>
+                a.AttributeType.FullName == "System.Runtime.CompilerServices.IsByRefLikeAttribute"))
             throw new ContractException($"{scope} must be a concrete, closed class or non-ref struct");
 
         var ctors = t.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
         if (ctors is not [var ctor] || ctor.GetParameters() is not { Length: > 0 } options)
-            throw new ContractException($"{scope} must have exactly one public instance constructor and it must take parameters");
+            throw new ContractException(
+                $"{scope} must have exactly one public instance constructor and it must take parameters");
         if ((ctor.CallingConvention & CallingConventions.VarArgs) != 0)
             throw new ContractException($"{scope} constructor must not use varargs");
 
         foreach (var option in options)
         {
             if (HasOptions(option.ParameterType))
-                throw new ContractException($"{scope} constructor parameter '{option.Name}' must not use nested [Options]");
+                throw new ContractException(
+                    $"{scope} constructor parameter '{option.Name}' must not use nested [Options]");
             if (string.IsNullOrEmpty(option.Name))
                 throw new ContractException($"{scope} constructor parameters must be named");
             RejectCustomConstant(option, scope);
         }
+
         return ctor;
     }
 
@@ -66,7 +71,8 @@ internal static class Params
         foreach (var attr in p.GetCustomAttributesData())
             for (var t = attr.AttributeType; t is not null; t = t.BaseType)
                 if (t.FullName == typeof(System.Runtime.CompilerServices.CustomConstantAttribute).FullName)
-                    throw new ContractException($"{scope}: parameter '{p.Name}' must not use a custom constant default");
+                    throw new ContractException(
+                        $"{scope}: parameter '{p.Name}' must not use a custom constant default");
     }
 
     private static bool HasOptions(Type t)

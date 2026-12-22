@@ -2,13 +2,13 @@ using Xunit;
 
 namespace Aix.Cmd.Tests;
 
-public class ContextTests
+public class CommandContextTests
 {
     [Fact]
     public void Args_保留原始顺序和值_不随调用方修改()
     {
         string[] input = ["server", "--flag", "two words", "--flag=true", "", "two words"];
-        var ctx = new Context(input);
+        var ctx = new CommandContext(input);
         input[0] = "changed";
 
         Assert.Equal(["server", "--flag", "two words", "--flag=true", "", "two words"], ctx.Args);
@@ -28,7 +28,7 @@ public class ContextTests
     [Fact]
     public void 空输入_参数和根命令表都是空集合()
     {
-        var ctx = new Context([]);
+        var ctx = new CommandContext([]);
 
         Assert.Empty(ctx.Args);
         Assert.Empty(ctx.Commands);
@@ -40,7 +40,7 @@ public class ContextTests
         var root = new CommandInfo("Server", "ServerCommand", "", []);
         var roots = new Dictionary<string, CommandInfo> { [root.Name] = root };
         string[] input = ["SERVER", "--Node=a", "sub", "--NODE=b", "--"];
-        var ctx = new Context(input, roots);
+        var ctx = new CommandContext(input, roots);
         roots.Clear();
         input[1] = "changed";
 

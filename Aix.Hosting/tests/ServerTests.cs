@@ -17,7 +17,7 @@ public class ServerTests
         var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
         try
         {
-            var server = new Server(new Context([]));
+            var server = new Server(new CommandContext([]));
             var cwd = root.CreateSubdirectory("work").FullName;
             var serverDir = root.CreateSubdirectory("server").FullName;
             Directory.SetCurrentDirectory(cwd);
@@ -28,7 +28,7 @@ public class ServerTests
             var expected = Path.Combine(string.IsNullOrEmpty(basedir) ? cwd : serverDir, file);
             var start = await Assert.ThrowsAsync<FileNotFoundException>(() => server.Start("test", conf: file));
             Assert.Equal(expected, start.FileName);
-            var stop = await Assert.ThrowsAsync<FileNotFoundException>(() => server.Stop("test", conf: file));
+            var stop = await Assert.ThrowsAsync<FileNotFoundException>(() => server.Stop("test", file));
             Assert.Equal(expected, stop.FileName);
         }
         finally

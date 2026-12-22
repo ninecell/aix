@@ -9,9 +9,8 @@ namespace Aix.Cli.Tests;
 public static class Fixtures
 {
     [Command("start-demo", Desc = "演示命令")]
-    public sealed class CmdFull(Context ctx) : Command(ctx)
+    public sealed class CmdFull(CommandContext ctx) : Command(ctx)
     {
-
         [Action("默认动作", Default = true)]
         public int Run([Desc("节点名")] string node = "game", int port = 3600, bool debug = false)
         {
@@ -42,7 +41,7 @@ public static class Fixtures
     }
 
     [Command("bare")]
-    public sealed class CmdBare(Context ctx) : Command(ctx)
+    public sealed class CmdBare(CommandContext ctx) : Command(ctx)
     {
         [Action(Default = true)]
         public int Run()
@@ -53,7 +52,7 @@ public static class Fixtures
 
     // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(用法错场景)
     [Command("no-default", Desc = "无默认动作")]
-    public sealed class CmdNoDefault(Context ctx) : Command(ctx)
+    public sealed class CmdNoDefault(CommandContext ctx) : Command(ctx)
     {
         [Action("动作甲")]
         public int Alpha()
@@ -70,7 +69,7 @@ public static class Fixtures
 
     // string[] 数组选项夹具:值走重复键 --words=a --words=b
     [Command("words-demo")]
-    public sealed class CmdWords(Context ctx) : Command(ctx)
+    public sealed class CmdWords(CommandContext ctx) : Command(ctx)
     {
         [Action("回声", Default = true)]
         public int Echo([Desc("名字")] string name, [Desc("剩余词")] params string[] words)
@@ -82,7 +81,7 @@ public static class Fixtures
 
     // 类型面夹具:enum/long/double 三种参数;ratio 用不变文化打印,断言不被机器区域带偏
     [Command("types-demo")]
-    public sealed class CmdTypes(Context ctx) : Command(ctx)
+    public sealed class CmdTypes(CommandContext ctx) : Command(ctx)
     {
         public enum Mode
         {
@@ -107,7 +106,7 @@ public static class Fixtures
     public static class Group
     {
         [Command("leaf-a", Desc = "叶子甲")]
-        public sealed class LeafA(Context ctx) : Command(ctx)
+        public sealed class LeafA(CommandContext ctx) : Command(ctx)
         {
             [Action("跑", Default = true)]
             public int Run()
@@ -119,16 +118,19 @@ public static class Fixtures
 
         // 嵌套与 Parent 同时指向 Group，仍是同一个父命令。
         [Command("leaf-b", Parent = typeof(Group))]
-        public sealed class LeafB(Context ctx) : Command(ctx)
+        public sealed class LeafB(CommandContext ctx) : Command(ctx)
         {
             [Action(Default = true, Raw = true)]
-            public int Run(string[] args) => PrintArguments(args);
+            public int Run(string[] args)
+            {
+                return PrintArguments(args);
+            }
         }
     }
 
     // 不住在 Group 身体里,靠 Parent 挂进它的树(跨 dll 挂树在同一个测试 dll 里的等价姿势)
     [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
-    public sealed class Parented(Context ctx) : Command(ctx)
+    public sealed class Parented(CommandContext ctx) : Command(ctx)
     {
         [Action]
         public int Run()
@@ -138,20 +140,21 @@ public static class Fixtures
         }
     }
 
-    internal sealed class DerivedContext(string[] args, Dictionary<string, CommandInfo> commands) : Context(args, commands);
+    internal sealed class DerivedCommandContext(string[] args, Dictionary<string, CommandInfo> commands)
+        : CommandContext(args, commands);
 
     // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
     // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
     [Command("ctor-boom")]
     internal sealed class CmdCtorBoom : Command
     {
-        public CmdCtorBoom(Context ctx) : base(ctx)
+        public CmdCtorBoom(CommandContext ctx) : base(ctx)
         {
             throw new InvalidOperationException("ctor boom");
         }
 
         // 其他重载不是命令的构造契约。
-        public CmdCtorBoom(DerivedContext ctx) : base(ctx)
+        public CmdCtorBoom(DerivedCommandContext ctx) : base(ctx)
         {
             throw new InvalidOperationException("wrong constructor");
         }
@@ -165,9 +168,12 @@ public static class Fixtures
 
     // 两个同名动作靠默认标记区分，未标注的重载不参与扫描和执行。
     [Command("overload")]
-    public sealed class CmdOverload(Context ctx) : Command(ctx)
+    public sealed class CmdOverload(CommandContext ctx) : Command(ctx)
     {
-        public int Run(bool helper) => throw new InvalidOperationException("not an action");
+        public int Run(bool helper)
+        {
+            throw new InvalidOperationException("not an action");
+        }
 
         [Action(Default = true)]
         public int Run()
@@ -190,18 +196,24 @@ public static class Fixtures
     }
 
     [Command("case-demo")]
-    public sealed class CmdCaseOverload(Context ctx) : Command(ctx)
+    public sealed class CmdCaseOverload(CommandContext ctx) : Command(ctx)
     {
         [Action]
-        public int RUN(int x) => x;
+        public int RUN(int x)
+        {
+            return x;
+        }
 
         [Action(Default = true)]
-        public int Run() => 0;
+        public int Run()
+        {
+            return 0;
+        }
     }
 
     // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
     [Command("mixed-demo", Desc = "混合")]
-    public sealed class Mixed(Context ctx) : Command(ctx)
+    public sealed class Mixed(CommandContext ctx) : Command(ctx)
     {
         [Action("容器自己的动作", Default = true)]
         public int Run()
@@ -211,7 +223,7 @@ public static class Fixtures
         }
 
         [Command("inner", Desc = "内层")]
-        public sealed class Inner(Context ctx) : Command(ctx)
+        public sealed class Inner(CommandContext ctx) : Command(ctx)
         {
             [Action(Default = true)]
             public int Run()
@@ -231,14 +243,20 @@ public static class Fixtures
 
     // 退出码夹具:动作返回的 int / Task<int> 就是退出码,0 以外的值原样往上传
     [Command("exit-demo", Desc = "退出码")]
-    public sealed class CmdExit(Context ctx) : Command(ctx)
+    public sealed class CmdExit(CommandContext ctx) : Command(ctx)
     {
         // Forward 是显式动作；选中后才把后续词原样交给它。
         [Action(Raw = true)]
-        public int Forward(string[] args) => PrintArguments(args);
+        public int Forward(string[] args)
+        {
+            return PrintArguments(args);
+        }
 
         [Action]
-        public int Bound(string[] args) => PrintArguments(args);
+        public int Bound(string[] args)
+        {
+            return PrintArguments(args);
+        }
 
         [Action]
         public int Seven()
@@ -255,7 +273,7 @@ public static class Fixtures
 
     // 有子命令、动作又都不是默认动作:裸敲两条路都没选,报"要子命令或动作";敲的词两边都对不上就是敲错
     [Command("gate-demo", Desc = "二选一")]
-    public sealed class Gate(Context ctx) : Command(ctx)
+    public sealed class Gate(CommandContext ctx) : Command(ctx)
     {
         [Action(Raw = true)]
         public int Kick(string[] args)
@@ -281,7 +299,7 @@ public static class Fixtures
         }
 
         [Command("leaf-c", Desc = "叶子丙")]
-        public sealed class LeafC(Context ctx) : Command(ctx)
+        public sealed class LeafC(CommandContext ctx) : Command(ctx)
         {
             [Action(Default = true)]
             public int Run()
@@ -294,17 +312,20 @@ public static class Fixtures
 
     // 三层嵌套:下钻循环要走第二轮(根 → mid-demo → leaf-d)
     [Command("deep-demo", Desc = "三层")]
-    public sealed class Deep(Context ctx) : Command(ctx)
+    public sealed class Deep(CommandContext ctx) : Command(ctx)
     {
         // Forward 与子命令并列，两条路径都要点名。
         [Action(Raw = true)]
-        public int Forward(string[] args) => PrintArguments(args);
+        public int Forward(string[] args)
+        {
+            return PrintArguments(args);
+        }
 
         [Command("mid-demo", Desc = "中层")]
         public static class Mid
         {
             [Command("leaf-d", Desc = "叶子丁")]
-            public sealed class LeafD(Context ctx) : Command(ctx)
+            public sealed class LeafD(CommandContext ctx) : Command(ctx)
             {
                 [Action(Default = true)]
                 public int Run()
@@ -324,7 +345,7 @@ public static class Fixtures
         public static class Middle
         {
             [Command("start", Desc = "启动")]
-            public sealed class Start(Context ctx) : Command(ctx)
+            public sealed class Start(CommandContext ctx) : Command(ctx)
             {
                 [Action(Default = true)]
                 public int Run(int port)
@@ -338,7 +359,7 @@ public static class Fixtures
 
     // 只有一个动作、又不是默认动作:动作词必须敲(与 bare 正相反)
     [Command("solo-demo", Desc = "单动作")]
-    public sealed class CmdSolo(Context ctx) : Command(ctx)
+    public sealed class CmdSolo(CommandContext ctx) : Command(ctx)
     {
         [Action("唯一动作")]
         public int Run(int x)
@@ -350,12 +371,12 @@ public static class Fixtures
 
     // 默认值为 null 的参数:可选,不给就按默认值绑 null(数组显式写 = null 也是 null,不是空数组)
     [Command("null-demo", Desc = "空默认")]
-    public sealed class Nulls(Context ctx) : Command(ctx)
+    public sealed class Nulls(CommandContext ctx) : Command(ctx)
     {
         [Action(Default = true)]
         public int Run([Desc("备注")] string? note = null, int[]? ids = null)
         {
-            WriteLine($"null note={(note ?? "<null>")} ids={(ids is null ? "<null>" : string.Join(",", ids))}");
+            WriteLine($"null note={note ?? "<null>"} ids={(ids is null ? "<null>" : string.Join(",", ids))}");
             return 0;
         }
     }
@@ -363,7 +384,7 @@ public static class Fixtures
     // 开关与浮点、枚举数组:bool 默认 true(不给就是开,--flag=false 才关);float 按不变文化解析;
     // 枚举数组走重复键,每个值按名字绑(大小写不敏感)。继承走业务基类(隔一跳也是命令)
     [Command("shape-demo", Desc = "形状")]
-    public sealed class CmdShape(Context ctx) : CommandBase(ctx)
+    public sealed class CmdShape(CommandContext ctx) : CommandBase(ctx)
     {
         public enum Color
         {
@@ -384,14 +405,15 @@ public static class Fixtures
         public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f,
             Features features = Features.Fast | Features.Safe)
         {
-            WriteLine($"flag={flag} ratio={ratio.ToString(CultureInfo.InvariantCulture)} colors={string.Join(",", colors)}");
+            WriteLine(
+                $"flag={flag} ratio={ratio.ToString(CultureInfo.InvariantCulture)} colors={string.Join(",", colors)}");
             return 0;
         }
     }
 
     // 消息里带 Windows 行尾(\r\n)的运行错:入口按 \n 切行逐行写,行尾多出来的 \r 要削掉,不然每行后面跟着一个回车
     [Command("crlf-boom", Desc = "回车")]
-    public sealed class CrlfBoom(Context ctx) : Command(ctx)
+    public sealed class CrlfBoom(CommandContext ctx) : Command(ctx)
     {
         [Action(Default = true)]
         public int Run()
@@ -401,5 +423,7 @@ public static class Fixtures
     }
 
     // 业务基类:自己不是命令(没标 [Command]),命令继承它,它再继承 Command
-    public abstract class CommandBase(Context ctx) : Command(ctx) { }
+    public abstract class CommandBase(CommandContext ctx) : Command(ctx)
+    {
+    }
 }

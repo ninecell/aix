@@ -1,74 +1,72 @@
 <Solution>
-    <Folder Name="/Aix.Annos/">
-        <Project Path="Aix.Annos/Aix.Annos.csproj"/>
-    </Folder>
+    <Folder Name="/Aix.Annos/" />
     <Folder Name="/Aix.Utils/">
-        <Project Path="Aix.Utils/Aix.Utils.csproj"/>
-        <Project Path="Aix.Utils/Aix.Utils.Tests.csproj"/>
+        <Project Path="Aix.Utils/Aix.Utils.csproj" />
+        <Project Path="Aix.Utils/Aix.Utils.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Conf/">
-        <Project Path="Aix.Conf/Aix.Conf.csproj"/>
-        <Project Path="Aix.Conf/Aix.Conf.Tests.csproj"/>
-        <Project Path="Aix.Conf/Aix.Conf.Benchmarks.csproj"/>
+        <Project Path="Aix.Conf/Aix.Conf.csproj" />
+        <Project Path="Aix.Conf/Aix.Conf.Tests.csproj" />
+        <Project Path="Aix.Conf/Aix.Conf.Benchmarks.csproj" />
     </Folder>
     <Folder Name="/Aix.Logging/">
-        <Project Path="Aix.Logging/Aix.Logging.csproj"/>
-        <Project Path="Aix.Logging/Aix.Logging.Tests.csproj"/>
+        <Project Path="Aix.Logging/Aix.Logging.csproj" />
+        <Project Path="Aix.Logging/Aix.Logging.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Serilog/">
-        <Project Path="Aix.Serilog/Aix.Serilog.csproj"/>
-        <Project Path="Aix.Serilog/Aix.Serilog.Tests.csproj"/>
+        <Project Path="Aix.Serilog/Aix.Serilog.csproj" />
+        <Project Path="Aix.Serilog/Aix.Serilog.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Hot/">
-        <Project Path="Aix.Hot/Aix.Hot.csproj"/>
-        <Project Path="Aix.Hot/Aix.Hot.Tests.csproj"/>
+        <Project Path="Aix.Hot/Aix.Hot.csproj" />
+        <Project Path="Aix.Hot/Aix.Hot.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Core/">
-        <Project Path="Aix.Core/Aix.Core.csproj"/>
-        <Project Path="Aix.Core/Aix.Core.Tests.csproj"/>
+        <Project Path="Aix.Core/Aix.Core.csproj" />
+        <Project Path="Aix.Core/Aix.Core.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Service.Runtime/">
-        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.csproj"/>
-        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.Tests.csproj"/>
+        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.csproj" />
+        <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Service/">
-        <Project Path="Aix.Service/Aix.Service.csproj"/>
-        <Project Path="Aix.Service/Aix.Service.Tests.csproj"/>
+        <Project Path="Aix.Service/Aix.Service.csproj" />
+        <Project Path="Aix.Service/Aix.Service.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Alc/">
-        <Project Path="Aix.Alc/Aix.Alc.csproj"/>
-        <Project Path="Aix.Alc/Aix.Alc.Tests.csproj"/>
-        <Project Path="Aix.Alc/tests/samples/SampleA/SampleA.csproj"/>
-        <Project Path="Aix.Alc/tests/samples/SampleB/SampleB.csproj"/>
-        <Project Path="Aix.Alc/tests/samples/SampleC/SampleC.csproj"/>
-        <Project Path="Aix.Alc/tests/samples/SampleCv2/SampleCv2.csproj"/>
+        <Project Path="Aix.Alc/Aix.Alc.csproj" />
+        <Project Path="Aix.Alc/Aix.Alc.Tests.csproj" />
+        <Project Path="Aix.Alc/tests/samples/SampleA/SampleA.csproj" />
+        <Project Path="Aix.Alc/tests/samples/SampleB/SampleB.csproj" />
+        <Project Path="Aix.Alc/tests/samples/SampleC/SampleC.csproj" />
+        <Project Path="Aix.Alc/tests/samples/SampleCv2/SampleCv2.csproj" />
     </Folder>
     <Folder Name="/Aix.Cmd/">
-        <Project Path="Aix.Cmd/Aix.Cmd.csproj"/>
-        <Project Path="Aix.Cmd/Aix.Cmd.Tests.csproj"/>
+        <Project Path="Aix.Cmd/Aix.Cmd.csproj" />
+        <Project Path="Aix.Cmd/Aix.Cmd.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Http/">
         <Project Path="Aix.Http/Aix.Http.csproj" />
         <Project Path="Aix.Http/Aix.Http.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Hosting/">
-        <Project Path="Aix.Hosting/Aix.Hosting.csproj"/>
-        <Project Path="Aix.Hosting/Aix.Hosting.Tests.csproj"/>
-        <Project Path="Aix.Hosting/tests/samples/SampleBoot/SampleBoot.csproj"/>
+        <Project Path="Aix.Hosting/Aix.Hosting.csproj" />
+        <Project Path="Aix.Hosting/Aix.Hosting.Tests.csproj" />
+        <Project Path="Aix.Hosting/tests/samples/SampleBoot/SampleBoot.csproj" />
     </Folder>
     <Folder Name="/Aix.Cli/">
-        <Project Path="Aix.Cli/Aix.Cli.csproj"/>
-        <Project Path="Aix.Cli/Aix.Cli.Tests.csproj"/>
+        <Project Path="Aix.Cli/Aix.Cli.csproj" />
+        <Project Path="Aix.Cli/Aix.Cli.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Analyzer/">
-        <Project Path="Aix.Analyzer/Aix.Analyzer.csproj"/>
-        <Project Path="Aix.Analyzer/Aix.Analyzer.Tests.csproj"/>
+        <Project Path="Aix.Analyzer/Aix.Analyzer.csproj" />
+        <Project Path="Aix.Analyzer/Aix.Analyzer.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Dev/">
-        <Project Path="Aix.Dev/Aix.Dev.csproj"/>
-        <Project Path="Aix.Dev/Aix.Dev.Tests.csproj"/>
+        <Project Path="Aix.Dev/Aix.Dev.csproj" />
+        <Project Path="Aix.Dev/Aix.Dev.Tests.csproj" />
     </Folder>
     <Folder Name="/Aix.Demo/">
-        <Project Path="Aix.Demo/Aix.Demo.csproj"/>
+        <Project Path="Aix.Demo/Aix.Demo.csproj" />
     </Folder>
 </Solution>

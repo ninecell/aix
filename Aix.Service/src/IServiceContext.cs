@@ -1,7 +1,10 @@
-﻿namespace Aix.Service;
+﻿using Aix.Core;
+
+namespace Aix.Service;
 
 public interface IServiceContext
 {
-    string Kind { get; }
-    ServiceIdentity Identity { get; }
+    IServiceIdentity Identity { get; }
+
+    IServiceReference Self { get; }
 }

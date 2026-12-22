@@ -10,8 +10,8 @@ public partial class AixTests
     {
         var (code, _, _) = await Run("help");
         Assert.Equal(0, code);
-        var first = new Context(["player", "list"]);
-        var second = new Context(["player", "info"]);
+        var first = new CommandContext(["player", "list"]);
+        var second = new CommandContext(["player", "info"]);
         Assert.Same(first.Commands, second.Commands);
         Assert.Same(first.Commands, Cmd.Commands.All);
         Assert.Same(first.Commands["help"], Cmd.Commands.Get("HELP"));

@@ -1,4 +1,5 @@
-﻿using Proto;
+﻿using Aix.Core;
+using Proto;
 
 namespace Aix.Service.Runtime;
 
@@ -6,36 +7,31 @@ internal sealed class ServiceFactory : IServiceFactory
 {
     private readonly ActorSystem _actorSystem = new();
 
-    public IServiceReference New(string kind, ServiceIdentity? identity = null)
+    public IServiceReference New(IServiceIdentity identity)
     {
-        var descriptor = ServiceRegistry.GetDescriptor(kind)
-                         ?? throw new Exception($"Service not registered: {kind}");
-
-        identity ??= ServiceIdentity.Next(descriptor);
-
-        return Spawn(descriptor, identity);
+        return ServiceRegistry.GetDescriptor(identity.Kind) == null
+            ? throw new Exception($"Service not registered: {identity}")
+            : Spawn(identity);
     }
 
-    private IServiceReference Spawn(ServiceDescriptor descriptor, ServiceIdentity identity)
+    public IServiceReference? GetReference(IServiceIdentity identity)
     {
-        var kind = descriptor.Kind;
+        return ServiceRegistry.TryGetReference(identity);
+    }
 
-        if (ServiceRegistry.Exists(kind, identity))
-            throw new Exception($"Service already exists: {kind}.{identity.Value}");
+    private IServiceReference Spawn(IServiceIdentity identity)
+    {
+        if (ServiceRegistry.Exists(identity))
+            throw new Exception($"Service already exists: {identity}");
 
         var props = Props.Empty
-            .WithProducer((_, ctx) =>
-                new ServiceRuntime(kind, identity, ctx))
+            .WithProducer((_, ctx) => new ServiceActor(identity, ctx))
             .WithMailbox(MailboxProducer.Create);
 
         var pid = _actorSystem.Root.Spawn(props);
-
-        var reference = ServiceRegistry.Get(kind, identity);
-
+        var reference = ServiceRegistry.Get(identity);
         if (reference is null || !pid.Equals(reference.Pid))
-            throw new Exception(
-                $"Failed to spawn service: {kind}.{identity.Value}");
-
+            throw new Exception($"Failed to spawn service: {identity}");
         return reference;
     }
 }

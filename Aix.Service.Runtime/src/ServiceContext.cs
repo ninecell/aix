@@ -1,5 +1,6 @@
-﻿using Aix.Service.Messaging;
+﻿using Aix.Core;
 using Aix.Logging;
+using Aix.Service.Messaging;
 using Microsoft.Extensions.Logging;
 using Proto;
 
@@ -13,13 +14,7 @@ public class ServiceContext : IServiceContext
     // 可全局引用的 context 变量
     private static readonly AsyncLocal<IServiceContext?> AsyncLocal = new();
 
-    // 获取当前服务的上下文对象(可安全的调用)
-    public static IServiceContext? Current => AsyncLocal.Value;
-
-    public string Kind { get; }
-    public ServiceIdentity Identity { get; }
-
-    internal readonly IContext ActorContext;
+    private readonly IContext _actorContext;
 
     private readonly ILogger _logger;
 
@@ -33,23 +28,26 @@ public class ServiceContext : IServiceContext
     private PID? _lastReplyTo;
 
     // internal 构造：参数带 proto 类型，不能出现在公共 API(硬性边界 #1)
-    internal ServiceContext(string kind, ServiceIdentity identity, IContext actorContext)
+    internal ServiceContext(IServiceIdentity identity, IContext actorContext)
     {
-        Kind = kind;
         Identity = identity;
-        ActorContext = actorContext;
+        _actorContext = actorContext;
+        Self = new ServiceReference(actorContext.System, identity, actorContext.Self);
         // logger 的名字决定怎么给这个服务调级别: [logging.level] 配置和 Logger.SetLevel 都是从名字开头起,
         // 按点号一段一段往短了匹配(配 Game.Room 就管得到 Game.Room.room-5)。
-        _logger = Logger.Create($"{Kind}.{Identity}");
+        _logger = LoggerFactory.Create($"{Identity}");
     }
 
-    public IServiceReference Self =>
-        Reference.Get(Kind, Identity)
-        ?? throw new Exception($"service {Kind}.{Identity} not registered");
+    // 获取当前服务的上下文对象(可安全的调用)
+    public static IServiceContext? Current => AsyncLocal.Value;
 
 
     // 当前这条请求回过信了吗：拿信封上的请求方对账本
-    internal bool Replied => ActorContext.Sender is { } s && s.Equals(_lastReplyTo);
+    internal bool Replied => _actorContext.Sender is { } s && s.Equals(_lastReplyTo);
+
+    public IServiceIdentity Identity { get; }
+
+    public IServiceReference Self { get; }
 
     // 全仓唯一写点:只允许 Runtime 派发调用
     internal static void Set(IServiceContext? c)
@@ -68,7 +66,7 @@ public class ServiceContext : IServiceContext
     public void Fail(Exception e)
     {
         Error error;
-        var messageType = ActorContext.Message?.GetType().Name;
+        var messageType = _actorContext.Message?.GetType().Name;
         Error(e, "call failed: {MessageType} {Reason}", messageType, e.Message);
         if (e is CallException call)
             // 调别的服务失败: 错误码和原因原样往上传。
@@ -79,14 +77,14 @@ public class ServiceContext : IServiceContext
 
         // 有人在等、而且这条请求还没回过信, 才回 Error;
         // 已经回过的(比如手动回了信之后又抛异常), 请求方已经拿到结果了, 只记日志
-        if (ActorContext.Sender is not null && !Replied) Respond(error);
+        if (_actorContext.Sender is not null && !Replied) Respond(error);
     }
 
     // 将处理结果返回给调用者
     // ReSharper disable once MemberCanBePrivate.Global
     public void Respond(Response response)
     {
-        var sender = ActorContext.Sender;
+        var sender = _actorContext.Sender;
         if (sender is null) throw new Exception("cannot respond result to 'Send()' call.");
 
         var messageType = response.GetType().Name;
@@ -97,7 +95,7 @@ public class ServiceContext : IServiceContext
         }
 
         _lastReplyTo = sender;
-        ActorContext.Respond(response);
+        _actorContext.Respond(response);
     }
 
     #region log methods

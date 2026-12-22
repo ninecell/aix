@@ -53,7 +53,8 @@ public class DiscoverTests
         return Scan(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
     }
 
-    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Scan(IEnumerable<Type> types)
+    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Scan(
+        IEnumerable<Type> types)
     {
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
@@ -87,7 +88,8 @@ public class DiscoverTests
         var actions = string.Join("; ", cmd.Actions.Select(a =>
             $"{a.Name}{(a.Default ? "*" : "")}({a.Desc})[" + string.Join(", ", a.Args.Select(p =>
                 $"{p.Name}:{p.Type}{(p.Required ? "!" : "")}={p.Default}{(p.Repeatable ? "[]" : "")}")) + "]"));
-        lines.Add($"{cmd.Path} | {cmd.Classname} | {cmd.AsmName} | {cmd.Desc} | extensible={cmd.Extensible} | {actions}");
+        lines.Add(
+            $"{cmd.Path} | {cmd.Classname} | {cmd.AsmName} | {cmd.Desc} | extensible={cmd.Extensible} | {actions}");
         foreach (var sub in cmd.Children) DumpNode(sub, lines);
     }
 
@@ -95,7 +97,8 @@ public class DiscoverTests
     private static bool InheritsCommand(Type type)
     {
         for (var t = type.BaseType; t is not null; t = t.BaseType)
-            if (t == typeof(Command)) return true;
+            if (t == typeof(Command))
+                return true;
         return false;
     }
 
@@ -111,7 +114,8 @@ public class DiscoverTests
         Assert.Empty(problems);
 
         var broken = ScanMetadata(BrokenSample.DllPath);
-        Assert.Equal(["SampleBroken.RootA", "SampleBroken.RootA+RootB"], broken.Commands.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["SampleBroken.RootA", "SampleBroken.RootA+RootB"],
+            broken.Commands.Keys.Order(StringComparer.Ordinal));
         // 每个违约夹具恰好一条,全文对得上:坏类不耽误别的类进表
         Assert.Equal(
             BrokenSample.Contracts.Values.Order(StringComparer.Ordinal),
@@ -179,7 +183,10 @@ public class DiscoverTests
     private sealed class RawVarArgs
     {
         [Action(Default = true, Raw = true)]
-        public int Run(string[] args, __arglist) => 0;
+        public int Run(string[] args, __arglist)
+        {
+            return 0;
+        }
     }
 
     [Fact]
@@ -187,7 +194,7 @@ public class DiscoverTests
     {
         var real = typeof(RawVarArgs);
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
-        var metadata = mlc.LoadFromAssemblyPath(TestAsm.Location).GetType(real.FullName!, throwOnError: true)!;
+        var metadata = mlc.LoadFromAssemblyPath(TestAsm.Location).GetType(real.FullName!, true)!;
         foreach (var type in new[] { real, metadata })
         {
             var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo"));
@@ -347,9 +354,15 @@ public class DiscoverTests
     private static void WithBrokenAssembly(Action<Assembly> check)
     {
         // 仅按需装进可卸载上下文，共用 Default 中的 Aix.Cmd，不污染后续 CLI 启动。
-        var context = new AssemblyLoadContext("DiscoverTests.SampleBroken", isCollectible: true);
-        try { check(context.LoadFromAssemblyPath(BrokenSample.DllPath)); }
-        finally { context.Unload(); }
+        var context = new AssemblyLoadContext("DiscoverTests.SampleBroken", true);
+        try
+        {
+            check(context.LoadFromAssemblyPath(BrokenSample.DllPath));
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Fact]
@@ -403,14 +416,15 @@ public class DiscoverTests
     {
         // 用 MLC 自己的 FileNotFoundException 作行尾：既保留全文比对，也不假定机器的 UI 语言。
         var dependency = assembly.GetReferencedAssemblies().Single(a => a.Name == "Aix.Cmd");
-        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool(without: "Aix.Cmd.dll")));
+        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool("Aix.Cmd.dll")));
         var missing = Assert.Throws<FileNotFoundException>(() => mlc.LoadFromAssemblyName(dependency));
         var (commands, problems) = Scan(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
         Assert.Empty(commands);
 
         // 读取命令特性或解析基类需要 Aix.Cmd 的类型各报一行（包括没有标注特性的派生上下文）。
         var expected = assembly.GetTypes()
-            .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t) || t.IsSubclassOf(typeof(Context)))
+            .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t) ||
+                        t.IsSubclassOf(typeof(CommandContext)))
             .Select(t => $"cannot read type '{t.FullName}' of '{assembly.GetName().Name}': {missing.Message}");
         Assert.Contains(dependency.Name!, missing.Message);
         Assert.Equal(expected.Order(StringComparer.Ordinal), problems.Order(StringComparer.Ordinal));
@@ -446,7 +460,7 @@ public class DiscoverTests
     {
         foreach (var (name, problem) in BrokenSample.Contracts)
         {
-            var type = assembly.GetType(name, throwOnError: true)!;
+            var type = assembly.GetType(name, true)!;
             var e = Assert.Throws<ContractException>(() => Discover.Resolve(type));
             Assert.Equal(problem, e.Message);
         }
