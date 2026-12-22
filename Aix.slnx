@@ -47,6 +47,10 @@
         <Project Path="Aix.Cmd/Aix.Cmd.csproj"/>
         <Project Path="Aix.Cmd/Aix.Cmd.Tests.csproj"/>
     </Folder>
+    <Folder Name="/Aix.Http/">
+        <Project Path="Aix.Http/Aix.Http.csproj" />
+        <Project Path="Aix.Http/Aix.Http.Tests.csproj" />
+    </Folder>
     <Folder Name="/Aix.Hosting/">
         <Project Path="Aix.Hosting/Aix.Hosting.csproj"/>
         <Project Path="Aix.Hosting/Aix.Hosting.Tests.csproj"/>

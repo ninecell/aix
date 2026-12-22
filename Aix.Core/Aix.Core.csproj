@@ -1,13 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- L1 防腐核心：把 Proto.Actor 包装成 aix 自己的 service/message 抽象；对外 API 只出现 Aix.* 类型，
-       任何 Proto.* 类型都不得出现在公共签名里（AGENTS.md 硬性边界 #1）。
-       只引用 Proto.Actor：跨节点互通（Remote/Cluster）当前没有代码使用，引用摘掉——
-       它们带进的 Grpc.AspNetCore 会让 SDK 认为 Microsoft.Extensions.* 由 ASP.NET 共享框架提供、
-       不拷进部署树，进程实际却没声明该框架（启动时找不到这些 dll）。真到跨节点那天再按当时的方案引回来。 -->
-
   <PropertyGroup>
-    <Description>Aix 核心：service/message 抽象，包装 Proto.Actor，对外不暴露 Proto.* 类型</Description>
+    <Description>Aix 核心接口定义，不含实现</Description>
     <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
@@ -15,22 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Proto.Actor"/>
-  </ItemGroup>
-
-  <!-- 业务消息/状态对象的序列化（含 [MemoryPackable] 源生成器） -->
-  <ItemGroup>
-    <PackageReference Include="MemoryPack"/>
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="Aix.Core.Tests"/>
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
-    <ProjectReference Include="..\Aix.Annos\Aix.Annos.csproj"/>
-    <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
   </ItemGroup>
 
 </Project>

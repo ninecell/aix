@@ -1,0 +1,145 @@
+﻿using System.Net;
+using Aix.Core;
+using Aix.Logging;
+
+namespace Aix.Http;
+
+public partial class HttpServer
+{
+    private async Task RunLoop(IServiceReference owner)
+    {
+        var stop = _stopping.Token;
+        // 分块请求没有预告长度，多读一个字节才能区分刚好到上限和越界。
+        var buffer = new byte[_options.MaxBodySize + 1];
+        while (!stop.IsCancellationRequested)
+        {
+            HttpListenerContext http;
+            try
+            {
+                http = await _listener.GetContextAsync();
+            }
+            catch (Exception) when (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                _logger.Error(e, "Failed to accept HTTP request");
+                if (!_listener.IsListening) return;
+                await Task.Delay(100, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                continue;
+            }
+
+            await Handle(http, owner, buffer, stop);
+        }
+    }
+
+    private async Task Handle(HttpListenerContext http, IServiceReference owner, byte[] buffer, CancellationToken stop)
+    {
+        var response = http.Response;
+        // 客户端断开或停服时，部分平台在 Abort 前仍可能发出响应头，不能默认应答成功。
+        response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(RequestTimeout);
+        // HttpListener 的流不一定能中断已经发起的读写，取消时还要断开连接。
+        await using var registration = deadline.Token.Register(() => Abort(response));
+        try
+        {
+            var reply = await Process(http.Request, owner, buffer, deadline);
+            deadline.Token.ThrowIfCancellationRequested();
+            deadline.CancelAfter(RequestTimeout);
+            await WriteResponse(http, reply, deadline.Token);
+            response.Close();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            if (deadline.IsCancellationRequested) return;
+            _logger.Warn(e, "Failed to read or write HTTP response");
+            Abort(response);
+        }
+    }
+
+    private void Abort(HttpListenerResponse response)
+    {
+        try
+        {
+            response.Abort();
+        }
+        catch (Exception e)
+        {
+            _logger.Warn(e, "Failed to abort HTTP response");
+        }
+    }
+
+    private async Task<HttpResponse> Process(HttpListenerRequest request, IServiceReference owner, byte[] buffer,
+        CancellationTokenSource deadline)
+    {
+        var token = deadline.Token;
+        if (request.ContentLength64 > _options.MaxBodySize)
+            return HttpResponse.Error(HttpStatusCode.RequestEntityTooLarge, "Request body too large.");
+
+        var count = await request.InputStream.ReadAtLeastAsync(buffer, buffer.Length, false, token);
+        if (count > _options.MaxBodySize)
+            return HttpResponse.Error(HttpStatusCode.RequestEntityTooLarge, "Request body too large.");
+        if (request.ContentLength64 >= 0 && count != request.ContentLength64)
+            return HttpResponse.Error(HttpStatusCode.BadRequest, "Incomplete request body.");
+        if (request.Url is null || request.RawUrl is null)
+            return HttpResponse.Error(HttpStatusCode.BadRequest, "Invalid request URL.");
+
+        token.ThrowIfCancellationRequested();
+        var message = new HttpRequest
+        {
+            Method = request.HttpMethod,
+            RawUrl = request.RawUrl,
+            Path = request.Url.AbsolutePath,
+            Query = new(request.QueryString),
+            Headers = new(request.Headers),
+            // 每个循环会复用 buffer，不能让后一个请求覆盖服务仍在使用的原文。
+            Body = buffer.AsSpan(0, count).ToArray()
+        };
+        // 读取、服务回信和写回分别计时，避免读完请求后没有时间发送 504。
+        deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+        try
+        {
+            return await Dispatch(owner, message).WaitAsync(RequestTimeout, token);
+        }
+        catch (TimeoutException)
+        {
+            return HttpResponse.Error(HttpStatusCode.GatewayTimeout, "Service timed out.");
+        }
+    }
+
+    // 关停时不能让监听循环等服务邮箱的回信。即使 HTTP 已经放弃等待，也要接住迟到的调用异常。
+    private async Task<HttpResponse> Dispatch(IServiceReference owner, HttpRequest message)
+    {
+        try
+        {
+            return await owner.Request(message, RequestTimeout);
+        }
+        catch (TimeoutException)
+        {
+            return HttpResponse.Error(HttpStatusCode.GatewayTimeout, "Service timed out.");
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _logger.Error(e, "HTTP request failed");
+            return HttpResponse.Error(HttpStatusCode.InternalServerError, "Internal server error.");
+        }
+    }
+
+    private static async Task WriteResponse(HttpListenerContext http, HttpResponse reply, CancellationToken token)
+    {
+        var response = http.Response;
+        response.StatusCode = (int)reply.Status;
+        foreach (var (name, value) in reply.Headers) response.Headers[name] = value;
+
+        if (reply.Status is HttpStatusCode.NoContent or HttpStatusCode.NotModified or HttpStatusCode.ResetContent)
+            return;
+
+        response.ContentType = reply.ContentType;
+        response.ContentLength64 = reply.Body.Length;
+        // HEAD 与 GET 的表示长度一致，但不发送响应体。
+        if (http.Request.HttpMethod != HttpMethod.Head.Method && reply.Body.Length != 0)
+            await response.OutputStream.WriteAsync(reply.Body, token);
+    }
+}
