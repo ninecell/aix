@@ -1,4 +1,5 @@
-﻿using Aix.Conf;
+﻿using System.Reflection;
+using Aix.Conf;
 using Aix.Core;
 
 namespace Aix.Service;
@@ -25,18 +26,17 @@ public abstract partial class Service : IService
     // 当 bool = true, config = null 则表示需要配置但没配
     protected bool GetConfig<T>(out T? config) where T : Section, new()
     {
-        Meta.Get(Kind, out var meta);
-        if (meta.Conf == null)
+        var declared = GetType().GetCustomAttribute<ServiceDescriptorAttribute>()?.Conf;
+        if (declared is null)
         {
             config = null;
             return false;
         }
 
-        if (typeof(T) != meta.Conf)
+        if (typeof(T) != declared)
             throw new Exception(
-                $"{Kind}: GetConfig<{typeof(T).Name}>() does not match the declared config type {meta.Conf.Name}");
-        Configure.TryGet<T>(out var cfg);
-        config = cfg;
+                $"{Identity.Kind}: GetConfig<{typeof(T).Name}>() does not match the declared config type {declared.Name}");
+        Config.Space("main").TryGet<T>(out config);
         return true;
     }
 }

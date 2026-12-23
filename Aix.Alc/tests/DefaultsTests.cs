@@ -17,6 +17,37 @@ public class DefaultsTests
     }
 
     [Fact]
+    public void 运行包_优先根框架清单_独立发布按分号分隔且只认运行包()
+    {
+        var dir = Directory.CreateTempSubdirectory("aix-manifests-");
+        try
+        {
+            var framework = Manifest("package");
+            var runtime = Manifest("runtimepack");
+            var names = RuntimeAssets.Read(framework, $"{runtime};{framework}");
+            Assert.Contains("package", names);
+            Assert.DoesNotContain("runtimepack", names);
+            names = RuntimeAssets.Read("", $"{framework};{runtime}");
+            Assert.Contains("runtimepack", names);
+            Assert.DoesNotContain("package", names);
+        }
+        finally { dir.Delete(true); }
+
+        string Manifest(string type)
+        {
+            var path = Path.Combine(dir.FullName, $"{type}.deps.json");
+            File.WriteAllText(path, $$"""
+                {
+                  "runtimeTarget": { "name": "target" },
+                  "targets": { "target": { "lib": { "runtime": { "System.Private.CoreLib.dll": {}, "{{type}}.dll": {} } } } },
+                  "libraries": { "lib": { "type": "{{type}}" } }
+                }
+                """);
+            return path;
+        }
+    }
+
+    [Fact]
     public void 占用_已装进默认ALC的文件()
     {
         // 来源一: 已装进默认 ALC 的文件。SampleC 的拷贝在独立临时目录里、不在 TPA 清单里,
@@ -29,8 +60,7 @@ public class DefaultsTests
         if (OperatingSystem.IsWindows()) Assert.NotEqual(copy, loaded.Location);
 
         Assert.True(Defaults.Taken(copy));
-        // 名单比较器不区分大小写, 大小写变体也要认(默认比较器区分大小写的坑钉死)
-        Assert.True(Defaults.Taken(copy.ToUpperInvariant()));
+        Assert.Equal(OperatingSystem.IsWindows(), Defaults.Taken(copy.ToUpperInvariant()));
     }
 
     [Fact]
@@ -46,8 +76,7 @@ public class DefaultsTests
             .Single(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase));
 
         Assert.True(Defaults.Taken(file));
-        // 同上: TPA 清单并进来后也不区分大小写
-        Assert.True(Defaults.Taken(file.ToLowerInvariant()));
+        Assert.Equal(OperatingSystem.IsWindows(), Defaults.Taken(file.ToLowerInvariant()));
     }
 
     [Fact]

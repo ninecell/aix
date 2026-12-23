@@ -11,15 +11,18 @@ internal static partial class CommandRunner
     private const string HelpCommand = "help";
 
     // 路径必须是连续的前缀；选定动作以后再也不拿输入去查子命令或动作名。
-    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, Assembly> resolve,
+    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, ActionInfo, Assembly> resolve,
         CommandInfo? parent = null)
     {
         var index = 0;
         var cmd = FindCommand(ctx, parent, ref index);
         var action = PickAction(cmd, ctx, ref index);
 
-        var instance = CreateInstance(cmd, ctx, resolve(cmd));
-        var method = ResolveMethod(instance, action);
+        var asm = resolve(cmd, action);
+        var type = asm.GetType(cmd.Classname) ??
+                   throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
+        var method = ResolveMethod(type, action);
+        var instance = CreateInstance(type, ctx);
 
         // aix <command|...> [action|...] [option|...]
         // option: 是目标方法的参数，所以应该有序的出现在 [action] 之后
@@ -109,26 +112,28 @@ internal static partial class CommandRunner
         return word.StartsWith("--", StringComparison.Ordinal);
     }
 
-    private static Command CreateInstance(CommandInfo cmd, CommandContext ctx, Assembly asm)
+    private static Command CreateInstance(Type type, CommandContext ctx)
     {
-        var type = asm.GetType(cmd.Classname) ??
-                   throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
             null, [typeof(CommandContext)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 
     // 名字来自同一份程序集，按原拼写匹配；同名的两个动作靠 [Action] 的默认标记区分。
-    private static MethodInfo ResolveMethod(Command instance, ActionInfo action)
+    private static MethodInfo ResolveMethod(Type type, ActionInfo action)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        return instance.GetType()
-                   .GetMethods(flags)
-                   .FirstOrDefault(m =>
-                       m.Name == action.Name
-                       && m.GetCustomAttribute<ActionAttribute>(false)?.Default == action.Default)
-               ?? throw new Exception(
-                   $"action method '{action.Name}' not found on '{instance.GetType().FullName}'");
+        foreach (var method in type.GetMethods(flags))
+        {
+            if (method.Name != action.Name) continue;
+            var attr = method.GetCustomAttribute<ActionAttribute>(false);
+            if (attr is null || attr.Default != action.Default) continue;
+            if (attr.Host != action.Host)
+                throw new Exception($"host flag mismatch for '{type.FullName}.{method.Name}'");
+            return method;
+        }
+
+        throw new Exception($"action method '{action.Name}' not found on '{type.FullName}'");
     }
 
     // 调用并收退出码:动作声明的是 int 或 Task<int>(扫描侧已校验),异步动作在这里等完

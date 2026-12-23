@@ -1,11 +1,12 @@
 ﻿using Aix.Core;
 using Proto;
+using MailboxProducer = Aix.Core.Mailbox.MailboxProducer;
 
 namespace Aix.Service.Runtime;
 
-internal sealed class ServiceFactory : IServiceFactory
+internal sealed class ServiceFactory(ActorSystem actorSystem) : IServiceFactory
 {
-    private readonly ActorSystem _actorSystem = new();
+    internal ServiceFactory() : this(new ActorSystem()) { }
 
     public IServiceReference New(IServiceIdentity identity)
     {
@@ -28,7 +29,7 @@ internal sealed class ServiceFactory : IServiceFactory
             .WithProducer((_, ctx) => new ServiceActor(identity, ctx))
             .WithMailbox(MailboxProducer.Create);
 
-        var pid = _actorSystem.Root.Spawn(props);
+        var pid = actorSystem.Root.Spawn(props);
         var reference = ServiceRegistry.Get(identity);
         if (reference is null || !pid.Equals(reference.Pid))
             throw new Exception($"Failed to spawn service: {identity}");

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Aix.Alc;
 using Aix.Cli.Runtime;
 using Aix.Cmd;
@@ -20,32 +21,29 @@ internal static class Aix
     // 例子:
     // aix server start --name=game
     // aix help server start (help 自己解释目标路径，最后一段可以是动作)
-    public static Task<int> Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
         var logo = Logo.Render();
-        if (logo != null) CommandOutput.WriteLine(logo);
+        if (logo != null) Output.WriteLine(logo);
 
         try
         {
-            var ctx = CreateContext(args);
-            return CommandRunner.Execute(ctx);
+            return await Execute(CreateContext(args));
         }
         catch (UsageException e)
         {
             // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
-            // 经 Command.WriteError 写 stderr
             if (e is CommandUsageException { Command: var cmd })
             {
-                CommandOutput.WriteError(
-                    $"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
-                CommandOutput.WriteError(Usage.Build(cmd, ProgramName));
+                Output.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
+                Output.WriteError(Usage.Build(cmd, ProgramName));
             }
             else
             {
-                CommandOutput.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help'");
+                Output.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help'");
             }
 
-            return Task.FromResult(Command.Invalid);
+            return Command.Invalid;
         }
         catch (Exception e)
         {
@@ -61,11 +59,46 @@ internal static class Aix
                     ? e.Message
                     : $"{e.GetType().Name}: {e.Message}";
             foreach (var line in text.Split('\n'))
-                CommandOutput.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
-            return Task.FromResult(Command.Error);
+                Output.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
+            return Command.Error;
         }
     }
 
+    internal static async Task<int> Execute(CommandContext ctx)
+    {
+        AssemblyContext? context = null;
+        try
+        {
+            // 选好动作才创建环境，异步动作结束前不能释放。
+            return await CommandRunner.Execute(ctx, Resolve);
+        }
+        finally
+        {
+            context?.Dispose();
+        }
+
+        Assembly Resolve(CommandInfo cmd, ActionInfo action)
+        {
+            var self = typeof(Aix).Assembly;
+            if (cmd.AsmName == self.GetName().Name) return Reuse(self);
+
+            var file = Metadata.Get(cmd.AsmName)?.Dll
+                       ?? throw new Exception($"assembly '{cmd.AsmName}' is not registered");
+            if (Defaults.TryLoad(file) is { } existing) return Reuse(existing);
+
+            context = action.Host
+                ? ContextRegistry.CreateShared(cmd.Path, AssemblyPlan.FromRoot(file, typeof(Command).Assembly))
+                : ContextRegistry.CreateTemporary(cmd.Path, AssemblyPlan.FromRoot(file, typeof(Command).Assembly));
+            return context.Require(file);
+
+            Assembly Reuse(Assembly assembly)
+            {
+                if (action.Host)
+                    throw new Exception($"host action '{cmd.Path} {action.Name}' cannot run in the default context");
+                return assembly;
+            }
+        }
+    }
 
     internal static CommandContext CreateContext(string[] args)
     {

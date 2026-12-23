@@ -3,7 +3,7 @@ using Aix.Cmd;
 namespace SampleHot;
 
 [Command("option-probe")]
-public sealed class OptionProbe(Context ctx) : Command(ctx)
+public sealed class OptionProbe(CommandContext ctx) : Command(ctx)
 {
     public enum Mode { Fast, Slow }
 
@@ -12,7 +12,7 @@ public sealed class OptionProbe(Context ctx) : Command(ctx)
     {
         public Settings([Desc("source name")] string source, Mode[] modes, Mode fallback = Mode.Slow)
         {
-            WriteLine("settings constructed");
+            Console.WriteLine("settings constructed");
             Summary = $"{source}:{string.Join(",", modes)}:{fallback}";
         }
 

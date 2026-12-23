@@ -7,7 +7,7 @@ namespace Aix.Alc;
 // 让系统在启动过程中，无需真的去加载所有程序集，而只是读取程序集的 metadata
 // 将程序集加载的阶段放到具体节点的启动流程中，从而为热更提供最底层的支持
 // 注意: metadata 只存文件路径和从文件里读出的值(程序集名、模块编号、引用的程序集), 不持有 Assembly 对象;
-//      要用程序集里的类型, 得先经 Assemblies.Require 装载
+//      要执行程序集中的代码，必须先选定装载环境。
 public sealed partial record Metadata(
     // 程序集路径
     string Dll,

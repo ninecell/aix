@@ -1,7 +1,6 @@
 ﻿using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using Aix.Annos;
 using Aix.Utils;
 
 namespace Aix.Alc;
@@ -19,7 +18,7 @@ public partial record Metadata
 
     // 读取普通托管程序集的元数据。以下两种不是坏文件, 用专门的异常告知, 由调用方决定是否跳过:
     // 没有元数据(原生 dll) -> NoMetadataException; 带语种的卫星资源件 -> SatelliteAssemblyException
-    internal static Metadata ReadFromStream(string file, FileStream stream, bool? cache = true)
+    internal static Metadata ReadFromStream(string file, Stream stream, bool? cache = true)
     {
         try
         {
@@ -77,14 +76,17 @@ public partial record Metadata
         return true;
     }
 
-    // ReloadableAttribute 定义在 Aix.Annos 里, 所以 dll 里看到的构造函数一定是对它的引用
+    // 只读声明，不为识别注解把 Aix.Core 引入默认装载环境。
     private static bool IsReloadable(MetadataReader reader, EntityHandle ctor)
     {
         if (ctor.Kind != HandleKind.MemberReference) return false;
         var parent = reader.GetMemberReference((MemberReferenceHandle)ctor).Parent;
         if (parent.Kind != HandleKind.TypeReference) return false;
         var type = reader.GetTypeReference((TypeReferenceHandle)parent);
-        return reader.GetString(type.Namespace) == typeof(ReloadableAttribute).Namespace
-               && reader.GetString(type.Name) == nameof(ReloadableAttribute);
+        if (type.ResolutionScope.Kind != HandleKind.AssemblyReference) return false;
+        var reference = reader.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope);
+        return reader.StringComparer.Equals(reference.Name, "Aix.Core")
+               && reader.StringComparer.Equals(type.Namespace, "Aix.Core")
+               && reader.StringComparer.Equals(type.Name, "ReloadableAttribute");
     }
 }

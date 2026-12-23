@@ -1,8 +1,6 @@
-﻿using Aix.Core;
-using Aix.Hosting.Builtin;
-using Aix.Hosting.Orchestration;
+﻿using Aix.Hosting.Builtin;
 using Aix.Logging;
-using Aix.Service;
+using Serve = Aix.Service.Service;
 using Aix.Service.Messaging;
 using Aix.Service.Runtime;
 using Microsoft.Extensions.Logging;
@@ -36,37 +34,60 @@ internal partial class Booter
         var plan = NodeOrchestrator.Scan(Basedir);
         var services = StartOrchestration(plan);
         // 编排入口、依赖和启动顺序都核对通过后，才发布服务名册和工厂。
-        ServiceSystem.Start(plan.Services);
+        ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
+        NodeCommandScope.Register(plan.Assemblies);
 
-        var admin = await StartAdminConsole();
+        Log.Info("starting admin console");
+        var admin = (ServiceReference)Serve.New<AdminConsole>();
+        await Initialize(admin, new InitRequest(), null);
         try
         {
-            await StartServiceManager(services);
-            await StopSignal(gate);
+            Log.Info("starting service manager");
+            var manager = (ServiceReference)Serve.New<ServiceManager>();
+            await Initialize(manager, new InitRequest { Args = [services] }, Timeout.InfiniteTimeSpan);
+            await StopSignal(gate, manager);
         }
-        finally
+        catch (Exception failure)
         {
-            // 后续启动失败也要停管理服务；业务停服失败时仍在 StopSignal 内等待重试。
-            await StopAdminConsole(admin, gate.Stopped.IsCompleted ? gate.Reason : "startup failed");
+            try
+            {
+                await StopAndRetire(admin, gate.Stopped.IsCompleted ? gate.Reason : "startup failed", null);
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("Node failed and admin console cleanup failed", failure, cleanup);
+            }
+            throw;
         }
 
+        await StopAndRetire(admin, gate.Reason, null);
+        Log.Info("admin console stopped");
         Log.Info("server stop finished");
         return 0;
     }
 
-    private async Task<IServiceReference> StartAdminConsole()
+    // Init 抛错或拒绝时运行时自发退出。请求超时则尚不知道结果，补送 Stop 以免迟到的成功留下孤儿。
+    internal static async Task Initialize(ServiceReference service, InitRequest request, TimeSpan? timeout)
     {
-        Log.Info("starting admin console");
-        var admin = Services.New<AdminConsole>();
-        await admin.Init();
-        return admin;
-    }
-
-
-    private Task<InitResponse> StartServiceManager(List<ServiceEntry> services)
-    {
-        Log.Info("starting service manager");
-        var sm = Services.New<ServiceManager>();
-        return sm.Init(services);
+        try
+        {
+            if (await service.Request(request, timeout) is not { Ok: true })
+                throw new InvalidOperationException($"Service initialization failed: {service.Identity}");
+        }
+        catch (Exception failure)
+        {
+            try
+            {
+                if (failure is CallException { Code: CallException.Timeout })
+                    await StopAndRetire(service, "startup timed out", timeout);
+                else
+                    await WaitForRetirement(service);
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException($"Initialization and cleanup failed: {service.Identity}", failure, cleanup);
+            }
+            throw;
+        }
     }
 }

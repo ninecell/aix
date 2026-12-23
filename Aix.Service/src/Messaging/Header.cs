@@ -1,14 +1,10 @@
-﻿using Proto;
-
-namespace Aix.Service.Messaging;
-
-// 利用 proto.actor 的 header 构造 aix header
+﻿namespace Aix.Service.Messaging;
 
 public readonly struct Header
 {
-    private readonly MessageHeader? _inner;
+    private readonly IReadOnlyDictionary<string, string>? _inner;
 
-    internal Header(MessageHeader? inner)
+    internal Header(IReadOnlyDictionary<string, string>? inner)
     {
         _inner = inner;
     }
@@ -16,5 +12,5 @@ public readonly struct Header
     public string? From => this["from"];
 
     // 提供 header["key"] 的语法
-    public string? this[string key] => _inner?.GetOrDefault(key);
+    public string? this[string key] => _inner?.GetValueOrDefault(key);
 }

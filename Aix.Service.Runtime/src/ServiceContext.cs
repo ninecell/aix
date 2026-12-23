@@ -15,6 +15,7 @@ public class ServiceContext : IServiceContext
     private static readonly AsyncLocal<IServiceContext?> AsyncLocal = new();
 
     private readonly IContext _actorContext;
+    internal IContext ActorContext => _actorContext;
 
     private readonly ILogger _logger;
 
@@ -35,7 +36,7 @@ public class ServiceContext : IServiceContext
         Self = new ServiceReference(actorContext.System, identity, actorContext.Self);
         // logger 的名字决定怎么给这个服务调级别: [logging.level] 配置和 Logger.SetLevel 都是从名字开头起,
         // 按点号一段一段往短了匹配(配 Game.Room 就管得到 Game.Room.room-5)。
-        _logger = LoggerFactory.Create($"{Identity}");
+        _logger = Logging.LoggerFactory.Create($"{Identity}");
     }
 
     // 获取当前服务的上下文对象(可安全的调用)
@@ -82,7 +83,7 @@ public class ServiceContext : IServiceContext
 
     // 将处理结果返回给调用者
     // ReSharper disable once MemberCanBePrivate.Global
-    public void Respond(Response response)
+    public void Respond(IResponse response)
     {
         var sender = _actorContext.Sender;
         if (sender is null) throw new Exception("cannot respond result to 'Send()' call.");
@@ -92,6 +93,14 @@ public class ServiceContext : IServiceContext
         {
             Error("duplicated reply to '{lastReplyTo}', message:{messageType}", _lastReplyTo, messageType);
             return;
+        }
+
+        if (_actorContext.Message is EncodedRequest && response is not Messaging.Error)
+        {
+            if (_actorContext.Actor is not ServiceActor { Codec: { } codec })
+                throw new InvalidOperationException("Missing response codec");
+            var (id, bytes) = codec.Encode(response);
+            response = new EncodedResponse(id, bytes);
         }
 
         _lastReplyTo = sender;

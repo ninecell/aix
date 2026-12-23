@@ -1,5 +1,5 @@
 ﻿using System.Reflection;
-using Aix.Annos;
+using Aix.Core;
 using Aix.Conf;
 
 namespace Aix.Service;
@@ -24,13 +24,15 @@ public sealed partial record ServiceDescriptor
         if (string.IsNullOrWhiteSpace(kind) || kind.Any(char.IsWhiteSpace))
             throw new Exception($"Invalid service kind: {type.FullName}");
 
+        // 只读框架自己的默认值，不实例化扫描到的业务注解。
+        var defaults = new ServiceDescriptorAttribute(kind);
         var descriptor = new ServiceDescriptor
         {
             Kind = kind,
             AssemblyName = type.Assembly.GetName().Name!,
             ClassName = type.FullName!,
-            Amount = ServiceDescriptorAttribute.DefaultAmount,
-            Weight = ServiceDescriptorAttribute.DefaultWeight
+            Amount = defaults.Amount,
+            Weight = defaults.Weight
         };
         foreach (var arg in attr.NamedArguments)
             ReadArgument(descriptor, arg, sectionType);

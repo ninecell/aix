@@ -24,4 +24,4 @@ public abstract class Request : IRequest
     }
 }
 
-public abstract class Request<T> : Request where T : Response;
+public abstract class Request<T> : Request, IRequest<T> where T : Response;

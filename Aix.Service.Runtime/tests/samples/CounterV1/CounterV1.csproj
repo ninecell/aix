@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>SampleCounter</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\Aix.Service\Aix.Service.csproj"/>
+    <Compile Include="..\Counter.cs"/>
+  </ItemGroup>
+</Project>

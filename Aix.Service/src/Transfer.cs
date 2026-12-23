@@ -1,10 +1,9 @@
-using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.Loader;
-using Aix.Annos;
+using Aix.Core;
 
-namespace Aix.Core.Reloading;
+namespace Aix.Service;
 
 // 热更换手时的状态迁移:旧实例的值逐成员直接迁进新实例,不经过字节。
 // 换手时刻新旧两个世界同时活着,这是它成立的前提(崩溃重启没有这个前提,见 docs/structure.md)。
@@ -30,11 +29,10 @@ namespace Aix.Core.Reloading;
 //
 // 新侧标注 = 可读写实例成员才进面:
 // 想跨版本活下来的状态就标注——业务状态常写在私有字段、非 public 属性上
-// (ServiceBase.Store 就是 protected internal)，可见性不该决定状态存亡。
+// 可见性不该决定状态存亡。
 // 没标注的不迁：包着原生库数据的成员(如 C++ 寻路库加载的网格、句柄)本来就不能按引用带进新版本，
 // 不标注、换版后新实例自己重建；框架注入的成员(ActorContext/Logger)没标注，天然不迁，
-// 换版流程在迁移后重新注入。ServiceBase.Store 标着 [Stateful(Id=0)]，按冷类型引用共享迁——
-// 状态仓库跨版本是同一个对象。注解上的 Id 是给序列化对位用的(消费方还没落地)，迁移不看它，按名字配对。
+// 换版流程在迁移后重新注入。注解上的 Id 不参与迁移，成员按名字配对。
 // 自动属性的背板字段(<X>k__BackingField)与编译器生成的字段不进面——属性本身已入面，
 // 背板再迁一份就是同一个值写两遍。
 //
@@ -70,55 +68,42 @@ namespace Aix.Core.Reloading;
 //
 // 注:基准是同型"属性→属性"拷贝;真实换版是旧 getter → 新 setter 跨两个类型,
 // 技巧与成本量级同形。
-public static class Transfer
+internal sealed class Transfer
 {
-    // 编译出的委托引用着新旧类型的成员,不清掉就钉着旧 ALC;换版收尾必须按旧程序集 Forget
-    private static readonly ConcurrentDictionary<(Type Old, Type New), Plan> Cache = new();
+    // 只在一次交接的对象图内复用计划。编译委托引用两端类型，不能由常驻程序集长期保存。
+    private readonly Dictionary<(Type, Type), Plan> _plans = new();
+    private readonly HashSet<(Type, Type)> _building = new();
 
-    // 取 (旧类型, 新类型) 的迁移计划;第一次会反射比对成员并编译委托
-    public static Plan GetPlan(Type oldType, Type newType)
-    {
-        return GetPlanInternal(oldType, newType, new HashSet<(Type, Type)>());
-    }
+    public static Plan GetPlan(Type oldType, Type newType) => new Transfer().GetPlanInternal(oldType, newType, "");
 
-    // 换版收尾必须调用:清掉所有碰到该程序集类型的计划(嵌套热类型的子计划一并清掉)。
-    // 对每个要卸载的旧程序集调用一次即可
-    public static void Forget(Assembly assembly)
+    private Plan GetPlanInternal(Type oldType, Type newType, string path)
     {
-        foreach (var key in Cache.Keys)
-            if (key.Old.Assembly == assembly || key.New.Assembly == assembly)
-                Cache.TryRemove(key, out _);
-    }
-
-    private static Plan GetPlanInternal(Type oldType, Type newType, HashSet<(Type, Type)> building)
-    {
-        if (Cache.TryGetValue((oldType, newType), out var cached)) return cached;
+        if (_plans.TryGetValue((oldType, newType), out var cached)) return cached;
 
         // 同一对类型递归回来 = 循环引用
-        if (!building.Add((oldType, newType)))
+        if (!_building.Add((oldType, newType)))
             throw new InvalidOperationException(
-                $"热更迁移遇到循环引用: {oldType.FullName} <-> {newType.FullName}");
+                $"Cycle in state transfer at {path}: {oldType.FullName} <-> {newType.FullName}");
 
         try
         {
-            var plan = Build(oldType, newType, building);
-            Cache[(oldType, newType)] = plan;
+            var plan = Build(oldType, newType, path);
+            _plans.Add((oldType, newType), plan);
             return plan;
         }
         finally
         {
-            building.Remove((oldType, newType));
+            _building.Remove((oldType, newType));
         }
     }
 
-    private static Plan Build(Type oldType, Type newType, HashSet<(Type, Type)> building)
+    private Plan Build(Type oldType, Type newType, string path)
     {
+        var target = path.Length == 0 ? newType.FullName : $"{path}: {newType.FullName}";
         if (!newType.IsClass || newType.IsAbstract)
-            throw new InvalidOperationException(
-                $"热更迁移的目标类型必须是具体 class: {newType.FullName}");
+            throw new InvalidOperationException($"State transfer requires a concrete class: {target}");
         if (newType.GetConstructor(Type.EmptyTypes) is null)
-            throw new InvalidOperationException(
-                $"热更迁移的目标类型需要公共无参构造: {newType.FullName}");
+            throw new InvalidOperationException($"State transfer requires a public parameterless constructor: {target}");
 
         var oldMembers = ReadableMembers(oldType);
         var newMembers = WritableMembers(newType);
@@ -153,20 +138,19 @@ public static class Transfer
             else if (oldMemberType.IsClass && newMemberType.IsClass
                                            && IsHot(oldMemberType) && IsHot(newMemberType))
             {
-                // 新旧程序集里的同名热类型:递归迁移
-                var sub = GetPlanInternal(oldMemberType, newMemberType, building);
-                var getOld = Expression.Convert(
-                    Expression.MakeMemberAccess(srcTyped, oldMember), typeof(object));
-                var call = Expression.Call(
-                    Expression.Constant(sub.Copy),
-                    typeof(Func<object, object>).GetMethod("Invoke")!,
-                    getOld);
-                // 值为 null 时保持 null,不能把 null 传进递归委托
-                var guarded = Expression.Condition(
-                    Expression.Equal(getOld, Expression.Constant(null, typeof(object))),
-                    Expression.Constant(null, newMemberType),
-                    Expression.Convert(call, newMemberType));
-                bindings.Add(Expression.Bind(newMember, guarded));
+                // 子计划按类型复用，诊断保留相对路径，挂到每个父成员时再加前缀。
+                var sub = GetPlanInternal(oldMemberType, newMemberType, path.Length == 0 ? name : $"{path}.{name}");
+                foreach (var member in sub.Defaulted) defaulted.Add($"{name}.{member}");
+                if (!sub.CanCopy)
+                {
+                    foreach (var member in sub.Dropped) dropped.Add($"{name}.{member}");
+                    foreach (var reason in sub.Incompatible) incompatible.Add($"{name}.{reason}");
+                    continue;
+                }
+
+                // 委托入口已经处理 null。避免额外判空导致业务 getter 被调用两次。
+                var call = Expression.Invoke(Expression.Constant(sub.Copy), Expression.MakeMemberAccess(srcTyped, oldMember));
+                bindings.Add(Expression.Bind(newMember, Expression.Convert(call, newMemberType)));
                 copied.Add(name);
             }
             else
@@ -179,6 +163,10 @@ public static class Transfer
         foreach (var (name, oldMember) in oldMembers)
             if (!newMembers.ContainsKey(name) && oldMember.GetCustomAttribute<StatefulAttribute>() is not null)
                 dropped.Add(name);
+
+        // 存在任何一层的状态丢失时，只返回诊断，不生成能执行部分迁移的委托。
+        if (dropped.Count != 0 || incompatible.Count != 0)
+            return new Plan(null, copied, dropped, defaulted, incompatible);
 
         var body = Expression.MemberInit(Expression.New(newType), bindings);
         var copy = Expression.Lambda<Func<object, object>>(
@@ -240,7 +228,6 @@ public static class Transfer
     }
 
     // 类型是否来自可回收 ALC(即热程序集)。
-    // 服务是否参与热更也只看它: 类在热程序集里才会换版(见 Reference.Reloadable)
     internal static bool IsHot(Type type)
     {
         return AssemblyLoadContext.GetLoadContext(type.Assembly) is { IsCollectible: true };
@@ -249,11 +236,13 @@ public static class Transfer
     // 一对 (旧类型, 新类型) 的迁移计划
     public sealed class Plan
     {
-        internal Plan(Func<object, object> copy,
+        private readonly Func<object, object>? _copy;
+
+        internal Plan(Func<object, object>? copy,
             List<string> copied, List<string> dropped,
             List<string> defaulted, List<string> incompatible)
         {
-            Copy = copy;
+            _copy = copy;
             Copied = copied;
             Dropped = dropped;
             Defaulted = defaulted;
@@ -261,7 +250,8 @@ public static class Transfer
         }
 
         // 迁移委托:传旧实例,返回按新类型无参构造再逐成员赋值的新实例;传 null 返回 null
-        public Func<object, object> Copy { get; }
+        public Func<object, object> Copy => _copy ?? throw new InvalidOperationException($"Cannot migrate service state: {this}");
+        public bool CanCopy => _copy is not null;
 
         // 迁过去的成员名(含直迁和递归迁移)
         public IReadOnlyList<string> Copied { get; }

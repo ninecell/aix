@@ -1,35 +1,33 @@
 ﻿using Aix.Core;
-using Aix.Core.Messaging;
-using Aix.Core.Reloading;
-using Aix.Core.Service;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Orchestration;
+using Aix.Logging;
+using Aix.Service.Messaging;
+using Aix.Service.Runtime;
 
 namespace Aix.Hosting.Builtin;
 
 // service manager
 
-[Service("Aix.ServiceManager")]
+[ServiceDescriptor("Aix.ServiceManager")]
 // ReSharper disable once ClassNeverInstantiated.Global
-internal class ServiceManager : ServiceBase
+internal class ServiceManager : Service.Service
 {
-    private readonly List<Reference> _started = [];
+    private static readonly Microsoft.Extensions.Logging.ILogger Log = LoggerFactory.Create<ServiceManager>();
+    private readonly List<ServiceReference> _started = [];
     private readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
 
     // 从 booter 传过来的，排好序的服务列表
     private List<ServiceEntry> _services = [];
 
     // ServiceManager 初始化: 根据节点编排策略，生成需要启动的服务列表，并计算权重
-    protected override Task<InitResponse> Init(InitRequest req)
+    public override async Task<InitResponse> Init(InitRequest req)
     {
-        var n = req.Args.Length;
-        if (n == 0) return Task.FromResult(new InitResponse(true));
-
         if (req.Args is [List<ServiceEntry> args])
         {
             _services = args;
             // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
-            Context.Info(
+            Log.Info(
                 """
                 service to start in order:
 
@@ -44,42 +42,67 @@ internal class ServiceManager : ServiceBase
             throw new Exception($"ServiceManager.Init expects List<ServiceEntry>, got: [{got}]");
         }
 
-        return Task.FromResult(new InitResponse(true));
+        // Start 是无回信的自投递消息；必须在 Init 中等到子服务初始化完成，将失败传回 Booter。
+        try
+        {
+            await StartServices();
+            return new InitResponse(true);
+        }
+        catch (Exception failure)
+        {
+            // 本管理器 Init 失败后也会退出，不能再依靠它接收 Stop 或等待人工重试。
+            var errors = new List<Exception> { failure };
+            for (var i = _started.Count - 1; i >= 0; i--)
+            {
+                var svc = _started[i];
+                try
+                {
+                    await Booter.StopAndRetire(svc, "startup failed", _timeout);
+                }
+                catch (Exception cleanup)
+                {
+                    Log.Error(cleanup, "startup cleanup failed for {service}", svc.Identity);
+                    errors.Add(cleanup);
+                }
+            }
+
+            if (errors.Count > 1) throw new AggregateException("Service startup and cleanup failed", errors);
+            throw;
+        }
     }
 
-    protected override async Task<Response?> Start(StartRequest request)
+    private async Task StartServices()
     {
-        Context.Info($"Starting service, count: {_services.Count}");
+        Log.Info("Starting service, count: {Count}", _services.Count);
         foreach (var entry in _services)
         {
             var amount = entry.Amount ?? 0;
             if (amount < 1)
                 throw new Exception($"amount must >= 1, actual:{amount}, service {entry.Kind}");
 
-            Context.Info("starting service: {kind}", entry.Kind);
-            for (var i = amount - 1; i >= 0; i--)
+            Log.Info("starting service: {kind}", entry.Kind);
+            for (var i = 0; i < amount; i++)
             {
-                var svc = Services.New(entry.Kind);
+                var svc = (ServiceReference)New(entry.Kind, amount == 1 ? null : (i + 1).ToString());
                 // service manager 托管的服务，没法传启动参数
-                await svc.Init();
+                await Booter.Initialize(svc, new InitRequest(), _timeout);
                 _started.Add(svc);
             }
 
-            Context.Info("service up: {kind}", entry.Kind);
+            Log.Info("service up: {kind}", entry.Kind);
         }
 
-        Context.Info("All services started, count: {Count}", _services.Count);
-        return null;
+        Log.Info("All services started, count: {Count}", _services.Count);
     }
 
     // 按启动顺序的倒序，停止服务
-    protected override async Task<StopResponse> Stop(StopRequest request)
+    public override async Task<StopResponse> Stop(StopRequest request)
     {
         var count = _started.Count;
-        Context.Info("stopping services, count: {count}", count);
+        Log.Info("stopping services, count: {count}", count);
 
         // 停止顺序表:启动表的同款样式,列的是本节点起过的实例
-        Context.Info(
+        Log.Info(
             """
             service to stop in order:
 
@@ -91,15 +114,11 @@ internal class ServiceManager : ServiceBase
         for (var i = count - 1; i >= 0; i--)
         {
             var svc = _started[i];
-            // 如果服务已经停掉，则跳过
-            // 用来兼容首次停服失败后，重复发送停服请求
-            if (!Reference.Exists(svc.Kind, svc.Identity)) continue;
-
-            Context.Info("stopping service: {ref}", svc);
-            await svc.Stop(request.Reason ?? "no-reason", _timeout);
+            Log.Info("stopping service: {ref}", svc);
+            await Booter.StopAndRetire(svc, request.Reason, _timeout);
         }
 
-        Context.Info("all services stopped, count: {Count}", count);
+        Log.Info("all services stopped, count: {Count}", count);
         return new StopResponse(true);
     }
 
@@ -107,7 +126,7 @@ internal class ServiceManager : ServiceBase
     // Weight/Depends 不在 Reference 上,按 kind 从编排清单带出来(_started 的实例
     // 全是从 _services 起出来的,kind 必在表上;Amount>1 时同 kind 实例共用一条)。
     // 重试轮里已退场的实例也照列:表是"这一轮按什么顺序走"的图纸,跳过发生在逐个停的地方
-    private static string StopTable(List<Reference> started, List<ServiceEntry> services)
+    private static string StopTable(List<ServiceReference> started, List<ServiceEntry> services)
     {
         var entries = services.ToDictionary(s => s.Kind);
         var heads = new[] { "#", "Kind", "Identity", "Weight", "Depends" };
@@ -115,23 +134,17 @@ internal class ServiceManager : ServiceBase
         for (var i = started.Count - 1; i >= 0; i--)
         {
             var svc = started[i];
-            var entry = entries[svc.Kind];
+            var entry = entries[svc.Identity.Kind];
             rows.Add(
             [
                 (started.Count - i).ToString(),
-                svc.Kind,
-                svc.Identity.ToString(),
+                svc.Identity.Kind,
+                svc.Identity.Uid,
                 entry.Weight.ToString() ?? "",
                 string.Join(", ", entry.Depends ?? [])
             ]);
         }
 
         return StartupOrder.Table(heads, rows);
-    }
-
-    protected override Task<ReloadResponse> Reload(ReloadRequest request)
-    {
-        // 本服务不热更
-        return Task.FromResult(new ReloadResponse(true));
     }
 }

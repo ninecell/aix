@@ -84,8 +84,8 @@ public class BuildPathTests
         {
             Environment.SetEnvironmentVariable("PATH", path);
             Console.SetError(error);
-            Assemblies.Clear();
-            Assert.Equal(exitCode, await Aix.Run(["build"]));
+            Metadata.Clear();
+            Assert.Equal(exitCode, await Aix.Main(["build"]));
             Assert.Equal(diagnostic is null ? "" : diagnostic + Environment.NewLine, error.ToString());
         }
         finally
@@ -107,7 +107,7 @@ public class BuildPathTests
         finally
         {
             Environment.CurrentDirectory = previousDir;
-            Assemblies.Clear();
+            Metadata.Clear();
             source.Delete(true);
         }
     }

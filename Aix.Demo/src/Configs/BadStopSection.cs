@@ -3,7 +3,7 @@ using Aix.Conf;
 namespace Aix.Demo.Configs;
 
 // BadStop 的配置段: conf/badstop.toml 的 [badstop]。
-// [Service(Conf)] 槽声明它, Booter 起服务前校验段在不在、合不合法
+// [ServiceDescriptor(Conf)] 槽声明它, Booter 起服务前校验段在不在、合不合法
 public sealed record BadStopSection : Section
 {
     public override string SectionName => "badstop";

@@ -14,4 +14,7 @@ public abstract class Command(CommandContext ctx)
     public const int Invalid = 2;
 
     protected readonly CommandContext CommandContext = ctx;
+
+    protected void WriteLine(string? text = null) => CommandContext.WriteLine(text);
+    protected void WriteError(string? text) => CommandContext.WriteError(text);
 }

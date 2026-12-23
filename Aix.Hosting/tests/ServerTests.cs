@@ -1,4 +1,5 @@
 using Aix.Cmd;
+using Aix.Hosting.Commands;
 using Xunit;
 
 namespace Aix.Hosting.Tests;

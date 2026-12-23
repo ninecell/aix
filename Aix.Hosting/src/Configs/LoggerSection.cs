@@ -7,11 +7,11 @@ namespace Aix.Hosting.Configs;
 
 // [logging] 段。ILoggerOptions 的生产实现：日志配置的默认值只有这一份——
 // Aix.Logging 是底层库，只消费传进来的配置，不为默认值负责（形状见 ILoggerOptions）。
-// 唯一的例外是默认行格式的原文：取 Logger.DefaultTemplate，Logger.Config 之前的出厂默认控制台输出用的是同一份
+// 唯一的例外是默认行格式的原文：取 LoggerFactory.DefaultTemplate，LoggerFactory.Config 之前的出厂默认控制台输出用的是同一份
 public sealed record LoggerSection : Section, ILoggerOptions
 {
-    // 段名与 Logger.ConfigName 同源：静态调用点用常量，经实例读用这个
-    public override string SectionName => Logger.ConfigName;
+    // 段名与 LoggerFactory.ConfigName 同源：静态调用点用常量，经实例读用这个
+    public override string SectionName => LoggerFactory.ConfigName;
 
     /// <summary>
     ///     全默认配置：只输出到控制台、Info 及以上、不写文件、默认行格式。[logging] 段没写时拿它兜底。
@@ -39,7 +39,7 @@ public sealed record LoggerSection : Section, ILoggerOptions
     public bool Console { get; init; } = true;
 
     /// <summary>
-    ///     每行日志的格式（控制台与文件共用一个）；不配 = 默认格式（原文见 Logger.DefaultTemplate）。
+    ///     每行日志的格式（控制台与文件共用一个）；不配 = 默认格式（原文见 LoggerFactory.DefaultTemplate）。
     ///     模板是带 {字段名} 占位符的文本，可用字段：{Timestamp:格式}（C# 日期格式串，大小写有别：MM 月、mm 分，
     ///     HH 24 小时制、hh 12 小时制，ff/fff 两位/三位小数秒，加 zzz 带时区）、
     ///     {Level:u3}（三个字母的级别）、{SourceContext}（类别名）、
@@ -50,7 +50,7 @@ public sealed record LoggerSection : Section, ILoggerOptions
     ///     结尾要自己带 {NewLine}，控制台和文件都不会自动换行。
     /// </summary>
     [Item("line template, must contain {Message}")]
-    public string Template { get; init; } = Logger.DefaultTemplate;
+    public string Template { get; init; } = LoggerFactory.DefaultTemplate;
 
     /// <summary>文件输出设置；<see cref="FileOptions.Path" /> 为空时不写文件。</summary>
     [Item("file output")]

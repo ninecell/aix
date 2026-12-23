@@ -6,9 +6,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// Assemblies.Require: 按需把 dll 装进各自的 ALC, 依赖在首次使用时经 Load 回调懒路由进现役表;
-// Default ALC 已占用的文件交给 Default 侧。热更(Reload)拆掉待重做, 相关测试回归时再写
-// 先 Metadata.Scan 登记名册再 Require 是约定(Aix.Run 这么走; Booter 装的也是入口扫过的), 测试同样
+// 从名册创建上下文时先读完根程序集和下行依赖，运行时再按需装载。
 public class LoadTests
 {
     public LoadTests()
@@ -21,107 +19,93 @@ public class LoadTests
     private static string DirB => Path.GetDirectoryName(Samples.B)!;
     private static string DirC => Path.GetDirectoryName(Samples.C)!;
 
-    // 名册与现役表都是进程级静态的, 触碰的测试各自清场(Clear + try/finally), 不清会串到别的测试
+    // 名册是进程级静态的，触碰的测试各自清场。
     [Fact]
-    public void 装载_每个dll一个ALC_依赖懒路由不重装()
+    public void 装载_根和依赖共用可回收上下文_依赖不重装()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             Metadata.Scan([DirA]);
-            var asmA = Assemblies.Require(Samples.A);
-
-            // 真装载到位: A 调 B 触发懒路由(运行期解析走名册) 通
+            using var context = ContextRegistry.CreateShared(nameof(LoadTests), Samples.A);
+            var asmA = context.Require(Samples.A);
             Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
 
-            var alcA = AssemblyLoadContext.GetLoadContext(asmA)!;
-            var asmB = Assemblies.Get("SampleB");
-            var alcB = AssemblyLoadContext.GetLoadContext(asmB!)!;
-            Assert.NotSame(alcA, alcB);
-            Assert.True(alcA.IsCollectible);
-            // ALC 名字就是程序集名(样例里恰与文件名相同), 排查问题时能在诊断里认出来
-            Assert.Equal("SampleA", alcA.Name);
-            // 各自 ALC 里只有自己: B 解析到名册那份, 不在 A 的 ALC 里装第二份
-            Assert.Single(alcA.Assemblies);
-            Assert.Single(alcB.Assemblies);
-            // B 是 A 首次调用时装进现役表的那份, 之后再有人要(名册登记的是 DirA 里那个文件)还是它
-            Assert.Same(asmB, Assemblies.Require(Path.Combine(DirA, "SampleB.dll")));
-
-            // 现役表: 两件都在
-            Assert.Same(asmA, Assemblies.Get("SampleA"));
+            var asmB = context.Get("SampleB");
+            Assert.NotNull(asmB);
+            Assert.True(context.LoadContext.IsCollectible);
+            Assert.Same(context.LoadContext, AssemblyLoadContext.GetLoadContext(asmA));
+            Assert.Same(context.LoadContext, AssemblyLoadContext.GetLoadContext(asmB));
+            Assert.Same(asmA, context.Get("SampleA"));
+            Assert.Same(asmB, context.Require(Path.Combine(DirA, "SampleB.dll")));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
     [Fact]
     public void 装载_下行依赖首次调用时才进来()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
-            // 只 Require SampleA 一个: 它引用的 SampleB 不随之装载;
-            // 首次真正调用到 B 的代码, 运行期解析才经 Load 回调把它带进现役表
+            // 创建时预读 B 的内容，但首次调用到 B 的代码才真正装载它。
             Metadata.Scan([DirA]);
-            var asmA = Assemblies.Require(Samples.A);
+            using var context = ContextRegistry.CreateShared(nameof(LoadTests), Samples.A);
+            var asmA = context.Require(Samples.A);
 
-            Assert.Null(Assemblies.Get("SampleB"));
-            Assert.NotNull(Assemblies.Get("SampleA"));
+            Assert.Null(context.Get("SampleB"));
+            Assert.Same(asmA, context.Get("SampleA"));
 
             Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
-            Assert.NotNull(Assemblies.Get("SampleB"));
+            Assert.NotNull(context.Get("SampleB"));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
     [Fact]
-    public void 装载_重复装载_返回现役表里同一份()
+    public void 装载_重复装载_返回本上下文里同一份()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
-            // Require 幂等: 重复调用返回现役那份, 不装第二份(同名装两份 = 同一类型两套身份);
-            // 换版/新增 dll 的正门是后续回归的热更(Reload)
             Metadata.Scan([DirC]);
+            using var context = ContextRegistry.CreateShared(nameof(LoadTests), Samples.C);
 
-            var first = Assemblies.Require(Samples.C);
-            var second = Assemblies.Require(Samples.C);
+            var first = context.Require(Samples.C);
+            var second = context.Require(Samples.C);
 
             Assert.Same(first, second);
-            Assert.Same(first, Assemblies.Get("SampleC"));
+            Assert.Same(first, context.Get("SampleC"));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
     [Fact]
     public void 装载_默认侧已占用的_走Default不进名册()
     {
-        // xunit.core.dll 就在测试进程目录里, 文件归 Default ALC 一侧:
-        // 交给 Default 装载(返回它已有的那份), 名册和现役表都不收(收了就是同一类型两套身份)
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
-            var xunit = Path.Combine(AppContext.BaseDirectory, "xunit.core.dll");
-            // 先把 Default 已装的那份拿在手里: "走Default"钉的就是返回它, 不是另装的新份
-            var loaded = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "xunit.core");
-            var asm = Assemblies.Require(xunit);
+            const string name = "System.Runtime";
+            var loaded = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name));
+            var asm = Defaults.LoadAssembly(Defaults.FrameworkFile(name)!);
 
             Assert.Same(loaded, asm);
             Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
-            Assert.Null(Assemblies.Get("xunit.core"));
-            Assert.Null(Metadata.Get("xunit.core"));
+            Assert.Null(Metadata.Get(name));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -129,16 +113,16 @@ public class LoadTests
     public void 装载_没扫描过的文件_报元数据未登记()
     {
         // 先扫后装是约定: 没扫描登记过的文件(这里是真实存在的样例)不装, 直接报错
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
-            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Require(Samples.C));
+            var e = Assert.ThrowsAny<Exception>(() => ContextRegistry.CreateShared(nameof(LoadTests), Samples.C));
             Assert.Contains("assembly metadata not loaded", e.Message);
-            Assert.Null(Assemblies.Get("SampleC"));
+            Assert.Null(Metadata.Get("SampleC"));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -151,67 +135,64 @@ public class LoadTests
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "SampleC.dll");
         File.Copy(Samples.C, file, true);
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             Metadata.Scan([dir]);
             File.Delete(file);
 
-            Assert.ThrowsAny<IOException>(() => Assemblies.Require(file));
-            Assert.Null(Assemblies.Get("SampleC"));
+            Assert.ThrowsAny<IOException>(() => ContextRegistry.CreateShared(nameof(LoadTests), file));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.Delete(dir, true);
         }
     }
 
     [Fact]
-    public void 装载_缺依赖_装载通过首次使用时报FileNotFound()
+    public void 装载_名册缺依赖_创建上下文时就报错()
     {
-        Assemblies.Clear();
+        var dir = Directory.CreateTempSubdirectory("only-a-");
+        Metadata.Clear();
         try
         {
-            // 只把 SampleA 拷进一个空目录再扫: 名册里没有 SampleB, Default 侧也没有,
-            // Require 本身能过(装载零解析), 首次调用到 B 的代码才以 FileNotFound 炸出——
-            // 这是懒装的代价, 诊断离装载现场远了
-            var dir = Path.Combine(TempDir.Create(), "only-a");
-            Directory.CreateDirectory(dir);
-            File.Copy(Samples.A, Path.Combine(dir, "SampleA.dll"), true);
-            Metadata.Scan([dir]);
-            // 前提钉住: 扫描确实登记了 SampleA(区分"没登记"与"解析落空"两条失败路)
+            var file = Path.Combine(dir.FullName, "SampleA.dll");
+            File.Copy(Samples.A, file);
+            Metadata.Scan([dir.FullName]);
             Assert.NotNull(Metadata.Get("SampleA"));
+            Assert.Null(Metadata.Get("SampleB"));
 
-            var asmA = Assemblies.Require(Path.Combine(dir, "SampleA.dll"));
-            var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
-            Assert.IsType<FileNotFoundException>(e.InnerException);
-            Assert.Contains("SampleB", e.InnerException!.Message);
+            var e = Assert.ThrowsAny<Exception>(() => ContextRegistry.CreateShared(nameof(LoadTests), file));
+            Assert.Contains("SampleB", e.Message);
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
+            dir.Delete(true);
         }
     }
 
     [Fact]
     public void 装载_互不相干的_各自就位()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             Metadata.Scan([DirB, DirC]);
-            var asmB = Assemblies.Require(Samples.B);
-            var asmC = Assemblies.Require(Samples.C);
+            using var contextB = ContextRegistry.CreateShared("owner-b", Samples.B);
+            using var contextC = ContextRegistry.CreateShared("owner-c", Samples.C);
+            var asmB = contextB.Require(Samples.B);
+            var asmC = contextC.Require(Samples.C);
 
-            // 各进各的 ALC, 现役表按名字都查得到
-            Assert.NotSame(AssemblyLoadContext.GetLoadContext(asmB), AssemblyLoadContext.GetLoadContext(asmC));
-            Assert.Same(asmB, Assemblies.Get("SampleB"));
-            Assert.Same(asmC, Assemblies.Get("SampleC"));
+            Assert.Same(asmB, contextB.Get("SampleB"));
+            Assert.Null(contextB.Get("SampleC"));
+            Assert.Same(asmC, contextC.Get("SampleC"));
+            Assert.Null(contextC.Get("SampleB"));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -232,7 +213,7 @@ public class LoadTests
         foreach (var file in new[] { a, b, renamed }) CopyTo(Samples.B, file);
         CopyTo(Defaults.FrameworkFile("System.Net.Ping")!, ping);
         File.WriteAllText(bad, "not a managed dll");
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var problems = Assert.Throws<AssemblyScanException>(() => Metadata.Scan([root])).Problems;
@@ -244,7 +225,7 @@ public class LoadTests
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.Delete(root, true);
         }
     }
@@ -258,7 +239,7 @@ public class LoadTests
         var dir = Path.Combine(TempDir.Create(), "dup-default-" + Guid.NewGuid().ToString("N"));
         var copy = Path.Combine(dir, "SampleC.dll");
         CopyTo(Samples.Cv2, copy);
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var problems = Assert.Throws<AssemblyScanException>(() => Metadata.Scan([dir, Path.GetDirectoryName(c)!]))
@@ -269,7 +250,7 @@ public class LoadTests
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.Delete(dir, true);
         }
     }
@@ -288,7 +269,7 @@ public class LoadTests
         Directory.CreateDirectory(Path.GetDirectoryName(same)!);
         File.Copy(tpa, same, true);
         Fake(v99, name, new Version(99, 0, 0, 0));
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var lines = Assert.Throws<AssemblyScanException>(() => Metadata.Scan([root])).Problems;
@@ -298,56 +279,65 @@ public class LoadTests
             Assert.All(lines, l => Assert.Contains(tpa, l, StringComparison.OrdinalIgnoreCase));
 
             // 不会按路径换成 .NET 那份: 没登记过的文件, 装载直接报错
-            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Require(same));
+            var e = Assert.ThrowsAny<Exception>(() => ContextRegistry.CreateShared(nameof(LoadTests), same));
             Assert.Contains("assembly metadata not loaded", e.Message);
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.Delete(root, true);
         }
     }
 
     [Fact]
-    public void 临时装载_aix或NET自己的程序集_一律报错()
+    public void 临时装载_平台程序集和保留契约不能私有装载()
     {
-        // 临时装载是热更的第一步, aix 自己和 .NET 自带的程序集不能热更: 不管是那个文件本身(TPA 里的、已装进默认 ALC 的),
-        // 还是别处的同名文件(这里现造一份版本相同、内容不同的), 都直接报错, 不拿默认 ALC 里的那份顶替
+        // 普通库可与默认上下文同名，但平台程序集和保留契约即使换个路径或内容也不能私有装载。
         const string name = "System.Net.Ping";
         var tpa = Defaults.FrameworkFile(name)!;
-        var fake = Path.Combine(TempDir.Create(), "framework-same-" + Guid.NewGuid().ToString("N"), $"{name}.dll");
-        Fake(fake, name, AssemblyName.GetAssemblyName(tpa).Version!);
+        var dir = Directory.CreateTempSubdirectory("framework-same-");
         try
         {
-            foreach (var file in new[] { tpa, Samples.CInDefault, fake })
+            var copy = Path.Combine(dir.FullName, "copy.dll");
+            var contract = Path.Combine(dir.FullName, "Aix.Alc.dll");
+            var fake = Path.Combine(dir.FullName, $"{name}.dll");
+            File.Copy(tpa, copy);
+            // 用空程序集，避免把缺少 Aix.Alc 的其他依赖误判成拒绝保留名。
+            Fake(contract, "Aix.Alc", typeof(Metadata).Assembly.GetName().Version!);
+            Fake(fake, name, AssemblyName.GetAssemblyName(tpa).Version!);
+            foreach (var file in new[] { copy, contract, fake })
             {
-                var e = Assert.ThrowsAny<Exception>(() => Assemblies.Load(file));
-                Assert.Contains("part of aix or .NET itself", e.Message);
+                var e = Assert.ThrowsAny<Exception>(() =>
+                {
+                    var plan = AssemblyPlan.FromFiles([file]);
+                    using var context = ContextRegistry.CreateTemporary(nameof(LoadTests), plan);
+                });
+                Assert.Contains(AssemblyName.GetAssemblyName(file).Name!, e.Message);
             }
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(fake)!, true);
+            dir.Delete(true);
         }
     }
 
     [Fact]
     public void 扫描_一个进程只做一次_再扫报错()
     {
-        // 扫描只在启动时做一次(热更走 Assemblies.Load, 不重新扫描): 第二次调用直接报错; Clear(测试隔离)后可以重新扫
-        Assemblies.Clear();
+        // 第二次调用直接报错；Clear 清空名册后可以重新扫。
+        Metadata.Clear();
         try
         {
             Metadata.Scan([DirC]);
             var e = Assert.Throws<InvalidOperationException>(() => Metadata.Scan([DirC]));
             Assert.Contains("already been scanned", e.Message);
 
-            Assemblies.Clear();
+            Metadata.Clear();
             Assert.Single(Metadata.Scan([DirC]));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -358,7 +348,7 @@ public class LoadTests
         // 同一个文件从几个扫描目录都列到时只算一份, 不报错
         var full = Path.GetFullPath(DirC);
         string[] dirs = OperatingSystem.IsWindows() ? [DirC, full, full.ToUpperInvariant()] : [DirC, full];
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var meta = Assert.Single(Metadata.Scan(dirs));
@@ -366,7 +356,7 @@ public class LoadTests
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -378,7 +368,7 @@ public class LoadTests
         var dir = Path.Combine(TempDir.Create(), "sub");
         Directory.CreateDirectory(Path.Combine(dir, "apps"));
         File.Copy(Samples.B, Path.Combine(dir, "apps", "SampleB.dll"), true);
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             Metadata.Scan([dir]);
@@ -386,12 +376,13 @@ public class LoadTests
             Assert.Single(files);
             Assert.StartsWith(Path.Combine(dir, "apps"), files[0], StringComparison.OrdinalIgnoreCase);
 
-            Assemblies.Require(files[0]);
-            Assert.NotNull(Assemblies.Get("SampleB"));
+            using var context = ContextRegistry.CreateShared(nameof(LoadTests), files[0]);
+            var assembly = context.Require(files[0]);
+            Assert.Same(assembly, context.Get("SampleB"));
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -405,7 +396,7 @@ public class LoadTests
         // 实测(登记换成不加锁的两步走)每轮约千分之二, 300 轮只有一半的运行抓得到, 3000 轮 10/10, 所以跑 3000 轮
         for (var round = 0; round < 3000; round++)
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             try
             {
                 using var start = new Barrier(2);
@@ -418,7 +409,7 @@ public class LoadTests
             }
             finally
             {
-                Assemblies.Clear();
+                Metadata.Clear();
             }
         }
     }
@@ -432,7 +423,7 @@ public class LoadTests
         Directory.CreateDirectory(dir);
         var copy = Path.Combine(dir, "SampleC.dll");
         File.Copy(Samples.C, copy, true);
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var first = Metadata.Read(Samples.C);
@@ -444,7 +435,7 @@ public class LoadTests
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
@@ -453,7 +444,7 @@ public class LoadTests
     {
         // 名册已有 SampleC, 再来一份同名不同内容的(SampleCv2 的产物, 在另一个路径): 报撞名, 名册留原份。
         // Scan 里同名的几份一起报出、一份不登记; 这里是单份登记, 名册里已有同名的就拒
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             var mine = Metadata.Read(Samples.C);
@@ -465,35 +456,31 @@ public class LoadTests
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
         }
     }
 
     [Fact]
-    public void 装载_装进来的字节与名册对不上_报错()
+    public void 装载_扫描后文件被同名新版本替换_创建上下文时拒绝()
     {
-        // 扫描之后文件被换(名册记旧 MVID, 磁盘是新字节) = 新旧两版混进同一进程的口子。
-        // 拷一份 SampleC 进临时目录扫描登记, 再用同名不同内容的 SampleCv2 产物盖掉,
-        // Require 读磁盘字节对 MVID, 必须拦下。
+        // 名册里记的是旧 MVID，创建上下文时预读到的是新版本，不能等到 Require 才检查。
         // 扫描后还要改文件: 另起带 GUID 的目录, 不和同一分钟里别的测试进程共用
         var dir = Path.Combine(TempDir.Create(), "swap-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, "SampleC.dll");
         File.Copy(Samples.C, file, true);
-        Assemblies.Clear();
+        Metadata.Clear();
         try
         {
             Metadata.Scan([dir]);
             File.Copy(Samples.Cv2, file, true);
 
-            var e = Assert.ThrowsAny<Exception>(() => Assemblies.Require(file));
-            Assert.Contains("assembly file changed", e.Message);
-            // 拦下后不进现役表
-            Assert.Null(Assemblies.Get("SampleC"));
+            var e = Assert.ThrowsAny<Exception>(() => ContextRegistry.CreateShared(nameof(LoadTests), file));
+            Assert.Contains("assembly file changed", e.Message, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.Delete(dir, true);
         }
     }

@@ -132,8 +132,8 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Logging": "[2026.12.22, )",
-          "Aix.Utils": "[2026.12.22, )",
+          "Aix.Logging": "[2026.12.23, )",
+          "Aix.Utils": "[2026.12.23, )",
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
@@ -152,21 +152,22 @@
       "aix.hosting": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[2026.12.22, )",
-          "Aix.Cmd": "[2026.12.22, )",
-          "Aix.Conf": "[2026.12.22, )",
-          "Aix.Core": "[2026.12.22, )",
+          "Aix.Alc": "[2026.12.23, )",
+          "Aix.Cmd": "[2026.12.23, )",
+          "Aix.Conf": "[2026.12.23, )",
+          "Aix.Core": "[2026.12.23, )",
           "Aix.Http": "[2026.12.22, )",
-          "Aix.Logging": "[2026.12.22, )",
-          "Aix.Serilog": "[2026.12.22, )",
+          "Aix.Logging": "[2026.12.23, )",
+          "Aix.Serilog": "[2026.12.23, )",
+          "Aix.Service": "[2026.12.22, )",
           "Aix.Service.Runtime": "[2026.12.22, )"
         }
       },
       "aix.http": {
         "type": "Project",
         "dependencies": {
-          "Aix.Core": "[2026.12.22, )",
-          "Aix.Logging": "[2026.12.22, )"
+          "Aix.Core": "[2026.12.23, )",
+          "Aix.Logging": "[2026.12.23, )"
         }
       },
       "aix.logging": {
@@ -178,7 +179,7 @@
       "aix.serilog": {
         "type": "Project",
         "dependencies": {
-          "Aix.Logging": "[2026.12.22, )",
+          "Aix.Logging": "[2026.12.23, )",
           "Serilog": "[4.4.0, )",
           "Serilog.Extensions.Logging": "[10.0.0, )",
           "Serilog.Sinks.Async": "[2.1.0, )",
@@ -189,14 +190,14 @@
       "aix.service": {
         "type": "Project",
         "dependencies": {
-          "Aix.Conf": "[2026.12.22, )",
-          "Aix.Core": "[2026.12.22, )"
+          "Aix.Conf": "[2026.12.23, )",
+          "Aix.Core": "[2026.12.23, )"
         }
       },
       "aix.service.runtime": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[2026.12.22, )",
+          "Aix.Alc": "[2026.12.23, )",
           "Aix.Service": "[2026.12.22, )",
           "Proto.Actor": "[1.8.0, )"
         }

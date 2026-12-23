@@ -4,7 +4,7 @@ using Aix.Hosting.Orchestration;
 namespace Aix.Demo;
 
 // demo 节点的编排器:Booter 装载完 Aix.Demo.dll 后找到它,调 Orchestrate() 拿启动清单。
-// 启动顺序不在这里写:demo.Agent 的 [Service(Depends)] 声明依赖 demo.Counter,
+// 启动顺序不在这里写:demo.Agent 的 [ServiceDescriptor(Depends)] 声明依赖 demo.Counter,
 // 框架展开依赖、按累计权重排序,Counter 被 Agent 依赖、累计更大,自然排在前面。
 // 服务桶用 s.Add<Agent>() 类型直装(services.AddSingleton<T> 同款形状):
 // 类改名/删类这里编译期就红

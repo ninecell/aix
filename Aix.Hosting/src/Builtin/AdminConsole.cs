@@ -1,7 +1,6 @@
 ﻿using System.Net;
-using System.Reflection;
+using System.Net.Http.Headers;
 using System.Text.Json;
-using Aix.Alc;
 using Aix.Cmd;
 using Aix.Cmd.Runtime;
 using Aix.Core;
@@ -40,40 +39,56 @@ public class AdminConsole : Service
         return new StopResponse(true);
     }
 
-
     private static async Task<HttpResponse> Execute(HttpRequest request)
     {
-        // request.Body 类似: ["player", "kickoff", "--id=1", "--id=2", "--timeout=3"]
-        // 参考: Commands/Admin.cs: Send()
-        var args = JsonSerializer.Deserialize<string[]>(request.Body);
+        if (request.Path != "/")
+            return HttpResponse.Error(HttpStatusCode.NotFound, "unknown admin path");
+        if (request.Method != HttpMethod.Post.Method)
+            return HttpResponse.Error(HttpStatusCode.MethodNotAllowed, "expected POST").WithHeader("Allow", "POST");
+        if (!MediaTypeHeaderValue.TryParse(request.Headers["Content-Type"], out var type) ||
+            !string.Equals(type.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+            return HttpResponse.Error(HttpStatusCode.UnsupportedMediaType, "expected application/json");
+
+        string[]? args;
+        try
+        {
+            args = JsonSerializer.Deserialize<string[]>(request.Body);
+        }
+        catch (JsonException)
+        {
+            return HttpResponse.Error(HttpStatusCode.BadRequest, "expected an array of command arguments");
+        }
+
+        if (args is not { Length: > 0 } || args.Contains(null))
+            return HttpResponse.Error(HttpStatusCode.BadRequest, "invalid command arguments");
         var admin = Cmd.Commands.Get("admin");
         if (admin is null)
-            return new HttpResponse(HttpStatusCode.InternalServerError)
-                .WithBody("admin commands are not available");
+            return HttpResponse.Error(HttpStatusCode.InternalServerError, "admin commands are not available");
 
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
         int code;
         try
         {
-            var ctx = new CommandContext(args);
-            // TODO: 不能只返回 code，要将内容返回过来
-            code = await CommandRunner.Execute(ctx, ResolveAssembly, admin);
+            var ctx = new CommandContext(args) { Output = stdout, Error = stderr };
+            using var scope = new NodeCommandScope();
+            code = await CommandRunner.Execute(ctx, scope.Resolve, admin);
         }
         catch (UsageException e)
         {
-            return new HttpResponse(HttpStatusCode.BadRequest).WithBody(e.Message);
+            return HttpResponse.Error(HttpStatusCode.BadRequest, e.Message);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return new HttpResponse(HttpStatusCode.InternalServerError).WithBody(e.Message);
+            return HttpResponse.Error(HttpStatusCode.InternalServerError, e.Message);
         }
 
-        return new HttpResponse().WithBody(code);
-    }
-
-    private static Assembly ResolveAssembly(CommandInfo cmd)
-    {
-        // 部署目录里可能还有其它节点的命令，不能因为一次请求就把它们加载进当前节点。
-        return Assemblies.Get(cmd.AsmName)
-               ?? throw new UsageException($"command '{cmd.Path}' is not loaded on this node");
+        return HttpResponse.Json(new
+        {
+            ExitCode = code,
+            Ok = code == Command.Ok,
+            Output = stdout.ToString(),
+            Error = stderr.ToString()
+        });
     }
 }

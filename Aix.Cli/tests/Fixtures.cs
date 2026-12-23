@@ -25,7 +25,7 @@ public static class Fixtures
             return Task.FromResult(0);
         }
 
-        // 演示运行错:动作执行中抛异常,由入口(Aix.Run)兜底收口
+        // 演示运行错:动作执行中抛异常,由入口(Aix.Main)兜底收口
         [Action]
         public int Boom()
         {
@@ -43,7 +43,7 @@ public static class Fixtures
     [Command("bare")]
     public sealed class CmdBare(CommandContext ctx) : Command(ctx)
     {
-        [Action(Default = true)]
+        [Action(Default = true, Host = true)]
         public int Run()
         {
             return 0;
@@ -123,7 +123,7 @@ public static class Fixtures
             [Action(Default = true, Raw = true)]
             public int Run(string[] args)
             {
-                return PrintArguments(args);
+                return PrintArguments(CommandContext, args);
             }
         }
     }
@@ -235,9 +235,9 @@ public static class Fixtures
     }
 
     // 一行一个带界标的参数：空串、重复值和参数边界都可在输出里断言。
-    private static int PrintArguments(string[] args)
+    private static int PrintArguments(CommandContext ctx, string[] args)
     {
-        foreach (var arg in args) Command.WriteLine($"[{arg}]");
+        foreach (var arg in args) ctx.WriteLine($"[{arg}]");
         return Command.Ok;
     }
 
@@ -249,13 +249,13 @@ public static class Fixtures
         [Action(Raw = true)]
         public int Forward(string[] args)
         {
-            return PrintArguments(args);
+            return PrintArguments(CommandContext, args);
         }
 
         [Action]
         public int Bound(string[] args)
         {
-            return PrintArguments(args);
+            return PrintArguments(CommandContext, args);
         }
 
         [Action]
@@ -318,7 +318,7 @@ public static class Fixtures
         [Action(Raw = true)]
         public int Forward(string[] args)
         {
-            return PrintArguments(args);
+            return PrintArguments(CommandContext, args);
         }
 
         [Command("mid-demo", Desc = "中层")]

@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="Aix.Alc.csproj"/>
+    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
   </ItemGroup>
 
   <!-- 样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:

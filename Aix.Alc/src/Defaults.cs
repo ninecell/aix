@@ -27,6 +27,13 @@ public static class Defaults
         return Alc.LoadFromAssemblyPath(file);
     }
 
+    // 仅复用默认环境已经拥有或由启动器指定的文件，不按简单名认领别处的同名文件。
+    public static Assembly? TryLoad(string file)
+    {
+        var path = Path.GetFullPath(file);
+        return Taken(path) ? LoadAssembly(path) : null;
+    }
+
     // 检查某个程序集文件是否由默认 ALC 管理。
     // 两侧都统一成全路径再比: 宿主给的路径(Location/TPA)保留启动时的写法(短路径、正斜杠都原样),
     // 扫描出来的路径是 GetFullPath 过的(短名展开成长名、斜杠统一)
@@ -57,7 +64,8 @@ public static class Defaults
         var loaded = Alc.Assemblies
             .Where(a => !a.IsDynamic && a.Location.Length > 0)
             .Select(a => Path.GetFullPath(a.Location));
-        return loaded.Concat(FrameworkAssemblies()).ToHashSet(NoCase);
+        return loaded.Concat(FrameworkAssemblies()).ToHashSet(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     }
 
 

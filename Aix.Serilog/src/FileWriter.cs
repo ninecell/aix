@@ -18,7 +18,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
     private static readonly TimeSpan ReopenDelay = TimeSpan.FromSeconds(1);
 
     private const string Category = "Aix.Logging";
-    // 说明里的起止时间与行首时间（Logger.DefaultTemplate）同一写法：年.月日.时分.秒加三位小数（毫秒）
+    // 说明里的起止时间与行首时间（LoggerFactory.DefaultTemplate）同一写法：年.月日.时分.秒加三位小数（毫秒）
     private const string TimeFormat = "yyyy.MMdd.HHmm.ssfff";
 
     private static readonly MessageTemplateParser Parser = new();

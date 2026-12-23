@@ -3,9 +3,7 @@ using System.Reflection.Emit;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Aix.Alc;
-using Aix.Cli;
 using Aix.Cmd;
-using Aix.Cmd.Runtime;
 using Xunit;
 
 // 这些测试共享进程级的状态(程序集名册、工作目录、环境变量、控制台流),
@@ -34,11 +32,10 @@ public partial class AixTests : IDisposable
         return dir;
     }
 
-    // Aix.Run 每次都往进程级名册里登记、执行命令时往现役表里装: 每条测试结束清掉
-    //(xunit 每条测试新建一个实例, 跑完调 Dispose), 不留给后面的测试
+    // 每条测试结束只清扫描名册；环境记录保留，按本次新增的编号断言。
     public void Dispose()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
     }
 
     // 默认从测试输出目录启动，不依赖测试运行器的工作目录，也不会递归扫进整个仓库。
@@ -50,7 +47,7 @@ public partial class AixTests : IDisposable
     // 扫描一个进程只许做一次(启动时): 每次跑之前清场, 相当于一次新的启动
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir, params string[] args)
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         var oldDir = Directory.GetCurrentDirectory();
         var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
@@ -60,7 +57,7 @@ public partial class AixTests : IDisposable
             Directory.SetCurrentDirectory(dir);
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var exitCode = await Aix.Run(args);
+            var exitCode = await Aix.Main(args);
             return (exitCode, stdout.ToString(), stderr.ToString());
         }
         finally
@@ -145,10 +142,13 @@ public partial class AixTests : IDisposable
     [Fact]
     public async Task 运行_默认动作用参数默认值()
     {
+        // 夹具就在测试进程的默认环境里，不应再装一份测试程序集。
+        var before = ContextIds();
         var (exitCode, stdout, stderr) = await Run("start-demo");
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
         Assert.Contains("run node=game port=3600 debug=False", stdout);
+        AssertNoNewContext(before);
     }
 
     [Fact]
@@ -351,12 +351,12 @@ public partial class AixTests : IDisposable
         var oldDir = Directory.GetCurrentDirectory();
         try
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.SetCurrentDirectory(AppContext.BaseDirectory);
             var ctx = new Fixtures.DerivedCommandContext(args,
                 new Dictionary<string, CommandInfo>(Aix.CreateContext(args).Commands,
                     StringComparer.OrdinalIgnoreCase));
-            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => CommandRunner.Execute(ctx);
+            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Aix.Execute(ctx));
             Assert.Equal("ctor boom", e.Message);
         }
         finally
@@ -1007,28 +1007,66 @@ public partial class AixTests : IDisposable
 
     // ---------- 热侧装载:业务命令 dll 按需装进可卸载 ALC,不再钉进 Default ----------
 
-    [Fact]
-    public async Task 运行_业务命令dll按需装载不进Default()
-    {
-        // 工作目录里只放 SampleHot.dll；它不在测试进程的依赖清单里，执行时才装进自己的可卸载 ALC。
-        var dir = HotDeployDir();
-        try
-        {
-            // Run 先清场, 下面的"装上了"就是这次执行装的
-            var (exitCode, stdout, stderr) = await RunIn(dir, "hot-demo");
-            Assert.Equal(0, exitCode);
-            Assert.Empty(stderr);
-            Assert.Equal($"hot run{Environment.NewLine}", stdout);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
+    private static HashSet<long> ContextIds() => ContextRegistry.List().Select(c => c.Id).ToHashSet();
 
-        // 装进现役表(每 dll 一个可卸载 ALC);Default ALC 里没有它, 类型身份不分裂
-        Assert.NotNull(Assemblies.Get("SampleHot"));
-        Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies,
-            a => a.GetName().Name == "SampleHot");
+    // 命令返回后环境可能已经回收。查登记历史而不是当前仍在使用该程序集的环境。
+    private static ContextInfo ExecutedContext(HashSet<long> before, string name)
+    {
+        var context = Assert.Single(ContextRegistry.List(), c => !before.Contains(c.Id));
+        Assert.Contains(context.Assemblies, a => a.Name == name && a.SourceId == context.Id);
+        Assert.True(context.State is ContextState.Unloading or ContextState.Unloaded);
+        return context;
+    }
+
+    private static void AssertNoNewContext(HashSet<long> before) =>
+        Assert.DoesNotContain(ContextRegistry.List(), c => c.Kind != ContextKind.Default && !before.Contains(c.Id));
+
+    [Fact]
+    public async Task 运行_业务命令dll按需装载不进Default_异步动作结束释放临时环境()
+    {
+        var before = ContextIds();
+        var (exitCode, stdout, stderr) = await RunHot("hot-demo");
+        Assert.Empty(stderr);
+        Assert.Equal(0, exitCode);
+        Assert.Equal($"hot run{Environment.NewLine}", stdout);
+
+        var context = ExecutedContext(before, "SampleHot");
+        Assert.Equal(ContextKind.Temporary, context.Kind);
+        Assert.Equal("hot-demo", context.Owner);
+        Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
+    }
+
+    [Fact]
+    public async Task 运行_选不到业务动作不创建环境()
+    {
+        var before = ContextIds();
+        var (code, _, error) = await RunHot("hot-demo", "missing");
+        Assert.Equal(Command.Invalid, code);
+        Assert.Contains("unknown action 'missing'", error);
+        AssertNoNewContext(before);
+    }
+
+    [Fact]
+    public async Task 运行_业务动作抛异常也释放临时环境()
+    {
+        var before = ContextIds();
+        var (code, _, error) = await RunHot("hot-demo", "inspect", "--names=missing");
+        Assert.Equal(Command.Invalid, code);
+        Assert.Contains("unknown command 'missing'", error);
+        var context = ExecutedContext(before, "SampleHot");
+        Assert.Equal(ContextKind.Temporary, context.Kind);
+    }
+
+    [Fact]
+    public async Task 运行_未登记的命令程序集不创建环境()
+    {
+        var before = ContextIds();
+        var cmd = new CommandInfo("missing", "Missing.Command", "", [new ActionInfo("Run", "", []) { Default = true }])
+            { AsmName = "Missing.Command" };
+        var ctx = new CommandContext([cmd.Name], new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
+        var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute(ctx));
+        Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
+        AssertNoNewContext(before);
     }
 
     [Fact]
@@ -1043,12 +1081,13 @@ public partial class AixTests : IDisposable
             Assert.Equal(Command.Ok, exitCode);
             Assert.Equal(new[]
             {
-                "help: help (aix/Aix.Cli.Commands.Help)",
+                "help: help (aix/Aix.Cli.Builtin.Help)",
                 "  ShowUsage()", // 原样尾参不登记为绑定选项。
-                "version: version (aix/Aix.Cli.Commands.Version)",
+                "version: version (aix/Aix.Cli.Builtin.Version)",
                 "  Print()",
                 "hot-demo: hot-demo (SampleHot/SampleHot.Hot)",
                 "  Inspect(names: string[])",
+                "  Launch(fail: bool)",
                 "  Run()",
                 "svc-demo: svc-demo (Aix.Cli.Tests/Aix.Cli.Tests.Fixtures+Svc)",
                 "svc-demo start: start (Aix.Cli.Tests/Aix.Cli.Tests.Fixtures+Svc+Middle+Start)",
@@ -1065,6 +1104,7 @@ public partial class AixTests : IDisposable
     public async Task 运行_help零装载()
     {
         // 按需装载: help 只读元数据(扫描登记名册 + MLC 发现命令), 业务 dll 一个都不真装。
+        var before = ContextIds();
         var dir = HotDeployDir();
         try
         {
@@ -1074,8 +1114,7 @@ public partial class AixTests : IDisposable
             // 前提: 业务 dll 确实扫描登记了、命令也发现了, 下面的"没装"才有意义
             Assert.NotNull(Metadata.Get("SampleHot"));
             Assert.Contains("hot-demo", stdout);
-            // 名册里登记的一个都没进现役表, 默认 ALC 里也没有
-            Assert.All(Metadata.Metas().Keys, name => Assert.Null(Assemblies.Get(name)));
+            AssertNoNewContext(before);
             Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
         }
         finally

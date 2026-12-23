@@ -80,7 +80,7 @@ internal static class Usage
         var space = cmd.Path.IndexOf(' ');
         if (space < 0 || Cmd.Commands.Get(cmd.Path[..space]) is not { ForwardChildren: true } root)
             return cmd.Path;
-        return $"{root.Name} --name=<node>{cmd.Path[space..]}";
+        return $"{root.Name} --node=<node>{cmd.Path[space..]}";
     }
 
     private static List<string?> CommandSyntax(CommandInfo cmd, string program, ActionInfo? def, ActionInfo[] named)

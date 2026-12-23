@@ -1,73 +1,76 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using Aix.Cmd;
-using Aix.Core;
-using Aix.Core.Messaging;
-using Aix.Core.Service;
-using Aix.Hosting.Admin;
+using Aix.Hosting.Builtin;
+using Aix.Http;
+using Aix.Service.Messaging;
+using Serve = Aix.Service.Service;
 using Xunit;
 
 namespace Aix.Hosting.Tests;
 
-public class AdminTests
+public class AdminArgumentTests
 {
     [Fact]
     public async Task 命令行_未给节点名或命令时本地拒绝()
     {
         var admin = new Commands.Admin(new CommandContext([]));
         var error = await Assert.ThrowsAsync<UsageException>(() => admin.Run(["player", "list"]));
-        Assert.Equal("expected --name=<node> before the admin command", error.Message);
-        error = await Assert.ThrowsAsync<UsageException>(() => admin.Run(["--name=demo"]));
-        Assert.Equal("expected an admin command after --name", error.Message);
+        Assert.Equal("expected --node=<node> before the admin command", error.Message);
+        error = await Assert.ThrowsAsync<UsageException>(() => admin.Run(["--node=demo"]));
+        Assert.Equal("expected an admin command after --node", error.Message);
     }
+}
 
-    [Service("Tests.AdminTarget")]
-    private sealed class Target : ServiceBase
+[Collection(nameof(BootNode))]
+public class AdminTests(BootNode node) : IDisposable
+{
+    private readonly IReadOnlyDictionary<string, CommandInfo> _previous = Cmd.Commands.All;
+
+    // CLI 负责发布；这里只提供与样例动作匹配的命令描述，执行仍走实际装载、绑定、邮箱和监听。
+    private static void Publish(Dictionary<string, CommandInfo> commands) =>
+        typeof(Cmd.Commands).GetMethod("Publish", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [commands]);
+
+    private static void PublishProbe()
     {
-        internal static readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal static readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public async Task<AdminResponse> Admin(AdminRequest request)
-        {
-            if (request.Args is ["hold"])
-            {
-                Started.TrySetResult();
-                await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-
-            return new AdminResponse(false, "details") { ExitCode = 7, Output = string.Join('|', request.Args) };
-        }
+        var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
+            [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
+        var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
+        Publish(new() { ["admin"] = root });
     }
+
+    public void Dispose() => Publish(new(_previous));
 
     [Fact]
     public async Task 管理口_原样传参_区分协议错误与命令退出码_停止后端口可复用()
     {
-        TestLog.Ensure();
-        var target = Services.New<Target>();
-        var port = FreePort();
+        PublishProbe();
+        var target = Serve.GetReference<AdminConsole>()!;
+        var port = BootNode.FreePort();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromSeconds(5)
         };
-        var server = new HttpServer(port, target);
+        var server = new HttpServer(new ServerOption(Port: port));
         try
         {
-            server.Start();
+            server.Start(target);
             await CheckProtocol(client);
             using var response =
-                await client.PostAsJsonAsync("/", new { args = new[] { "a b", "", "--id=7", "--id=9" } });
+                await client.PostAsJsonAsync("/", new[] { "probe", "a b", "", "--id=7", "--id=9" });
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var result = await response.Content.ReadFromJsonAsync<AdminResponse>();
             Assert.NotNull(result);
             Assert.Equal(7, result.ExitCode);
             Assert.Equal("a b||--id=7|--id=9", result.Output);
             Assert.Equal("details", result.Error);
-            var duplicate = new HttpServer(port, target);
+            var duplicate = new HttpServer(new ServerOption(Port: port));
             try
             {
-                Assert.Throws<HttpListenerException>(() => duplicate.Start());
+                Assert.Throws<HttpListenerException>(() => duplicate.Start(target));
             }
             finally
             {
@@ -77,7 +80,6 @@ public class AdminTests
         finally
         {
             await server.Stop().WaitAsync(TimeSpan.FromSeconds(5));
-            await target.Stop("test");
         }
 
         using var next = new HttpListener();
@@ -88,16 +90,20 @@ public class AdminTests
     [Fact]
     public async Task 停止监听_不等管理邮箱中尚未完成的命令()
     {
-        TestLog.Ensure();
-        var target = Services.New<Target>(Identity.Of("busy"));
-        var port = FreePort();
+        PublishProbe();
+        var target = Serve.GetReference<AdminConsole>()!;
+        var port = BootNode.FreePort();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AppContext.SetData("SampleBoot.Started", started);
+        AppContext.SetData("SampleBoot.Release", release);
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
-        var server = new HttpServer(port, target);
+        var server = new HttpServer(new ServerOption(Port: port));
         try
         {
-            server.Start();
-            var request = client.PostAsJsonAsync($"http://127.0.0.1:{port}/", new { args = new[] { "hold" } });
-            await Target.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            server.Start(target);
+            var request = client.PostAsJsonAsync($"http://127.0.0.1:{port}/", new[] { "probe", "hold" });
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await server.Stop().WaitAsync(TimeSpan.FromSeconds(3));
             try
             {
@@ -111,9 +117,10 @@ public class AdminTests
         }
         finally
         {
-            Target.Release.TrySetResult();
+            release.TrySetResult();
+            AppContext.SetData("SampleBoot.Started", null);
+            AppContext.SetData("SampleBoot.Release", null);
             await server.Stop();
-            await target.Stop("test");
         }
     }
 
@@ -121,25 +128,31 @@ public class AdminTests
     {
         using var get = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
-        using var missing = await client.PostAsJsonAsync("/other", new { args = new[] { "test" } });
+        using var missing = await client.PostAsJsonAsync("/other", new[] { "probe" });
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         using var plain = await client.PostAsync("/", new StringContent("{}"));
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, plain.StatusCode);
-        foreach (var body in new[] { "{", "{}", "{\"args\":[]}", "{\"args\":[null]}", "{\"args\":[1]}" })
+        foreach (var body in new[] { "{", "{}", "{\"args\":[]}", "{\"args\":[null]}", "{\"args\":[1]}", "[]", "[null]", "[1]" })
         {
             using var response =
                 await client.PostAsync("/", new StringContent(body, Encoding.UTF8, "application/json"));
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
 
-        using var large = await client.PostAsJsonAsync("/", new { args = new[] { new string('x', 65537) } });
+        using var large = await client.PostAsJsonAsync("/", new[] { new string('x', 65537) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
     }
 
-    private static int FreePort()
+    [Fact]
+    public async Task 节点管理口_实际执行样例命令()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        PublishProbe();
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var response = await client.PostAsJsonAsync($"http://127.0.0.1:{node.Port}/", new[] { "probe", "node" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<AdminResponse>();
+        Assert.NotNull(result);
+        Assert.Equal(7, result.ExitCode);
+        Assert.Equal("node", result.Output);
     }
 }

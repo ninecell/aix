@@ -1,5 +1,4 @@
 using System.Runtime.Loader;
-using Aix.Alc;
 using Aix.Cmd;
 using Xunit;
 
@@ -17,6 +16,7 @@ public partial class AixTests
     [Fact]
     public async Task 选项帮助_只读热侧构造参数_不装载也不构造()
     {
+        var before = ContextIds();
         var (code, page, error) = await RunHot("help", "option-probe", "Show");
         Assert.Empty(error);
         Assert.Equal(Command.Ok, code);
@@ -26,7 +26,7 @@ public partial class AixTests
              "--source source name (string, required)"],
             rows.Select(line => string.Join(" ", line.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
         Assert.DoesNotContain("settings constructed", page);
-        Assert.Null(Assemblies.Get("SampleHot"));
+        AssertNoNewContext(before);
         Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
     }
 

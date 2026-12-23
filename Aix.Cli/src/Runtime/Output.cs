@@ -3,16 +3,16 @@ using System.Text;
 namespace Aix.Cli.Runtime;
 
 // 只收本次命令的输出，不替换进程的 Console。命令可以并行发起多个异步操作。
-internal sealed class CommandOutput : IDisposable
+internal sealed class Output : IDisposable
 {
-    private static readonly AsyncLocal<CommandOutput?> Current = new();
-    private readonly CommandOutput? _previous = Current.Value;
+    private static readonly AsyncLocal<Output?> Current = new();
+    private readonly Output? _previous = Current.Value;
     private readonly Lock _gate = new();
     private readonly StringBuilder _output = new();
     private readonly StringBuilder _error = new();
     private bool _closed;
 
-    internal CommandOutput()
+    internal Output()
     {
         Current.Value = this;
     }

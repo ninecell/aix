@@ -1,51 +1,74 @@
-﻿using Aix.Core;
+﻿using Aix.Alc;
+using Aix.Core;
 
 namespace Aix.Service.Runtime;
+
+// 描述和装载内容来自同一次发布，创建或重启不能分别查两张版本可能不同的表。
+internal sealed record ServiceDefinition(ServiceDescriptor Descriptor, AssemblyPlan Assemblies);
 
 internal static class ServiceRegistry
 {
     private static readonly Lock Gate = new();
+    private static readonly Dictionary<(string Kind, string Uid), ServiceReference> References = new();
+    private static Dictionary<string, ServiceDefinition> _definitions = new();
 
-    // 已经创建的服务实例
-    private static readonly Dictionary<IServiceIdentity, ServiceReference> References = new();
+    internal static ServiceDefinition? GetDefinition(string kind) => Volatile.Read(ref _definitions).GetValueOrDefault(kind);
+    internal static ServiceDescriptor? GetDescriptor(string kind) => GetDefinition(kind)?.Descriptor;
 
-    private static Dictionary<string, ServiceDescriptor> Descriptors { get; set; } = new();
-
-    internal static ServiceDescriptor? GetDescriptor(string kind)
+    internal static void RegisterDescriptors(IDictionary<string, ServiceDescriptor> descriptors,
+        Func<string, AssemblyPlan> assemblies)
     {
-        return Descriptors.GetValueOrDefault(kind);
+        var definitions = descriptors.ToDictionary(pair => pair.Key, pair => new ServiceDefinition(
+            pair.Value with { Depends = [.. pair.Value.Depends] }, assemblies(pair.Value.AssemblyName)));
+        Volatile.Write(ref _definitions, definitions);
     }
 
-    // 注册本进程启动时发现的所有 ServiceDescriptor 实例
-    internal static void RegisterDescriptors(IDictionary<string, ServiceDescriptor> descriptors)
+    internal static void Register(ServiceReference reference, ServiceDefinition definition)
     {
-        // 调用方还要用发现结果做编排。依赖数组也要复制，不能从外面改动已发布的声明。
-        Descriptors = descriptors.ToDictionary(pair => pair.Key,
-            pair => pair.Value with { Depends = [.. pair.Value.Depends] });
-    }
-
-    // 检查一个服务是否存在
-    internal static bool Exists(IServiceIdentity identity)
-    {
-        var meta = GetDescriptor(identity.Kind);
-        if (meta == null) throw new Exception($"service descriptor not found: {identity}");
-
-        var reference = TryGetReference(identity);
-        return reference != null;
-    }
-
-    internal static ServiceReference? TryGetReference(IServiceIdentity identity)
-    {
+        var id = reference.Identity;
         lock (Gate)
         {
-            var ok = References.TryGetValue(identity, out var reference);
-            return !ok ? null : reference;
+            // 构造业务实例时不持锁；若期间已经提交新版，旧实例不能登记。
+            if (!ReferenceEquals(_definitions.GetValueOrDefault(id.Kind), definition))
+                throw new InvalidOperationException($"Service definition changed during creation: {id}");
+            if (!References.TryAdd((id.Kind, id.Uid), reference)) throw new Exception($"Service already exists: {id}");
         }
     }
 
-    internal static ServiceReference Get(IServiceIdentity identity)
+    // 只允许单实例交接。已发放的引用仍指向原邮箱，新建或重启则读取提交后的定义。
+    internal static void Commit(ServiceReference reference, ServiceDefinition definition,
+        ref ServiceRuntime active, ServiceRuntime candidate)
     {
-        var r = TryGetReference(identity);
-        return r ?? throw new Exception($"service descriptor not found: {identity}");
+        var id = reference.Identity;
+        lock (Gate)
+        {
+            if (!ReferenceEquals(References.GetValueOrDefault((id.Kind, id.Uid)), reference) ||
+                References.Keys.Any(k => k.Kind == id.Kind && k.Uid != id.Uid))
+                throw new InvalidOperationException($"Expected one registered instance: {id}");
+
+            var definitions = new Dictionary<string, ServiceDefinition>(_definitions) { [id.Kind] = definition };
+            candidate.Replace(active);
+            active = candidate;
+            Volatile.Write(ref _definitions, definitions);
+        }
     }
+
+    internal static void Remove(ServiceReference reference)
+    {
+        var key = (reference.Identity.Kind, reference.Identity.Uid);
+        lock (Gate)
+        {
+            if (ReferenceEquals(References.GetValueOrDefault(key), reference)) References.Remove(key);
+        }
+    }
+
+    internal static bool Exists(IServiceIdentity identity) => TryGetReference(identity) is not null;
+
+    internal static ServiceReference? TryGetReference(IServiceIdentity identity)
+    {
+        lock (Gate) return References.GetValueOrDefault((identity.Kind, identity.Uid));
+    }
+
+    internal static ServiceReference Get(IServiceIdentity identity) =>
+        TryGetReference(identity) ?? throw new Exception($"Service not found: {identity}");
 }

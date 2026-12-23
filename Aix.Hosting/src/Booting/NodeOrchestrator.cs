@@ -9,8 +9,9 @@ namespace Aix.Hosting.Booting;
 // 节点只保留服务描述和编排器位置，不保留扫描时的类型。
 internal sealed record NodeOrchestrator(
     IDictionary<string, ServiceDescriptor> Services,
-    string File,
-    string ClassName)
+    string AssemblyName,
+    string ClassName,
+    NodeAssemblies Assemblies)
 {
     internal static NodeOrchestrator Scan(string basedir)
     {
@@ -18,7 +19,7 @@ internal sealed record NodeOrchestrator(
         using var types = TypeScanner.Scan([BuiltinAssemblyFile(), .. files]);
         var services = ServiceDiscovery.Discover(types);
         var entry = OrchestratorFinder.Find(types, files);
-        return new NodeOrchestrator(services, entry.Assembly.Location, entry.FullName!);
+        return new NodeOrchestrator(services, entry.Assembly.GetName().Name!, entry.FullName!, new NodeAssemblies(files));
     }
 
     // 清单里的路径由 Manifest.Load 统一为绝对路径。其他节点的文件只参与依赖解析。

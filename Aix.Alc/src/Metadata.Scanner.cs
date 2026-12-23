@@ -9,7 +9,7 @@ namespace Aix.Alc;
 
 public sealed partial record Metadata
 {
-    // 扫描只在启动时做一次(热更走 Assemblies.Load, 不重新扫描): 第二次调用直接报错, Assemblies.Clear(测试用)时复位
+    // 部署目录只在启动时扫描一次，候选版本单独读取，不覆盖现役名册。
     private static bool _scanned;
     private static readonly ILogger Logger = Logging.LoggerFactory.Create<Metadata>();
 

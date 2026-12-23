@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Aix.Alc.Tests"/>
+    <InternalsVisibleTo Include="Aix.Service.Runtime"/>
     <InternalsVisibleTo Include="Aix.Cli.Tests"/>
   </ItemGroup>
 

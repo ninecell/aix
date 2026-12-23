@@ -1,9 +1,10 @@
-using Aix.Core.Service;
+using Aix.Core;
+using Aix.Service;
 
 namespace SampleBoot;
 
-[Service("sample.Counter")]
-public sealed class Counter : ServiceBase
+[ServiceDescriptor("sample.Counter")]
+public sealed class Counter : Service
 {
     public Counter()
     {

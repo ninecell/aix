@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Runtime;
 
@@ -14,7 +15,9 @@ internal static partial class Discover
 
         // 注解按全名字符串匹配:metadata 世界的 Type 对象和真实 Type 对象永远不相等
         var cmd = type.GetCustomAttributesData()
-            .FirstOrDefault(a => a.AttributeType.FullName == typeof(CommandAttribute).FullName);
+            .FirstOrDefault(a =>
+                a.AttributeType.FullName == typeof(CommandAttribute).FullName
+            );
         if (cmd is null) return null;
 
         // name 走构造参数([Command("start")]),在 ConstructorArguments 里;Desc/Extensible 在命名参数表里,

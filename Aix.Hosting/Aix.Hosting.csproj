@@ -22,13 +22,21 @@
          部署树(libs/apps)里多一份，aix 扫描就会报错、不启动，所以本工程的输出里不带它
          (标记不往下传：下游工程的输出里照样会带出一份 Aix.Cmd.dll，部署时别拷它) -->
     <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
-    <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj" Private="false"/>
-    <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj"/>
-    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj"/>
-    <ProjectReference Include="..\Aix.Http\Aix.Http.csproj"/>
+    <ProjectReference Include="..\Aix.Cmd\Aix.Cmd.csproj" Private="false" SharedContract="true"/>
+    <ProjectReference Include="..\Aix.Conf\Aix.Conf.csproj" SharedContract="true"/>
+    <ProjectReference Include="..\Aix.Core\Aix.Core.csproj" SharedContract="true"/>
+    <ProjectReference Include="..\Aix.Http\Aix.Http.csproj" SharedContract="true"/>
+    <ProjectReference Include="..\Aix.Service\Aix.Service.csproj" SharedContract="true"/>
     <ProjectReference Include="..\Aix.Logging\Aix.Logging.csproj"/>
     <ProjectReference Include="..\Aix.Serilog\Aix.Serilog.csproj"/>
     <ProjectReference Include="..\Aix.Service.Runtime\Aix.Service.Runtime.csproj"/>
   </ItemGroup>
 
+  <!-- 只有跨环境传递的类型需要同一身份。按实际解析出的引用写入契约，不用项目文件名猜程序集名。 -->
+  <Target Name="DeclareSharedContracts" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <AssemblyMetadata Include="Aix.SharedContract" Value="%(ReferencePath.FusionName)"
+                        Condition="'%(ReferencePath.SharedContract)' == 'true'"/>
+    </ItemGroup>
+  </Target>
 </Project>

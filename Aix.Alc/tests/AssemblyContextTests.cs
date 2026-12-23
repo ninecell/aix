@@ -5,19 +5,17 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// AssemblyContext: 一个 dll 一个 ALC, 依赖解析经 Load 回调懒路由(查名册, 没有交默认 ALC)
-public class AssemblyContextTests
+public class AssemblyContextTests : IDisposable
 {
     public AssemblyContextTests()
     {
         Samples.RequireAll();
+        Metadata.Clear();
     }
 
-    private static string DirA => Path.GetDirectoryName(Samples.A)!;
+    public void Dispose() => Metadata.Clear();
 
-    // 反射调 SampleA.Alpha.UseBeta: 它用到 SampleB 的类型,
-    // 只有走到这一步运行时才会解析 SampleB, 也就是唯一能触发 Load 路由的时机。
-    // 类型/方法是样例里写死的, 反射找不到等于测试自身写错了, null 抹平即可
+    // SampleA.Alpha.UseBeta 首次执行时才会解析 SampleB。
     private static string InvokeUseBeta(Assembly asmA)
     {
         var alpha = Activator.CreateInstance(asmA.GetType("SampleA.Alpha")!);
@@ -25,74 +23,72 @@ public class AssemblyContextTests
     }
 
     [Fact]
-    public void 路由_名册里有的_经Require进它自己的ALC()
+    public void 路由_计划内依赖_首次使用时装到同一上下文()
     {
-        // 与 LoadTests 的分野: 那边走 Require 正门装根, 这里直接造 ALC 装载,
-        // 钉的是 Load 回调这条懒路由口——首次调用到 B 的代码时经名册把 B 带进来, 不装第二份
-        Assemblies.Clear();
-        try
-        {
-            Metadata.Scan([DirA]);
-            var alc = new AssemblyContext(Metadata.Get("SampleA")!);
-            var asmA = alc.LoadFromAssemblyPath(Samples.A);
+        Metadata.Scan([Path.GetDirectoryName(Samples.A)!]);
+        using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), Samples.A);
+        // 从运行时按名解析的入口装载，和按文件 Require 走不同的入口。
+        var asmA = context.LoadFromAssemblyName(new AssemblyName("SampleA"));
+        Assert.Same(context.LoadContext, AssemblyLoadContext.GetLoadContext(asmA));
+        Assert.Null(context.Get("SampleB"));
 
-            Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
-
-            // 业务 ALC 里只有 SampleA 自己: SampleB 没被重装, Load 回调给它另起了自己的 ALC
-            Assert.Single(alc.Assemblies);
-            var asmB = Assemblies.Get("SampleB");
-            var alcB = AssemblyLoadContext.GetLoadContext(asmB!)!;
-            Assert.NotSame(alc, alcB);
-            Assert.True(alcB.IsCollectible);
-            Assert.Single(alcB.Assemblies);
-        }
-        finally
-        {
-            Assemblies.Clear();
-        }
+        Assert.Equal("alpha-beta", InvokeUseBeta(asmA));
+        var asmB = context.Get("SampleB");
+        Assert.NotNull(asmB);
+        Assert.Same(context.LoadContext, AssemblyLoadContext.GetLoadContext(asmB));
+        Assert.Same(asmB, context.LoadFromAssemblyName(new AssemblyName("SampleB")));
     }
 
     [Fact]
-    public void 路由_名册里没有的_交默认ALC去解析()
+    public void 显式装载_不返回原始加载器缓存的另一版或未声明的程序集()
     {
-        // 名册里没有 SampleB(不扫不装, SampleA 的元数据也只读不登记): Load 返回 null 交给默认 ALC;
-        // 测试进程的默认 ALC 也解析不到 SampleB(样例不进依赖清单), 以找不到告终
-        Assemblies.Clear();
-        try
-        {
-            var alc = new AssemblyContext(Metadata.Read(Samples.A, false));
-            var asmA = alc.LoadFromAssemblyPath(Samples.A);
+        using var context = ContextRegistry.CreateTemporary("cache", AssemblyPlan.FromFiles([Samples.B, Samples.C]));
+        var loader = AssemblyLoadContext.GetLoadContext(context.Require(Samples.B))!;
+        var other = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.Cv2));
+        Assert.Equal(AssemblyName.GetAssemblyName(Samples.C).FullName, other.FullName);
+        Assert.NotEqual(Metadata.Read(Samples.C, false).Guid, other.ManifestModule.ModuleVersionId);
+        Assert.Throws<FileLoadException>(() => context.Require(Samples.C));
+        Assert.Throws<FileLoadException>(() => context.LoadFromAssemblyName(new AssemblyName("SampleC")));
 
-            var e = Assert.Throws<TargetInvocationException>(() => InvokeUseBeta(asmA));
-            Assert.IsType<FileNotFoundException>(e.InnerException);
-            Assert.Contains("SampleB", e.InnerException!.Message);
-        }
-        finally
+        var undeclared = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.A));
+        Assert.Throws<FileLoadException>(() => context.LoadFromAssemblyName(undeclared.GetName()));
+    }
+
+    [Fact]
+    public void 显式装载_同一份共享文件装入私有环境也不能代替计划来源()
+    {
+        using var source = ContextRegistry.CreateShared("cache-source", AssemblyPlan.FromFiles([Samples.C]));
+        var shared = source.Require(Samples.C);
+        using var context = ContextRegistry.CreateTemporary("cache-child", AssemblyPlan.FromFiles([Samples.B], shared));
+        var loader = AssemblyLoadContext.GetLoadContext(context.Require(Samples.B))!;
+        var copy = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
+        Assert.Equal(shared.ManifestModule.ModuleVersionId, copy.ManifestModule.ModuleVersionId);
+        Assert.Throws<FileLoadException>(() => context.LoadFromAssemblyName(shared.GetName()));
+    }
+
+    [Fact]
+    public void 路由_独立计划缺少依赖_创建时拒绝()
+    {
+        var e = Assert.Throws<FileLoadException>(() =>
         {
-            Assemblies.Clear();
-        }
+            var plan = AssemblyPlan.FromFiles([Samples.A]);
+            using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), plan);
+        });
+        Assert.Contains("SampleB", e.Message);
     }
 
     [Fact]
     public void 路由_名字在TPA清单里的_不查名册直接交默认ALC_版本由它核()
     {
-        // 名字在 TPA 清单里的, Load 回调不查名册, 直接交给默认 ALC 按名字解析, 版本够不够由运行时判。
-        // 名册里登记了 TPA 那个文件也一样: 经名册按路径装回来的程序集运行时不再核版本, 要 99 版也会拿回 10 版
-        Assemblies.Clear();
-        try
-        {
-            Metadata.Read(Defaults.FrameworkFile("System.Net.Ping")!);
-            var alc = new AssemblyContext(Metadata.Read(Samples.C, false));
+        // 名册里登记了平台文件也不能按路径装载，否则会绕过运行时的版本检查。
+        Metadata.Read(Defaults.FrameworkFile("System.Net.Ping")!);
+        Metadata.Read(Samples.C);
+        using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), Samples.C);
 
-            Assert.Throws<FileNotFoundException>(() =>
-                alc.LoadFromAssemblyName(new AssemblyName("System.Net.Ping, Version=99.0.0.0")));
-            // 版本够的照常拿到默认 ALC 里 TPA 那份
-            var asm = alc.LoadFromAssemblyName(new AssemblyName("System.Net.Ping"));
-            Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
-        }
-        finally
-        {
-            Assemblies.Clear();
-        }
+        Assert.Throws<FileNotFoundException>(() =>
+            context.LoadFromAssemblyName(new AssemblyName("System.Net.Ping, Version=99.0.0.0")));
+        var asm = context.LoadFromAssemblyName(new AssemblyName("System.Net.Ping"));
+        Assert.Same(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(asm));
+        Assert.Null(context.Get("System.Net.Ping"));
     }
 }

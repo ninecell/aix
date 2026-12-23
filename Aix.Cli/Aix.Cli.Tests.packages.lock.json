@@ -95,36 +95,20 @@
       "aix": {
         "type": "Project",
         "dependencies": {
-          "Aix.Alc": "[2026.12.21, )",
-          "Aix.Cmd": "[2026.12.21, )",
-          "Aix.Conf": "[2026.12.21, )",
-          "Aix.Logging": "[2026.12.21, )",
-          "Aix.Utils": "[2026.12.21, )"
+          "Aix.Alc": "[2026.12.23, )",
+          "Aix.Cmd": "[2026.12.23, )"
         }
       },
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Annos": "[2026.12.21, )",
-          "Aix.Logging": "[2026.12.21, )",
-          "Aix.Utils": "[2026.12.21, )",
+          "Aix.Logging": "[2026.12.23, )",
+          "Aix.Utils": "[2026.12.23, )",
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
-      "aix.annos": {
-        "type": "Project"
-      },
       "aix.cmd": {
-        "type": "Project",
-        "dependencies": {
-          "Aix.Alc": "[2026.12.21, )"
-        }
-      },
-      "aix.conf": {
-        "type": "Project",
-        "dependencies": {
-          "Tomlyn": "[2.10.1, )"
-        }
+        "type": "Project"
       },
       "aix.logging": {
         "type": "Project",
@@ -149,12 +133,6 @@
         "requested": "[10.0.0, )",
         "resolved": "10.0.0",
         "contentHash": "aRvr8txoBlDMOvo2e9GqY6cMbYYKeXgq2LabyoGacLUGYQpwI1T13YmvOx135TJl4cY6TGetfnHolNhZEl1Log=="
-      },
-      "Tomlyn": {
-        "type": "CentralTransitive",
-        "requested": "[2.10.1, )",
-        "resolved": "2.10.1",
-        "contentHash": "ykjOY3IpYmC4SpPcAZRTl/w2jTmhPMDydHq8xcV7tTBAQ22nKBsOkPqauIrZlMjHm03cmKfV23UOPscKp+J4Og=="
       }
     }
   }

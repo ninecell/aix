@@ -2,17 +2,16 @@
 using System.Runtime.ExceptionServices;
 using Aix.Core;
 using Aix.Service.Messaging;
-using Proto;
 
 namespace Aix.Service.Runtime;
 
 // runtime request handler binding
 
-public partial class ServiceActor
+internal sealed partial class ServiceRuntime
 {
     // Request -> Method 对照表，用来支持根据 Request 类型来分发请求到具体函数
     // key: typeof(request), value: method of service instance
-    private Dictionary<Type, Handler> _handlers = null!;
+    private readonly Dictionary<Type, Handler> _handlers;
 
 
     // 扫描规矩,违反任何一条,启动/换手当场炸:
@@ -30,8 +29,8 @@ public partial class ServiceActor
             if (ps.Length != 1) continue;
             var firstParam = ps[0].ParameterType;
 
-            // 参数是非 Request 的方法：过滤掉
-            if (!typeof(Request).IsAssignableFrom(firstParam)) continue;
+            // 管理端的 HttpRequest 直接实现 IRequest<HttpResponse>，不继承业务 Request。
+            if (!typeof(IRequest).IsAssignableFrom(firstParam)) continue;
             // 参数是 LifecycleRequest 的方法: 过滤掉，由 runtime 接管调用
             if (typeof(ILifecycleRequest).IsAssignableFrom(firstParam)) continue;
 
@@ -79,28 +78,29 @@ public partial class ServiceActor
         for (var t = messageType.BaseType; t is not null; t = t.BaseType)
             if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Request<>))
                 return t.GetGenericArguments()[0];
-        return null;
+        return messageType.GetInterfaces()
+            .SingleOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IRequest<>))
+            ?.GetGenericArguments()[0];
     }
 
     // 调用 handler 方法
-    private async Task<IResponse?> Invoke(IContext actorContext, IRequest request)
+    internal async Task<IResponse?> Invoke(IRequest request, bool expectsReply)
     {
         var requestType = request.GetType();
         if (!_handlers.TryGetValue(requestType, out var handler))
             throw new Exception($"no handler found for {requestType}");
 
-        var sender = actorContext.Sender;
         var responseType = handler.Result;
         // Send 消息(未声明回信)却有人在等回复:调用点与声明对不上,先炸,
         // 经 Dispatch 现有 Fail 路径回给对方,别让它傻等到超时
-        if (responseType is null && sender is not null)
+        if (responseType is null && expectsReply)
             throw new Exception($"{request.GetType().Name} only support 'Send()' method.");
 
         object raw;
         try
         {
             // 调用 _service 实例上的 method 方法
-            raw = handler.Method.Invoke(_service, [request])!;
+            raw = handler.Method.Invoke(Service, [request])!;
         }
         catch (TargetInvocationException e)
         {

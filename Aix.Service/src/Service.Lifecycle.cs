@@ -1,16 +1,9 @@
-﻿using System.Diagnostics;
-using Aix.Core;
+﻿using Aix.Core;
 using Aix.Service.Messaging;
 
 // ReSharper disable UnusedMember.Global
 
 namespace Aix.Service;
-
-// ServiceBase 是所有 service 的基类
-// 为了保证业务层写的各个 service 类在热更时能正常保留运行时数据
-// 有2种做法:
-// 1. 将所有业务数据放在 StateStore 中,框架会自动处理 state store 中的数据
-// 2. 用 [Stateful] 标记需要保留的字段或属性, 由框架来处理(顺序号不能变)
 
 public abstract partial class Service
 {
@@ -19,15 +12,9 @@ public abstract partial class Service
     // param: serviceClass: 服务类的新版本，在热更时指的就是新加载的程序集中的类
     protected internal virtual IService MigrateTo(Type serviceClass)
     {
-        Context.Info("service migration: starting");
-        var sw = Stopwatch.StartNew();
         var plan = Transfer.GetPlan(GetType(), serviceClass);
-        var newOne = (IService)plan.Copy(this);
-        // 四张单进日志:dropped/incompatible 是"这版换过去丢了什么"的明账
-        Context.Info("service migration: complete, cost:{used}", sw.Elapsed.TotalMilliseconds);
-        return newOne;
+        return (IService)plan.Copy(this);
     }
-
 
     public void Setup(IServiceContext ctx)
     {

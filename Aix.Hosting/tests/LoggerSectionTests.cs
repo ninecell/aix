@@ -47,8 +47,8 @@ public sealed class LoggerSectionTests
     [Fact]
     public void 默认行格式_经门面真的按默认模板渲染()
     {
-        // BooterTests 直构 Booter 不走 Server 的收尾,Logger 可能还挂着配置;门面 Dispose 可重来,先退干净
-        Logger.Dispose();
+        // BooterTests 直构 Booter 不走 Server 的收尾,LoggerFactory 可能还挂着配置;门面 Dispose 可重来,先退干净
+        LoggerFactory.Dispose();
 
         // 换掉标准输出把控制台那路接住;写入线程在门面释放前会把队列写完,都发生在换回标准输出之前
         var output = new StringWriter();
@@ -56,11 +56,11 @@ public sealed class LoggerSectionTests
         Console.SetOut(output);
         try
         {
-            // 与 Server.Prepare 同一步: 按默认配置建 Serilog 输出实例, 交给 Logger.Config
+            // 与 Server.Prepare 同一步: 按默认配置建 Serilog 输出实例, 交给 LoggerFactory.Config
             var options = LoggerSection.Default;
-            Logger.Config(options, new SerilogProvider(options));
-            Logger.Create("Game.Lobby").Info("hello default");
-            Logger.Dispose();
+            LoggerFactory.Config(options, new SerilogProvider(options));
+            LoggerFactory.Create("Game.Lobby").Info("hello default");
+            LoggerFactory.Dispose();
         }
         finally
         {

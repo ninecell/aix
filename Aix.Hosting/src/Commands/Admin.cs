@@ -23,7 +23,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
-    private static void ListChildren(CommandInfo parent, string prefix)
+    private void ListChildren(CommandInfo parent, string prefix)
     {
         foreach (var child in parent.Children)
         {
@@ -39,39 +39,43 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
     }
 
     [Action("aix admin --node=<node> <command> [arguments...]", Default = true, Raw = true)]
-    public async Task<int> Run(
-        [Desc("node name")] string node,
-        [Desc("admin command and it's args")] string[] args)
+    public async Task<int> Run(string[] args)
     {
-        // 只取第一个词。后面的 --name 也可能是业务命令自己的选项。
-        if (node == null) throw new UsageException("expected node name for admin command");
-        if (args.Length < 1) throw new UsageException("expected an admin command");
+        // 只取第一个词，后面的选项属于子命令。
+        const string prefix = "--node=";
+        if (args.Length == 0 || !args[0].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new UsageException("expected --node=<node> before the admin command");
+        var node = args[0][prefix.Length..];
+        if (string.IsNullOrWhiteSpace(node) || node.IndexOfAny(['/', '\\', ':']) >= 0)
+            throw new UsageException("invalid node name");
+        if (args.Length == 1) throw new UsageException("expected an admin command after --node");
 
         var basedir = Server.ResolveBasedir();
         var variables = Variables.FromDictionary(new Dictionary<string, string> { ["basedir"] = basedir });
         var config = Config.Load(Path.Combine(basedir, "conf", $"{node}.toml"),
             new LoadOptions { Variables = variables });
         var port = config.Get<NodeSection>().AdminPort;
-        return await Send(port, args);
+        return await Send(port, args[1..]);
     }
 
-    private static async Task<int> Send(int port, string[] args)
+    private async Task<int> Send(int port, string[] args)
     {
         try
         {
             using var response = await Client.PostAsJsonAsync($"http://127.0.0.1:{port}/", args);
             var reply = await response.Content.ReadFromJsonAsync<Reply>();
-            if (reply?.ExitCode is not { } code || reply.Output is null || reply.Ok != (code == Ok))
-                throw new JsonException();
             if (!response.IsSuccessStatusCode)
             {
-                WriteError($"admin HTTP {(int)response.StatusCode}: {reply.Error}");
-                return Error;
+                WriteError($"admin HTTP {(int)response.StatusCode}: {reply?.Error ?? response.ReasonPhrase}");
+                return response.StatusCode == System.Net.HttpStatusCode.BadRequest ? Invalid : Error;
             }
 
+            if (reply?.ExitCode is not { } code || reply.Output is null || reply.Ok != (code == Ok))
+                throw new JsonException();
+
             // 服务端已保留换行，不能再用 WriteLine 多加一行。
-            Console.Out.Write(reply.Output);
-            Console.Error.Write(reply.Error);
+            CommandContext.Output.Write(reply.Output);
+            CommandContext.Error.Write(reply.Error);
             return code;
         }
         catch (OperationCanceledException)

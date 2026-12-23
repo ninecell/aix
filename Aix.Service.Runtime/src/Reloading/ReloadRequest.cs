@@ -1,11 +1,11 @@
-﻿using Aix.Core.Messaging;
+using Aix.Service.Messaging;
 
-namespace Aix.Core.Reloading;
+namespace Aix.Service.Runtime;
 
-public sealed class ReloadResponse(bool ok) : Response(ok);
+internal sealed class ReloadResponse(bool ok) : Response(ok);
 
-public class ReloadRequest(Transaction transaction, ReloadTicket ticket) : Request<ReloadResponse>
+internal sealed class ReloadRequest(ServiceDefinition definition, Transaction transaction) : Request<ReloadResponse>, IPriorityRequest
 {
-    public readonly ReloadTicket Ticket = ticket;
-    public readonly Transaction Transaction = transaction;
+    internal ServiceDefinition Definition { get; } = definition;
+    internal Transaction Transaction { get; } = transaction;
 }

@@ -2,7 +2,7 @@
 
 namespace Aix.Service.Runtime;
 
-public partial class ServiceActor
+internal sealed partial class ServiceActor
 {
     private bool _inited;
 
@@ -16,7 +16,12 @@ public partial class ServiceActor
         if (_inited) return new InitResponse(true);
         try
         {
-            var resp = await _service.Init(request);
+            var resp = await _runtime.Service.Init(request);
+            if (!resp.Ok)
+            {
+                _serviceContext.Self.Send(new ExitRequest());
+                return resp;
+            }
             _inited = true;
             _serviceContext.Self.Send(new StartRequest());
             return resp;
@@ -24,13 +29,13 @@ public partial class ServiceActor
         catch (Exception e)
         {
             _serviceContext.Self.Send(new ExitRequest());
-            throw new Exception($"Failed to init service {Kind}.{Identity}", e);
+            throw new Exception($"Failed to init service {Identity}", e);
         }
     }
 
     private Task<Response?> Start(StartRequest request)
     {
-        return _service.Start(request);
+        return _runtime.Service.Start(request);
     }
 
     private async Task<StopResponse> Stop(StopRequest request)
@@ -45,7 +50,8 @@ public partial class ServiceActor
         // 而是应该让业务侧自行决定如何继续
         try
         {
-            var resp = await _service.Stop(request);
+            var resp = await _runtime.Service.Stop(request);
+            if (!resp.Ok) return resp;
             _stopping = true;
             _serviceContext.Self.Send(new ExitRequest());
             return resp;
@@ -54,7 +60,7 @@ public partial class ServiceActor
         {
             // 失败:不强行退,服务留着,由业务侧决定怎么继续
             // 想重试就再发一次 StopRequest(业务 stop 会重跑)
-            throw new Exception($"Failed to stop service {Kind}.{Identity}", e);
+            throw new Exception($"Failed to stop service {Identity}", e);
         }
     }
 
@@ -62,7 +68,7 @@ public partial class ServiceActor
     {
         try
         {
-            await _service.Exit(request);
+            await _runtime.Service.Exit(request);
         }
         catch (Exception e)
         {
@@ -75,7 +81,7 @@ public partial class ServiceActor
             // 本条正在这里等 = 永远等不完(死锁)。在 actor 外面停别人的时候才用 StopAsync
             // ReSharper disable once MethodHasAsyncOverload
             actor.Stop(actor.Self);
-            Reference.Remove(_serviceContext.Kind, _serviceContext.Identity, actor.Self);
+            // 真正收到 Stopped 后由 ServiceActor 统一移除登记并退役装载环境。
         }
 
         return null;

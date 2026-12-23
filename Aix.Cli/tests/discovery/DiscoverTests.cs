@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using Aix.Cli.Runtime;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -168,16 +169,16 @@ public class DiscoverTests
         var metadata = ScanMetadata(typeof(Aix).Assembly.Location);
         Assert.Empty(metadata.Problems);
 
-        var help = Assert.Single(metadata.Commands[typeof(Commands.Help).FullName!].Actions);
+        var help = Assert.Single(metadata.Commands[typeof(Builtin.Help).FullName!].Actions);
         Assert.True(help.Default);
         Assert.True(help.Raw);
         Assert.Empty(help.Args);
 
-        var build = Assert.Single(metadata.Commands[typeof(Commands.Build).FullName!].Actions);
+        var build = Assert.Single(metadata.Commands[typeof(Builtin.Build).FullName!].Actions);
         Assert.True(build.Default);
         Assert.False(build.Raw);
         Assert.Equal(["configuration", "noRestore", "property", "target"], build.Args.Select(a => a.Name));
-        Assert.Equal(build.Args, Assert.Single(Discover.Resolve(typeof(Commands.Build))!.Actions).Args.ToArray());
+        Assert.Equal(build.Args, Assert.Single(Discover.Resolve(typeof(Builtin.Build))!.Actions).Args.ToArray());
     }
 
     private sealed class RawVarArgs
@@ -200,6 +201,17 @@ public class DiscoverTests
             var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo"));
             Assert.Equal($"{real.FullName}.Run: raw action must take only one string[] parameter", error.Message);
         }
+    }
+
+    [Fact]
+    public void 扫描_宿主标记由动作声明_元数据和真实类型一致()
+    {
+        var host = typeof(Fixtures.CmdBare);
+        Assert.True(Assert.Single(Find(host).Actions).Host);
+        Assert.True(Assert.Single(Discover.Resolve(host)!.Actions).Host);
+        var ordinary = typeof(Fixtures.CmdFull);
+        Assert.All(Find(ordinary).Actions, action => Assert.False(action.Host));
+        Assert.All(Discover.Resolve(ordinary)!.Actions, action => Assert.False(action.Host));
     }
 
     [Fact]

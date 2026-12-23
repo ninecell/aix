@@ -1,6 +1,6 @@
 using Aix.Alc;
+using Aix.Cli.Builtin;
 using Aix.Cmd;
-using Aix.Cli.Commands;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -73,19 +73,10 @@ public class BuildTests
         var publish = new ActionInfo("Publish", "", []);
         var sub = new CommandInfo("build", "Game.Build", "", [publish]) { Path = "game build" };
         var app = new CommandInfo("game", "Game", "", []) { Children = [sub] };
-        var ctx = new CommandContext([], new Dictionary<string, CommandInfo> { [app.Name] = app });
-        var previous = Console.Out;
         using var stdout = new StringWriter();
-        try
-        {
-            Console.SetOut(stdout);
-            Assert.Equal(0, await new Help(ctx).ShowUsage(["game", "build", "Publish"]));
-            Assert.Equal($"Usage: aix game build Publish [options]{Environment.NewLine}", stdout.ToString());
-        }
-        finally
-        {
-            Console.SetOut(previous);
-        }
+        var ctx = new CommandContext([], new Dictionary<string, CommandInfo> { [app.Name] = app }) { Output = stdout };
+        Assert.Equal(0, await new Help(ctx).ShowUsage(["game", "build", "Publish"]));
+        Assert.Equal($"Usage: aix game build Publish [options]{Environment.NewLine}", stdout.ToString());
     }
 
     private const string Project = "probe project.proj";
@@ -97,7 +88,7 @@ public class BuildTests
         var dir = Directory.CreateTempSubdirectory("aix-build-");
         try
         {
-            Assemblies.Clear();
+            Metadata.Clear();
             Directory.SetCurrentDirectory(dir.FullName);
             File.WriteAllText(Project, """
                                        <Project DefaultTargets="Build">
@@ -112,15 +103,15 @@ public class BuildTests
         finally
         {
             Directory.SetCurrentDirectory(cwd);
-            Assemblies.Clear();
+            Metadata.Clear();
             dir.Delete(true);
         }
     }
 
     private static Task<int> Run(params string[] args)
     {
-        Assemblies.Clear(); // 每次 Run 都模拟一个新进程，只扫描一次。
-        return Aix.Run(args).WaitAsync(TimeSpan.FromSeconds(30));
+        Metadata.Clear(); // 每次 Run 都模拟一个新进程，只扫描一次。
+        return Aix.Main(args).WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]

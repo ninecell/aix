@@ -1,39 +1,205 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using Aix.Logging;
-using Microsoft.Extensions.Logging;
 
 namespace Aix.Alc;
 
-// App Level 的 AssemblyLoadContext
-// 每个 app 侧的 dll 一个 ALC
-// name: 程序集名(取自 dll 元数据, 非文件名)
-// LoadContext 被调用到的时机，以 A.dll 依赖 B.dll 为例:
-// 当 A.dll 中的模块 A，第一次调用到 B.dll 中的模块 B 时
-// 会从 A.dll 所属的 ALC 中去查找是否有模块 B，如果找到就返回模块 B
-// 如果没找到(返回 null) 则在 Default ALC 中去找
-// 找到就返回，找不到就报错
-public class AssemblyContext(Metadata meta) : AssemblyLoadContext(meta.Name.Name!, true)
+// 管理一个执行环境。显式装载只返回符合计划的程序集，不限制调用方另行取得原始加载器后的操作。
+public sealed class AssemblyContext : IDisposable
 {
-    // 从本 ALC 中查找程序集。查不到时, 返回 null 交默认 ALC
-    protected override Assembly? Load(AssemblyName name)
+    private readonly Lock _gate;
+    internal ContextInfo Info { get; private set; }
+    private readonly Dictionary<string, AssemblyInfo> _bindings = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<long, ContextAccess> _sources = [];
+    private Loader? _loader;
+    private AssemblyPlan? _plan;
+    private int _accesses;
+    private string? _unloadFailure;
+
+    internal AssemblyContext(ContextInfo info, AssemblyPlan plan)
     {
-        // 带语种的请求(卫星资源件)不查名册: 名册里只有不带语种的程序集, 按名字查(不区分大小写)
-        // 可能把同名的普通程序集(如 X.Resources)错当成 X 的卫星件; 交给运行时按它自己的规则处理
-        if (!string.IsNullOrEmpty(name.CultureName)) return null;
-
-        // 名字在 TPA 清单里的直接交给 Default 按名字解析(落到 TPA 那份, 版本够不够也由它判):
-        // 不经名册, 免得名册里 TPA 那个文件按路径装时跳过版本检查
-        if (Defaults.IsFrameworkName(name.Name!)) return null;
-
-        var m = Metadata.Get(name.Name!);
-        // 没有 metadata 的交给 Default ALC 加载
-        return m is null ? null : Alc.Assemblies.Require(m.Dll);
+        // 共享环境的状态和登记表一起变更，其他环境的访问无需竞争这把锁。
+        _gate = info.Kind == ContextKind.Shared ? ContextRegistry.Gate : new Lock();
+        Info = info with { SharedIds = Array.AsReadOnly(plan.Sources.ToArray()) };
+        _plan = plan;
+        try
+        {
+            // 同一来源只借用一次，最后一个子环境退出前，提供共享契约的环境不能先行卸载。
+            foreach (var id in Info.SharedIds) _sources.Add(id, ContextRegistry.Acquire(id));
+            _loader = new Loader(this, $"{info.Kind}:{info.Owner}#{info.Id}");
+            _loader.Unloading += OnUnloading;
+        }
+        catch
+        {
+            ReleaseSources();
+            throw;
+        }
     }
 
-    // 退役时清快照: 卸载请求发出后这个 ALC 不该再解析任何东西
-    internal void Drop()
+    public long Id => Info.Id;
+    public ContextKind Kind => Info.Kind;
+    internal AssemblyLoadContext LoadContext => _loader ?? throw new ObjectDisposedException(nameof(AssemblyContext));
+
+    public Assembly Require(string file)
     {
-        throw new NotImplementedException();
+        using var access = Acquire();
+        var plan = _plan!;
+        return plan.LoadExplicit(LoadContext, plan.RequireFile(file));
+    }
+
+    public Assembly LoadFromAssemblyName(AssemblyName name)
+    {
+        using var access = Acquire();
+        return _plan!.LoadExplicit(LoadContext, name);
+    }
+
+    // 只查本环境实际拥有的程序集，不触发加载，也不搜索其他环境。
+    public Assembly? Get(string name)
+    {
+        using var access = Acquire();
+        return access.Get(name);
+    }
+
+    internal sealed class Loader(AssemblyContext owner, string name) : AssemblyLoadContext(name, true)
+    {
+        internal AssemblyContext Owner => owner;
+        protected override Assembly? Load(AssemblyName request) => owner.Resolve(request);
+    }
+
+    private Assembly? Resolve(AssemblyName name)
+    {
+        if (!string.IsNullOrEmpty(name.CultureName)) return null;
+        AssemblyPlan plan;
+        lock (_gate)
+        {
+            // 退役期间已有的访问仍可能首次解析依赖，不能阻断它们完成。
+            plan = _plan ?? throw new ObjectDisposedException(nameof(AssemblyContext));
+            _accesses++;
+        }
+        try
+        {
+            var assembly = plan.Load(LoadContext, name, _sources);
+            var source = AssemblyLoadContext.GetLoadContext(assembly);
+            if (source != _loader)
+            {
+                var binding = ContextRegistry.Describe(assembly, source);
+                lock (_gate) _bindings[binding.Name] = binding;
+            }
+            return assembly;
+        }
+        finally { Release(); }
+    }
+
+    internal ContextInfo Snapshot()
+    {
+        var loader = _loader;
+        var owned = loader?.Assemblies.Select(a => ContextRegistry.Describe(a, loader)).ToList() ?? [];
+        lock (_gate)
+        {
+            owned.AddRange(_bindings.Values);
+            return Info with { ActiveAccesses = _accesses, Assemblies = owned.AsReadOnly() };
+        }
+    }
+
+    internal ContextAccess Acquire()
+    {
+        lock (_gate)
+        {
+            if (Info.State is not (ContextState.Active or ContextState.Candidate))
+                throw new ObjectDisposedException(nameof(AssemblyContext));
+            _accesses++;
+            return new ContextAccess(this);
+        }
+    }
+
+    // 从程序集也能拿到加载器。外部直接调用 Unload 时，后续回调仍可能抛错，不能据此确认成功。
+    private void OnUnloading(AssemblyLoadContext loader)
+    {
+        lock (_gate)
+        {
+            if (Info.State == ContextState.Unloading) return;
+            Info = Info with
+            {
+                State = ContextState.UnloadFailed,
+                UnloadError = "External unload not confirmed. Call Dispose or RetryUnload to finish retirement."
+            };
+        }
+    }
+
+    internal void Release()
+    {
+        lock (_gate)
+        {
+            if (--_accesses != 0 || Info.State != ContextState.Retiring) return;
+            // 运行时先清空 Unloading 事件再执行回调。重试不会补跑被异常中断的回调。
+            Info = Info with { State = ContextState.Unloading, UnloadError = _unloadFailure };
+            _plan = null;
+        }
+        // 回调可能抛错，也可能再次查询登记表。成功返回前保留加载器和所有来源，不持锁调用。
+        var loader = LoadContext;
+        try { loader.Unload(); }
+        catch (Exception e)
+        {
+            var error = e.GetType().FullName ?? e.GetType().Name;
+            // Message 也可能由正在卸载的代码实现，诊断失败不能阻断重试。
+            try { error += $": {e.Message}"; }
+            catch { }
+            lock (_gate)
+            {
+                _unloadFailure ??= error;
+                Info = Info with { State = ContextState.UnloadFailed, UnloadError = error };
+            }
+            throw;
+        }
+        ContextRegistry.Detach(this);
+        _loader = null;
+        ReleaseSources();
+    }
+
+    private void ReleaseSources()
+    {
+        List<Exception>? errors = null;
+        foreach (var source in _sources.Values)
+        {
+            try { source.Dispose(); }
+            catch (Exception e) { (errors ??= []).Add(e); }
+        }
+        _sources.Clear();
+        if (errors is not null) throw new AggregateException(errors);
+    }
+
+    internal void Promote() => Info = Info with { State = ContextState.Active };
+
+    // 只切换登记状态，旧代的卸载回调必须等服务名册提交、退出锁之后才能执行。
+    internal void ReplaceService(AssemblyContext previous)
+    {
+        lock (ContextRegistry.Gate)
+        lock (previous._gate)
+        lock (_gate)
+        {
+            if (Kind != ContextKind.Service || Info.State != ContextState.Candidate ||
+                Info.ReplacesId != previous.Id || previous.Info.State != ContextState.Active)
+                throw new InvalidOperationException($"Invalid service replacement: {previous.Id} -> {Id}");
+            previous.BeginRetirement();
+            Promote();
+        }
+    }
+
+    // 切换时先在登记表锁内关闭入口，出锁后再 Release，避免在锁内触发卸载回调。
+    internal bool BeginRetirement(bool retry = false)
+    {
+        lock (_gate)
+        {
+            if (retry && Info.State != ContextState.UnloadFailed)
+                throw new InvalidOperationException($"No failed unload to retry: {Id}");
+            if (Info.State is ContextState.Retiring or ContextState.Unloading) return false;
+            Info = Info with { State = ContextState.Retiring };
+            _accesses++;
+            return true;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (BeginRetirement()) Release();
     }
 }

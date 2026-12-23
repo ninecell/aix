@@ -1,4 +1,4 @@
-using Aix.Core.Messaging;
+using Aix.Service.Messaging;
 
 namespace Aix.Demo;
 

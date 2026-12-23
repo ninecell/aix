@@ -1,25 +1,40 @@
 using Xunit;
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using Aix.Alc;
-using Aix.Core;
-using Aix.Core.Service;
-using Aix.Hosting;
 using Aix.Hosting.Booting;
+using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
+using Aix.Hosting.Orchestration;
+using Aix.Hosting.Reload;
+using Aix.Service;
+using Aix.Service.Messaging;
+using Serve = Aix.Service.Service;
 
 namespace Aix.Hosting.Tests;
 
 // Booter: 从配置到起服务的启动链端到端。
-// Configure 的配置是整个进程共用一份(同一个配置文件装第二遍会报错), 所以整条链只能起一遍, 只放一条端到端
-public class BooterTests
+// main 空间的配置是整个进程共用一份(同一个配置文件装第二遍会报错), 所以整条链只能起一遍
+[CollectionDefinition(nameof(BootNode))]
+public sealed class BootCollection : ICollectionFixture<BootNode>;
+
+// HTTP 测试与启动顺序测试共用同一个真实节点。最后一条测试结束才关闸，顺序无关。
+public sealed class BootNode : IAsyncLifetime
 {
-    public BooterTests()
+    private Task<int>? _run;
+    internal int Port { get; } = FreePort();
+
+    internal static int FreePort()
     {
-        Samples.RequireAll();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    [Fact]
-    public async Task 启动到喊停_装载编排起服务走通_依赖在前()
+    public async Task InitializeAsync()
     {
+        Samples.RequireAll();
         // 部署形状: 业务 dll 放在 basedir 的 apps/ 下, 框架件只有测试进程里(相当于 aix.exe 旁)那一份,
         // 所以只拷 SampleBoot.dll, 它产物目录里带着的整套 Aix.*.dll 拷贝不拷(部署约定同一个 dll 不放多份)。
         // 注意测试进程的 TPA 清单比生产大得多(测试工程的全部依赖都在里面), 名字在 TPA 里的程序集部署里另带一份扫描就报错,
@@ -34,7 +49,7 @@ public class BooterTests
                                                                    type = "boot"
                                                                    id = 1
                                                                    name = "boot-test"
-                                                                   adminPort = 8500
+                                                                   adminPort = {Port}
                                                                    manifest = "manifest.toml"
                                                                    """);
         // SampleBoot 里有编排器(服务桶只报 sample.Agent)
@@ -47,56 +62,41 @@ public class BooterTests
         // 正路是 aix 入口先扫描登记名册(Aix.Run), 再进 Booter 按清单装载; 这里直构 Booter, 扫描自己做
         Metadata.Scan([dir]);
 
-        Configure.Load(dir, "conf/node.toml");
-        // 正路是 Server.Start 的 PrepareConfig:配好 Logger 再进 Booter;
-        // 这里直构 Booter, Logger 用测试进程统一配好的那份默认(见 TestSetup 的 TestLog)
+        ConfigSpaces.LoadMain(dir, "conf/node.toml");
+        // 正路是 Server.Start 的 PrepareConfig:配好 LoggerFactory 再进 Booter;
+        // 这里直构 Booter, LoggerFactory 用测试进程统一配好的那份默认(见 TestSetup 的 TestLog)
         TestLog.Ensure();
         var booter = new Booter(dir, "boot");
 
-        // 全链:装载 → 扫 [Service] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
-        // Run 起完会挂住等停止信号:等两个服务都构造过,再喊停,唤醒它走收尾
+        // 全链:装载 → 扫 [ServiceDescriptor] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
+        // Run 起完会挂住等停止信号，测试完成后由 DisposeAsync 喊停。
         var run = booter.Run();
-        try
+        var agent = new ServiceIdentity("sample.Agent", "main");
+        _run = run;
+        await WaitFor(() => run.IsCompleted || Serve.GetReference(agent) is not null);
+        if (run.IsCompleted)
         {
-            // boot 中途炸了也让轮询立刻退出,把原始异常抛出来,别烧满 10 秒只报超时;
-            // 等构造顺序和两个业务服务的 Reference 都落账再做断言(构造先于 Reference.GetOrAdd)
-            await WaitFor(() => (TryOrder()?.Count == 2 && Reference.All().Count(r => r.Kind.StartsWith("sample.")) == 2) || run.IsFaulted);
-            if (run.IsFaulted) await run;
-
-            // 是否参与热更只看服务的类位于哪一侧, 没有按服务关闭热更的开关:
-            // 样例 dll 装在可回收加载上下文里, 它的服务会换版; 框架自带的两个内置服务在默认加载上下文里, 不会
-            var references = Reference.All();
-            var business = references.Where(r => r.Kind.StartsWith("sample.")).ToList();
-            var framework = references.Where(r => !r.Kind.StartsWith("sample.")).ToList();
-            Assert.Equal(["sample.Agent", "sample.Counter"], business.Select(r => r.Kind).Order());
-            Assert.Equal(["Aix.AdminConsole", "Aix.ServiceManager"], framework.Select(r => r.Kind).Order());
-            Assert.All(business, r => Assert.True(r.Reloadable, r.Kind));
-            Assert.All(framework, r => Assert.False(r.Reloadable, r.Kind));
+            _run = null;
+            await run;
+            throw new InvalidOperationException("Node stopped before the tests started");
         }
-        finally
-        {
-            StopGate.Stop("test");
-        }
-
-        var code = await run;
-
-        Assert.Equal(0, code);
-        Assert.NotNull(Assemblies.Get("SampleBoot"));
-
-        // 服务桶只报了 sample.Agent:它依赖的 sample.Counter 被依赖补全拉起,且排在它前面。
-        // sample.Hub 在登记表里但没人报、没人依赖:登记不等于起(见样例的 Hub.cs)
-        // (服务实例的构造顺序记在样例的 BootOrder.Order 里,测试不引用样例工程,用反射读)
-        Assert.Equal(["sample.Counter", "sample.Agent"], TryOrder());
     }
 
-    // 样例的启动顺序表:装载完成前拿不到,返回 null 让轮询等下一拍
-    private static List<string>? TryOrder()
+    public async Task DisposeAsync()
     {
-        return (List<string>?)Assemblies.Get("SampleBoot")
-            ?.GetType("SampleBoot.BootOrder")
-            ?.GetProperty("Order")
-            ?.GetValue(null);
+        if (_run is null) return;
+        StopGate.Stop("test");
+        Assert.Equal(0, await _run.WaitAsync(TimeSpan.FromSeconds(10)));
+        // Run 返回就是退出屏障；不能再靠测试轮询掩盖管理器、监听服务或业务环境仍然活着。
+        Assert.Empty(RunningSamples());
+        Assert.Null(Serve.GetReference<ServiceManager>());
+        Assert.Null(Serve.GetReference<AdminConsole>());
+        Assert.DoesNotContain(ContextRegistry.List(), c => c.Kind == ContextKind.Service && c.State == ContextState.Active);
     }
+
+    internal static ContextInfo[] RunningSamples() => ContextRegistry.FindByAssembly("SampleBoot")
+        .Where(c => c.Kind == ContextKind.Service && c.State == ContextState.Active)
+        .OrderBy(c => c.Id).ToArray();
 
     private static async Task WaitFor(Func<bool> done)
     {
@@ -108,5 +108,103 @@ public class BooterTests
         }
 
         throw new Exception("wait timed out");
+    }
+}
+
+[Collection(nameof(BootNode))]
+public class BooterTests
+{
+    [Fact]
+    public void 启动到喊停_装载编排起服务走通_依赖在前()
+    {
+        // 两个实例有独立的静态字段，不能从任意一份 SampleBoot 读取全节点的构造顺序。
+        var business = BootNode.RunningSamples();
+        Assert.Equal(["sample.Counter:main", "sample.Agent:main"], business.Select(c => c.Owner));
+        Assert.All(business, c => Assert.Contains(c.Assemblies, a => a.Name == "SampleBoot" && a.SourceId == c.Id));
+        var framework = ContextRegistry.List().Where(c => c.Kind == ContextKind.Service && c.Owner.StartsWith("Aix."));
+        Assert.Equal(["Aix.AdminConsole:main", "Aix.ServiceManager:main"], framework.Select(c => c.Owner).Order());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 初始化中途拒绝_等失败实例退出_逆序清理已启动实例_单个拒停不阻断其余清理(bool rejectCleanup)
+    {
+        var events = new ConcurrentQueue<string>();
+        var exiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AppContext.SetData("SampleBoot.CleanupEvents", events);
+        AppContext.SetData("SampleBoot.Exiting", exiting);
+        AppContext.SetData("SampleBoot.ReleaseExit", release);
+        AppContext.SetData("SampleBoot.RejectCleanup", rejectCleanup);
+        var timeout = TimeSpan.FromSeconds(5);
+        var manager = new ServiceManager();
+        var entry = new ServiceEntry("sample.Cleanup") { Amount = 3 };
+        var init = manager.Init(new InitRequest { Args = [new List<ServiceEntry> { entry }] });
+        try
+        {
+            await exiting.Task.WaitAsync(timeout);
+            Assert.False(init.IsCompleted);
+            Assert.Equal(["init:1", "init:2", "init:3"], events.ToArray());
+            release.TrySetResult();
+            if (rejectCleanup)
+            {
+                var errors = await Assert.ThrowsAsync<AggregateException>(() => init.WaitAsync(timeout));
+                Assert.Contains("sample.Cleanup:3", errors.InnerExceptions[0].Message);
+                Assert.Contains("sample.Cleanup:2", errors.InnerExceptions[1].Message);
+                Assert.NotNull(Serve.GetReference(new ServiceIdentity(entry.Kind, "2")));
+                Assert.Equal(["init:1", "init:2", "init:3", "exit:3", "stop:2", "stop:1", "exit:1"], events.ToArray());
+            }
+            else
+            {
+                var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => init.WaitAsync(timeout));
+                Assert.Contains("sample.Cleanup:3", failure.Message);
+                Assert.Equal(["init:1", "init:2", "init:3", "exit:3", "stop:2", "exit:2", "stop:1", "exit:1"], events.ToArray());
+            }
+            Assert.Null(Serve.GetReference(new ServiceIdentity(entry.Kind, "3")));
+            Assert.Null(Serve.GetReference(new ServiceIdentity(entry.Kind, "1")));
+        }
+        finally
+        {
+            release.TrySetResult();
+            try
+            {
+                await manager.Stop(new StopRequest { Reason = "test cleanup" }).WaitAsync(timeout);
+            }
+            finally
+            {
+                AppContext.SetData("SampleBoot.CleanupEvents", null);
+                AppContext.SetData("SampleBoot.Exiting", null);
+                AppContext.SetData("SampleBoot.ReleaseExit", null);
+                AppContext.SetData("SampleBoot.RejectCleanup", null);
+            }
+        }
+        Assert.DoesNotContain(BootNode.RunningSamples(), c => c.Owner.StartsWith("sample.Cleanup:"));
+    }
+
+    [Fact]
+    public async Task 业务单例_拒绝多实例和内建服务_准备失败保留旧代_成功沿用引用()
+    {
+        var plan = new NodeAssemblies(new HashSet<string> { Metadata.Get("SampleBoot")!.Dll }).Get("SampleBoot");
+        var agent = new ServiceDescriptor
+        {
+            AssemblyName = "SampleBoot", ClassName = "SampleBoot.Agent", Kind = "sample.Agent", Amount = 1,
+            Depends = ["sample.Counter"], Weight = 1
+        };
+        var id = new ServiceIdentity(agent.Kind, "main");
+        var original = Serve.GetReference(id);
+        Assert.NotNull(original);
+        var before = Agent();
+        await Assert.ThrowsAsync<NotSupportedException>(() => Reloader.Reload(agent with { Amount = 2 }, plan));
+        await Assert.ThrowsAsync<NotSupportedException>(() => Reloader.Reload(agent with { Kind = "Aix.AdminConsole" }, plan));
+        await Assert.ThrowsAsync<CallException>(() => Reloader.Reload(agent with { ClassName = "Missing" }, plan));
+        Assert.Equal(before.Id, Agent().Id);
+        await Reloader.Reload(agent, plan);
+        var after = Agent();
+        Assert.NotEqual(before.Id, after.Id);
+        Assert.Equal(before.InstanceId, after.InstanceId);
+        Assert.Same(original, Serve.GetReference(id));
+
+        static ContextInfo Agent() => Assert.Single(BootNode.RunningSamples(), c => c.Owner == "sample.Agent:main");
     }
 }

@@ -14,16 +14,16 @@ public sealed partial class SerilogProviderTests
         string padding = new('x', 1000);
 
         // 每条约 1 KB，共约 1.5 MB，超过 1 MB 上限
-        Logger.Dispose();
+        LoggerFactory.Dispose();
         UseSerilog(FileOnly(maxSizeMB: 1));
         try
         {
-            var logger = Logger.Create("Roll");
+            var logger = LoggerFactory.Create("Roll");
             for (var seq = 0; seq < count; seq++) logger.Info("{Seq} {Padding}", seq, padding);
         }
         finally
         {
-            Logger.Dispose();
+            LoggerFactory.Dispose();
         }
 
         Assert.True(Files().Length >= 2);
@@ -38,16 +38,16 @@ public sealed partial class SerilogProviderTests
         string padding = new('x', 1000);
 
         // 每条约 1 KB，共约 1.5 MB；不配上限时全部进当天同一个文件
-        Logger.Dispose();
+        LoggerFactory.Dispose();
         UseSerilog(FileOnly());
         try
         {
-            var logger = Logger.Create("Roll");
+            var logger = LoggerFactory.Create("Roll");
             for (var seq = 0; seq < count; seq++) logger.Info("{Seq} {Padding}", seq, padding);
         }
         finally
         {
-            Logger.Dispose();
+            LoggerFactory.Dispose();
         }
 
         Assert.Single(Files());
@@ -67,7 +67,7 @@ public sealed partial class SerilogProviderTests
             File = new FileOptions { Path = Path.Combine(blocker, "logs", "test-.log") }
         };
 
-        Logger.Dispose();
+        LoggerFactory.Dispose();
         var e = Assert.Throws<IOException>(() => UseSerilog(options));
         Assert.StartsWith("Cannot write log file", e.Message);
     }

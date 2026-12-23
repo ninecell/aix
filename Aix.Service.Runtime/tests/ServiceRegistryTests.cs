@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using Aix.Annos;
+using Aix.Core;
 using Aix.Conf;
 using Xunit;
 
@@ -103,12 +103,13 @@ public sealed class ServiceRegistryTests : IDisposable
             ["first"] = new() { Kind = "first", AssemblyName = "Sample", ClassName = "Sample.First", Amount = 1, Weight = 1 },
             ["test.Local"] = ServiceDescriptor.Resolve<Local>()
         };
-        ServiceSystem.Start(table);
+        var plan = Aix.Alc.AssemblyPlan.FromFiles([], typeof(Local).Assembly);
+        ServiceSystem.Start(table, _ => plan);
         table["first"].Amount = 42;
         table["test.Local"].Depends[0] = "changed";
         var second = table["first"] with { Kind = "second" };
         Assert.Throws<InvalidOperationException>(() =>
-            ServiceSystem.Start(new Dictionary<string, ServiceDescriptor> { [second.Kind] = second }));
+            ServiceSystem.Start(new Dictionary<string, ServiceDescriptor> { [second.Kind] = second }, _ => plan));
         Assert.Equal(1, ServiceRegistry.GetDescriptor("first")!.Amount);
         Assert.Equal("a", ServiceRegistry.GetDescriptor("test.Local")!.Depends[0]);
         Assert.Null(ServiceRegistry.GetDescriptor("second"));

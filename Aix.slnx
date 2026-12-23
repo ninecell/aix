@@ -28,6 +28,8 @@
     <Folder Name="/Aix.Service.Runtime/">
         <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.csproj" />
         <Project Path="Aix.Service.Runtime/Aix.Service.Runtime.Tests.csproj" />
+        <Project Path="Aix.Service.Runtime/tests/samples/CounterV1/CounterV1.csproj" />
+        <Project Path="Aix.Service.Runtime/tests/samples/CounterV2/CounterV2.csproj" />
     </Folder>
     <Folder Name="/Aix.Service/">
         <Project Path="Aix.Service/Aix.Service.csproj" />
@@ -57,6 +59,8 @@
     <Folder Name="/Aix.Cli/">
         <Project Path="Aix.Cli/Aix.Cli.csproj" />
         <Project Path="Aix.Cli/Aix.Cli.Tests.csproj" />
+        <Project Path="Aix.Cli/tests/samples/SampleHot/SampleHot.csproj" />
+        <Project Path="Aix.Cli/tests/samples/SampleBroken/SampleBroken.csproj" />
     </Folder>
     <Folder Name="/Aix.Analyzer/">
         <Project Path="Aix.Analyzer/Aix.Analyzer.csproj" />

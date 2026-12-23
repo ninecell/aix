@@ -11,12 +11,12 @@ public class TypeScannerTests : IDisposable
     public TypeScannerTests()
     {
         Samples.RequireAll();
-        Assemblies.Clear();
+        Metadata.Clear();
     }
 
     public void Dispose()
     {
-        Assemblies.Clear();
+        Metadata.Clear();
         _dir.Delete(true);
     }
 
@@ -117,11 +117,14 @@ public class TypeScannerTests : IDisposable
     public void 名册中的其他程序集只用来解析依赖()
     {
         Metadata.Scan([Path.GetDirectoryName(Samples.A)!]);
+        // 其他测试释放的上下文可能还没回收，只检查本次扫描有没有装入新的运行时程序集。
+        var before = AppDomain.CurrentDomain.GetAssemblies();
         using var types = TypeScanner.Scan([Samples.A]);
         var names = types.Select(type => type.FullName).ToArray();
         Assert.Contains("SampleA.Alpha", names);
         Assert.DoesNotContain("SampleB.Beta", names);
-        Assert.Null(Assemblies.Get("SampleA"));
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies().Except(before),
+            a => a.GetName().Name is "SampleA" or "SampleB");
     }
 
     [Theory]
