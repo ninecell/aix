@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using Aix.Alc;
+using Aix.Cmd;
 
 namespace Aix.Hosting.Booting;
 
@@ -9,13 +10,21 @@ internal sealed class NodeAssemblies
 {
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
     private readonly Dictionary<string, AssemblyPlan> _entries;
-    private readonly AssemblyPlan _builtin = AssemblyPlan.FromFiles([], Hosting);
+    private readonly AssemblyPlan _builtin;
 
-    internal NodeAssemblies(IReadOnlySet<string> files)
+    internal CommandCatalog Commands { get; }
+
+    internal NodeAssemblies(AssemblyRegistry registry, CommandCatalog commands, IReadOnlySet<string> files)
     {
-        var plan = AssemblyPlan.FromRoots(files, Contracts());
-        _entries = Metadata.Metas().Values.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Name.Name!))
-            .ToDictionary(m => m.Name.Name!, m => plan.ForEntry(m.Name.Name!), StringComparer.OrdinalIgnoreCase);
+        Commands = commands;
+        if (Commands.Version != registry.Id) throw new InvalidOperationException("Command catalog is out of date");
+
+        // 内置服务和编排器都要借用当前这份 Hosting，不能各自再装一份。
+        ContextRegistry.MakeShared(Hosting);
+        _builtin = AssemblyPlan.FromFiles([], Hosting);
+        var plan = AssemblyPlan.FromSnapshot(registry, files, Contracts());
+        _entries = registry.Entries.Values.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Identity.Name))
+            .ToDictionary(m => m.Identity.Name, m => plan.ForEntry(m.Identity.Name), StringComparer.OrdinalIgnoreCase);
     }
 
     private static Assembly[] Contracts()

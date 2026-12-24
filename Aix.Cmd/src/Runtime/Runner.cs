@@ -11,14 +11,14 @@ internal static partial class CommandRunner
     private const string HelpCommand = "help";
 
     // 路径必须是连续的前缀；选定动作以后再也不拿输入去查子命令或动作名。
-    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, ActionInfo, Assembly> resolve,
+    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, Assembly> resolve,
         CommandInfo? parent = null)
     {
         var index = 0;
         var cmd = FindCommand(ctx, parent, ref index);
         var action = PickAction(cmd, ctx, ref index);
 
-        var asm = resolve(cmd, action);
+        var asm = resolve(cmd);
         var type = asm.GetType(cmd.Classname) ??
                    throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var method = ResolveMethod(type, action);
@@ -128,8 +128,6 @@ internal static partial class CommandRunner
             if (method.Name != action.Name) continue;
             var attr = method.GetCustomAttribute<ActionAttribute>(false);
             if (attr is null || attr.Default != action.Default) continue;
-            if (attr.Host != action.Host)
-                throw new Exception($"host flag mismatch for '{type.FullName}.{method.Name}'");
             return method;
         }
 

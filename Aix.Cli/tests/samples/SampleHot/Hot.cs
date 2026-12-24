@@ -15,7 +15,7 @@ public sealed class Hot(CommandContext ctx) : Command(ctx)
         return 0;
     }
 
-    [Action("模拟启动节点", Host = true)]
+    [Action("模拟启动节点")]
     public async Task<int> Launch(bool fail = false)
     {
         await Task.Yield();

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Aix.Alc.Tests;
@@ -66,10 +67,13 @@ public class TypeScannerTests : IDisposable
         Assert.Same(type, first.Resolve(typeof(Metadata)));
         Assert.Single(first, t => t == type);
         Assert.NotEqual(type, second.Resolve<Metadata>());
+        Assert.Equal(file, first.SourceFile(type));
+        Assert.Throws<ArgumentException>(() => second.SourceFile(type));
         Assert.False(first.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
         Assert.True(second.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
         first.Dispose();
         Assert.Throws<ObjectDisposedException>(() => first.Resolve<Metadata>());
+        Assert.Throws<ObjectDisposedException>(() => first.SourceFile(type));
         Assert.Throws<ObjectDisposedException>(() => first.Count);
         Assert.Throws<ObjectDisposedException>(() => first[0]);
         Assert.Throws<ObjectDisposedException>(() => first.FindAll(_ => true));
@@ -130,37 +134,37 @@ public class TypeScannerTests : IDisposable
     [Theory]
     [InlineData("Other.dll", false)]
     [InlineData("BaseLibrary.dll", true)]
-    public void 只作依赖的基类程序集_按名册解析并核对文件(string filename, bool replace)
+    public void 基类文件替换或删除_延迟解析仍按指定名册的内部名称读取(string filename, bool replace)
     {
         var file = Path.Combine(_dir.FullName, filename);
         var target = Path.Combine(_dir.FullName, "Derived.dll");
-        Type WriteBase()
-        {
-            var assembly = new PersistedAssemblyBuilder(new AssemblyName("BaseLibrary"), typeof(object).Assembly);
-            var type = assembly.DefineDynamicModule("BaseLibrary").DefineType("Parent", TypeAttributes.Public);
-            type.DefineDefaultConstructor(MethodAttributes.Public);
-            var result = type.CreateType();
-            assembly.Save(file);
-            return result;
-        }
-
-        var parent = WriteBase();
+        var parent = WriteBase(file, "Parent");
         var derived = new PersistedAssemblyBuilder(new AssemblyName("Derived"), typeof(object).Assembly);
         derived.DefineDynamicModule("Derived").DefineType("Child", TypeAttributes.Public, parent).CreateType();
         derived.Save(target);
-        Metadata.Scan([_dir.FullName]);
-        if (replace)
-        {
-            File.Delete(file);
-            WriteBase();
-        }
+        var registry = AssemblyRegistry.FromFiles([target, file]);
+        File.Delete(target);
+        File.Delete(file);
+        if (replace) WriteBase(file, "Replacement");
 
-        using var types = TypeScanner.Scan([target]);
+        using var types = TypeScanner.ScanSnapshot(registry, [target]);
+        // 此时再发布另一份名册，不能改变已返回快照中尚未解析的依赖。
+        if (replace) Metadata.Scan([_dir.FullName]);
         var child = Assert.Single(types);
-        if (replace)
-            Assert.Contains("changed since scan", Assert.ThrowsAny<Exception>(() => child.BaseType).ToString());
-        else
-            Assert.Equal("Parent", child.BaseType!.FullName);
+        var baseType = Assert.IsAssignableFrom<Type>(child.BaseType);
+        Assert.Equal("Parent", baseType.FullName);
+        Assert.Equal(file, types.SourceFile(baseType));
+        Assert.Equal(target, types.SourceFile(child));
+    }
+
+    private static Type WriteBase(string file, string name)
+    {
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName("BaseLibrary"), typeof(object).Assembly);
+        var type = assembly.DefineDynamicModule("BaseLibrary").DefineType(name, TypeAttributes.Public);
+        type.DefineDefaultConstructor(MethodAttributes.Public);
+        var result = type.CreateType();
+        assembly.Save(file);
+        return result;
     }
 
     [Fact]
@@ -196,13 +200,64 @@ public class TypeScannerTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void 登记后同路径文件被替换_即便程序集改名也拒绝扫描(bool renamed)
+    public void 登记后同路径文件被替换_即便程序集改名也只扫描原内容(bool renamed)
     {
         var file = Path.Combine(_dir.FullName, "SampleC.dll");
         File.Copy(Samples.C, file);
-        Metadata.Scan([_dir.FullName]);
+        var original = Assert.Single(Metadata.Scan([_dir.FullName]));
         File.Copy(renamed ? Samples.B : Samples.Cv2, file, true);
-        var error = Assert.Throws<Exception>(() => TypeScanner.Scan([file]));
-        Assert.Contains("changed since scan", error.Message);
+        using var types = TypeScanner.Scan([file]);
+        Assert.NotEmpty(types);
+        Assert.All(types, type =>
+        {
+            Assert.Equal(original.Guid, type.Module.ModuleVersionId);
+            Assert.Equal(file, types.SourceFile(type));
+        });
+    }
+
+    [Fact]
+    public void 指定快照不从磁盘补回已删除的入口_独立扫描仍可显式指定文件()
+    {
+        var file = Path.Combine(_dir.FullName, "SampleB.dll");
+        File.Copy(Samples.B, file);
+        var next = AssemblyRegistry.FromFiles([file]).Prepare([], ["SampleB"]);
+        Assert.Throws<FileLoadException>(() => TypeScanner.ScanSnapshot(next, [file]));
+        using var types = TypeScanner.Scan([file]);
+        Assert.Equal("SampleB.Beta", Assert.Single(types).FullName);
+    }
+
+    [Fact]
+    public void 释放快照后保留扫描结果不会留住无关的文件内容()
+    {
+        var (types, unused) = Inspect();
+        for (var i = 0; i < 10 && unused.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.False(unused.IsAlive);
+        GC.KeepAlive(types);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (Type[], WeakReference) Inspect()
+    {
+        var registry = AssemblyRegistry.FromFiles([Samples.B, Samples.C]);
+        using var snapshot = TypeScanner.ScanSnapshot(registry, [Samples.B]);
+        return (snapshot.FindAll(_ => true), new WeakReference(registry.Get("SampleC")));
+    }
+
+    [Fact]
+    public void 指定名册全量扫描_原文件删除后仍可读取类型及来源()
+    {
+        var file = Path.Combine(_dir.FullName, "renamed.dll");
+        File.Copy(Samples.B, file);
+        var registry = AssemblyRegistry.FromFiles([file]);
+        File.Delete(file);
+        using var types = TypeScanner.ScanSnapshot(registry);
+        var beta = Assert.Single(types);
+        Assert.Equal("SampleB.Beta", beta.FullName);
+        Assert.Equal(file, types.SourceFile(beta));
     }
 }

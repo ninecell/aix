@@ -9,22 +9,21 @@ namespace Aix.Hosting.Builtin;
 internal sealed class NodeCommandScope : IDisposable
 {
     private static NodeAssemblies? _node;
+    private readonly NodeAssemblies _snapshot = Volatile.Read(ref _node) ?? throw new UsageException("Node is not ready");
     private AssemblyContext? _temporary;
+
+    internal CommandCatalog Commands => _snapshot.Commands;
 
     internal static void Register(NodeAssemblies node) => Volatile.Write(ref _node, node);
 
-    internal Assembly Resolve(CommandInfo command, ActionInfo action)
+    internal Assembly Resolve(CommandInfo command)
     {
-        if (action.Host)
-            throw new UsageException($"host action '{command.Path} {action.Name}' cannot run on an existing node");
-
         var hosting = typeof(NodeCommandScope).Assembly;
         if (string.Equals(command.AsmName, hosting.GetName().Name, StringComparison.OrdinalIgnoreCase))
             return hosting;
 
-        var node = Volatile.Read(ref _node) ?? throw new UsageException("Node is not ready");
         if (_temporary is not null) throw new InvalidOperationException("Command scope already in use");
-        _temporary = ContextRegistry.CreateTemporary(command.Path, node.Get(command.AsmName));
+        _temporary = ContextRegistry.CreateTemporary(command.Path, _snapshot.Get(command.AsmName));
         return _temporary.LoadFromAssemblyName(new AssemblyName(command.AsmName));
     }
 

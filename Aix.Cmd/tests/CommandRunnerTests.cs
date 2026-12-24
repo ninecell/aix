@@ -50,11 +50,9 @@ public class CommandRunnerTests
     {
         var roots = new Dictionary<string, CommandInfo> { ["admin"] = Admin };
 
-        var selected = new List<ActionInfo>();
-        Assembly Resolve(CommandInfo cmd, ActionInfo action)
+        Assembly Resolve(CommandInfo cmd)
         {
             Assert.Same(Admin, cmd);
-            selected.Add(action);
             return typeof(Forward).Assembly;
         }
 
@@ -64,23 +62,8 @@ public class CommandRunnerTests
         Assert.Equal(2, await CommandRunner.Execute(Context(["admin", "player", "list"]), Resolve));
         var ctx = Context(["admin", "--name=game", "player", "list", "--name=a b", "--name="]);
         Assert.Equal(2, await CommandRunner.Execute(ctx, Resolve));
-        Assert.Collection(selected,
-            action => Assert.Same(Admin.Actions[1], action),
-            action => Assert.Same(Admin.Actions[0], action),
-            action => Assert.Same(Admin.Actions[0], action));
         Assert.Equal($"player|list{Environment.NewLine}--name=game|player|list|--name=a b|--name={Environment.NewLine}",
             output.ToString());
-    }
-
-    [Fact]
-    public async Task 扫描与实际方法的宿主标记冲突时不执行()
-    {
-        var action = new ActionInfo("List", "", []) { Host = true };
-        var cmd = new CommandInfo("test", typeof(Forward).FullName!, "", [action]);
-        var ctx = new CommandContext([cmd.Name, "list"], new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-        var error = await Assert.ThrowsAsync<Exception>(() =>
-            CommandRunner.Execute(ctx, (_, _) => typeof(Forward).Assembly));
-        Assert.Contains("host", error.Message);
     }
 
     [Theory]
@@ -91,7 +74,7 @@ public class CommandRunnerTests
     {
         var ctx = new CommandContext([name], new Dictionary<string, CommandInfo> { [name] = Admin });
         var error = await Assert.ThrowsAsync<UsageException>(() =>
-            CommandRunner.Execute(ctx, (_, _) => throw new InvalidOperationException(), Admin));
+            CommandRunner.Execute(ctx, _ => throw new InvalidOperationException(), Admin));
         Assert.Equal($"unknown command '{name}'", error.Message);
     }
 
@@ -104,7 +87,7 @@ public class CommandRunnerTests
             using var error = new StringWriter();
             var ctx = new CommandContext(["Player", "list", $"--limit={n}", $"--name={n} a", "--name=", "--name=x=y"])
                 { Output = output, Error = error };
-            var code = await CommandRunner.Execute(ctx, (_, _) => typeof(Player).Assembly, Admin);
+            var code = await CommandRunner.Execute(ctx, _ => typeof(Player).Assembly, Admin);
             Assert.Equal(n, code);
             Assert.Equal($"Player{Environment.NewLine}{n} a||x=y{Environment.NewLine}", output.ToString());
             Assert.Equal($"limit={n}{Environment.NewLine}", error.ToString());

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// 从名册创建上下文时先读完根程序集和下行依赖，运行时再按需装载。
+// 扫描时固定内容，创建上下文时选取根程序集和下行依赖，运行时再按需装载。
 public class LoadTests
 {
     public LoadTests()
@@ -51,7 +51,7 @@ public class LoadTests
         Metadata.Clear();
         try
         {
-            // 创建时预读 B 的内容，但首次调用到 B 的代码才真正装载它。
+            // 扫描时已读入 B 的内容，但首次调用到 B 的代码才真正装载它。
             Metadata.Scan([DirA]);
             using var context = ContextRegistry.CreateShared(nameof(LoadTests), Samples.A);
             var asmA = context.Require(Samples.A);
@@ -127,26 +127,34 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_扫描后文件被删_打开即报错()
+    public void 装载_扫描后删除入口和依赖_指定快照仍能创建计划并延迟装载()
     {
-        // 扫描登记过, 装载前文件没了: 打开文件就炸, 原生异常直穿(IOException 家族)。
-        // 扫描后还要删文件: 另起带 GUID 的目录, 不和同一分钟里别的测试进程共用
-        var dir = Path.Combine(TempDir.Create(), "deleted-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, "SampleC.dll");
-        File.Copy(Samples.C, file, true);
+        var dir = Directory.CreateTempSubdirectory("deleted-");
         Metadata.Clear();
         try
         {
-            Metadata.Scan([dir]);
+            var file = Path.Combine(dir.FullName, "SampleA.dll");
+            var dependency = Path.Combine(dir.FullName, "SampleB.dll");
+            File.Copy(Samples.A, file);
+            File.Copy(Samples.B, dependency);
+            Metadata.Scan([dir.FullName]);
+            var snapshot = AssemblyRegistry.Current;
             File.Delete(file);
+            File.Delete(dependency);
+            Metadata.Clear();
 
-            Assert.ThrowsAny<IOException>(() => ContextRegistry.CreateShared(nameof(LoadTests), file));
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromRoot(file));
+            var plan = AssemblyPlan.FromSnapshot(snapshot, [file]);
+            using var context = ContextRegistry.CreateShared(nameof(LoadTests), plan.ForEntry("SampleA"));
+            var entry = context.Require(file);
+            Assert.Null(context.Get("SampleB"));
+            Assert.Equal("alpha-beta", InvokeUseBeta(entry));
+            Assert.Same(context.Get("SampleB"), context.Require(dependency));
         }
         finally
         {
             Metadata.Clear();
-            Directory.Delete(dir, true);
+            dir.Delete(true);
         }
     }
 
@@ -461,27 +469,29 @@ public class LoadTests
     }
 
     [Fact]
-    public void 装载_扫描后文件被同名新版本替换_创建上下文时拒绝()
+    public void 装载_扫描后文件被同名新版本替换_独立计划读新版但不改变名册()
     {
-        // 名册里记的是旧 MVID，创建上下文时预读到的是新版本，不能等到 Require 才检查。
-        // 扫描后还要改文件: 另起带 GUID 的目录, 不和同一分钟里别的测试进程共用
-        var dir = Path.Combine(TempDir.Create(), "swap-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, "SampleC.dll");
-        File.Copy(Samples.C, file, true);
+        var dir = Directory.CreateTempSubdirectory("swap-");
         Metadata.Clear();
         try
         {
-            Metadata.Scan([dir]);
+            var file = Path.Combine(dir.FullName, "SampleC.dll");
+            File.Copy(Samples.C, file);
+            var original = Assert.Single(Metadata.Scan([dir.FullName]));
             File.Copy(Samples.Cv2, file, true);
+            var next = AssemblyPlan.FromFiles([file]);
+            Assert.Same(original, AssemblyRegistry.Current.Get("SampleC"));
+            using var current = ContextRegistry.CreateShared(nameof(LoadTests), file);
+            using var candidate = ContextRegistry.CreateTemporary(nameof(LoadTests), next);
+            File.Delete(file);
 
-            var e = Assert.ThrowsAny<Exception>(() => ContextRegistry.CreateShared(nameof(LoadTests), file));
-            Assert.Contains("assembly file changed", e.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(original.Guid, current.Require(file).ManifestModule.ModuleVersionId);
+            Assert.Equal(Metadata.Read(Samples.Cv2, false).Guid, candidate.Require(file).ManifestModule.ModuleVersionId);
         }
         finally
         {
             Metadata.Clear();
-            Directory.Delete(dir, true);
+            dir.Delete(true);
         }
     }
 

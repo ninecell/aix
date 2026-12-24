@@ -10,7 +10,7 @@ internal static class OrchestratorFinder
     {
         var contract = types.Resolve<IOrchestrator>();
         var matches = types.FindAll(type =>
-            candidates.Contains(type.Assembly.Location) &&
+            candidates.Contains(types.SourceFile(type)) &&
             !type.IsInterface && !type.IsAbstract && contract.IsAssignableFrom(type));
 
         if (matches.Length == 0)

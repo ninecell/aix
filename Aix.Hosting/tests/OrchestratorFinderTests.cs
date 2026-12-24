@@ -72,10 +72,28 @@ public sealed class OrchestratorFinderTests : IDisposable
         using var types = TypeScanner.Scan([builtin, file, file]);
         var entry = OrchestratorFinder.Find(types, new HashSet<string> { file });
         Assert.Equal(file, entry.Assembly.Location);
+        Assert.Equal(file, types.SourceFile(entry));
         Assert.Equal("test.App.Boot", entry.FullName);
         foreach (var path in new[] { file, builtin })
             Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(),
                 a => a.GetName().Name == Path.GetFileNameWithoutExtension(path));
+    }
+
+    [Fact]
+    public void 登记文件删除后_清单外程序集里的编排器不能入选()
+    {
+        var file = Sample("test.App", Shape.Abstract);
+        var other = Sample("test.Other");
+        var registry = AssemblyRegistry.FromFiles([file, other]);
+        File.Delete(file);
+        File.Delete(other);
+        using var types = TypeScanner.ScanSnapshot(registry);
+        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find(types, new HashSet<string> { file }));
+        Assert.Contains("no IOrchestrator", e.Message);
+
+        var entry = OrchestratorFinder.Find(types, new HashSet<string> { other });
+        Assert.Equal("test.Other.Boot", entry.FullName);
+        Assert.Equal(other, types.SourceFile(entry));
     }
 
     [Fact]

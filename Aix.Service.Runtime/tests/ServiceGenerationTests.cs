@@ -22,8 +22,9 @@ public sealed class ServiceGenerationTests
     private static AssemblyPlan Plan(string project)
     {
         var config = new DirectoryInfo(AppContext.BaseDirectory).Name;
-        var file = Path.Combine(AppContext.BaseDirectory, "..", "..", project, config, AssemblyName + ".dll");
-        return AssemblyPlan.FromFiles([file], typeof(IService).Assembly, typeof(Service).Assembly);
+        var file = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", project, config, AssemblyName + ".dll"));
+        var registry = AssemblyRegistry.FromFiles([file]);
+        return AssemblyPlan.FromSnapshot(registry, [file], typeof(IService).Assembly, typeof(Service).Assembly);
     }
 
     private static ContextInfo Active(string kind, long generation) => Assert.Single(
@@ -54,14 +55,15 @@ public sealed class ServiceGenerationTests
             AssertPrivateMessages(source.Id, original.Id);
             Assert.Equal("3", await Add(caller, "3"));
 
+            var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Counter));
             var next = new ServiceDefinition(descriptor, Plan("CounterV2"));
-            var cancelled = await Cancel(counter, next);
+            var cancelled = await Cancel(counter, baseline, next);
             Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
             Assert.Equal("7", await Add(caller, "4"));
             await AssertUnloaded(cancelled);
 
             var tx = new Transaction();
-            var change = counter.Request(new ReloadRequest(next, tx), Timeout);
+            var change = counter.Request(new ReloadRequest(baseline, next, tx), Timeout);
             try
             {
                 Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
@@ -85,7 +87,7 @@ public sealed class ServiceGenerationTests
 
             var invalid = next with { Descriptor = descriptor with { ClassName = "Sample.Missing" } };
             var failed = new Transaction();
-            var attempt = counter.Request(new ReloadRequest(invalid, failed), Timeout);
+            var attempt = counter.Request(new ReloadRequest(next, invalid, failed), Timeout);
             Assert.False(await failed.ReadyTask.WaitAsync(Timeout));
             var error = await Assert.ThrowsAsync<CallException>(() => attempt);
             Assert.Equal(CallException.Internal, error.Code);
@@ -96,6 +98,17 @@ public sealed class ServiceGenerationTests
             var bad = await Assert.ThrowsAsync<CallException>(() => Add(caller, "-11"));
             Assert.Equal(CallException.BadReply, bad.Code);
             Assert.Equal("1", await Add(caller, "1"));
+
+            // 同一程序集里的两个服务重建时仍各用自己的定义，只有计数器换成了第二版。
+            await system.Root.StopAsync(caller.Pid);
+            await system.Root.StopAsync(counter.Pid);
+            counter = Assert.IsType<ServiceReference>(factory.New(counter.Identity));
+            caller = Assert.IsType<ServiceReference>(factory.New(caller.Identity));
+            await counter.Request(new InitRequest(), Timeout);
+            await caller.Request(new InitRequest { Args = [counter, queued] }, Timeout);
+            Assert.NotEqual(original.InstanceId, Active(Counter, 1).InstanceId);
+            Assert.Same(first, ServiceRegistry.GetDefinition(Caller)?.Assemblies);
+            Assert.Equal("6", await Add(caller, "3"));
         }
         finally
         {
@@ -120,8 +133,9 @@ public sealed class ServiceGenerationTests
         {
             await counter.Request(new InitRequest(), Timeout);
             FailUnload(original.Id);
+            var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Counter));
             var next = new ServiceDefinition(descriptor, Plan("CounterV2"));
-            var change = counter.Request(new ReloadRequest(next, tx), Timeout);
+            var change = counter.Request(new ReloadRequest(baseline, next, tx), Timeout);
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             tx.Commit();
             Assert.True((await change)?.Ok);
@@ -148,10 +162,10 @@ public sealed class ServiceGenerationTests
         loader.Unloading += _ => throw new InvalidOperationException("cleanup failed");
     }
 
-    private static async Task<long> Cancel(ServiceReference target, ServiceDefinition next)
+    private static async Task<long> Cancel(ServiceReference target, ServiceDefinition baseline, ServiceDefinition next)
     {
         var tx = new Transaction();
-        var change = target.Request(new ReloadRequest(next, tx), Timeout);
+        var change = target.Request(new ReloadRequest(baseline, next, tx), Timeout);
         long id;
         try
         {

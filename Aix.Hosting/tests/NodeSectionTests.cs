@@ -22,6 +22,15 @@ public sealed class NodeSectionTests
     }
 
     [Fact]
+    public void 管理端口_允许65535_拒绝超出范围的值()
+    {
+        var section = new NodeSection { Type = "game", Id = 1, Name = "g1", AdminPort = 65535, Manifest = "manifest.toml" };
+        Assert.True(section.Validate(out _));
+        Assert.False((section with { AdminPort = 65536 }).Validate(out var messages));
+        Assert.Equal("'node.adminPort' must not exceed 65535", Assert.Single(messages));
+    }
+
+    [Fact]
     public void 校验_配齐了_通过()
     {
         var ok = new NodeSection { Type = "game", Id = 1, Name = "g1", AdminPort = 8500, Manifest = "manifest.toml" }

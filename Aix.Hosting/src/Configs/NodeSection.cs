@@ -31,6 +31,7 @@ public sealed record NodeSection : Section
         base.Validate(out messages);
         if (Id <= 0) messages.Add($"'{SectionName}.id' must be greater than 0");
         if (AdminPort <= 0) messages.Add($"'{SectionName}.adminPort' must be greater than 0");
+        if (AdminPort > 65535) messages.Add($"'{SectionName}.adminPort' must not exceed 65535");
         return messages.Count == 0;
     }
 }

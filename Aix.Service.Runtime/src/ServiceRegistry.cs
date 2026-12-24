@@ -20,7 +20,14 @@ internal static class ServiceRegistry
     {
         var definitions = descriptors.ToDictionary(pair => pair.Key, pair => new ServiceDefinition(
             pair.Value with { Depends = [.. pair.Value.Depends] }, assemblies(pair.Value.AssemblyName)));
-        Volatile.Write(ref _definitions, definitions);
+        lock (Gate) Volatile.Write(ref _definitions, definitions);
+    }
+
+    // 两份定义即使内容相同，也可能已经提交过一次换代。
+    internal static void CheckBaseline(string kind, ServiceDefinition baseline)
+    {
+        if (!ReferenceEquals(GetDefinition(kind), baseline))
+            throw new InvalidOperationException($"Service definition changed during reload: {kind}");
     }
 
     internal static void Register(ServiceReference reference, ServiceDefinition definition)
@@ -36,17 +43,18 @@ internal static class ServiceRegistry
     }
 
     // 只允许单实例交接。已发放的引用仍指向原邮箱，新建或重启则读取提交后的定义。
-    internal static void Commit(ServiceReference reference, ServiceDefinition definition,
+    internal static void Commit(ServiceReference reference, ReloadRequest request,
         ref ServiceRuntime active, ServiceRuntime candidate)
     {
         var id = reference.Identity;
         lock (Gate)
         {
+            CheckBaseline(id.Kind, request.Baseline);
             if (!ReferenceEquals(References.GetValueOrDefault((id.Kind, id.Uid)), reference) ||
                 References.Keys.Any(k => k.Kind == id.Kind && k.Uid != id.Uid))
                 throw new InvalidOperationException($"Expected one registered instance: {id}");
 
-            var definitions = new Dictionary<string, ServiceDefinition>(_definitions) { [id.Kind] = definition };
+            var definitions = new Dictionary<string, ServiceDefinition>(_definitions) { [id.Kind] = request.Definition };
             candidate.Replace(active);
             active = candidate;
             Volatile.Write(ref _definitions, definitions);

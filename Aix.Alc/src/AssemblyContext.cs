@@ -7,7 +7,12 @@ namespace Aix.Alc;
 public sealed class AssemblyContext : IDisposable
 {
     private readonly Lock _gate;
-    internal ContextInfo Info { get; private set; }
+    // Kind 可以在节点启动时改变，装载计划在锁外读取的也必须是完整的最新快照。
+    internal ContextInfo Info
+    {
+        get => Volatile.Read(ref field);
+        private set => Volatile.Write(ref field, value);
+    }
     private readonly Dictionary<string, AssemblyInfo> _bindings = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, ContextAccess> _sources = [];
     private Loader? _loader;
@@ -17,15 +22,16 @@ public sealed class AssemblyContext : IDisposable
 
     internal AssemblyContext(ContextInfo info, AssemblyPlan plan)
     {
-        // 共享环境的状态和登记表一起变更，其他环境的访问无需竞争这把锁。
-        _gate = info.Kind == ContextKind.Shared ? ContextRegistry.Gate : new Lock();
+        // 临时环境可以转为共享，必须从创建起就与登记表使用同一把锁。服务环境仍各自加锁。
+        _gate = info.Kind == ContextKind.Service ? new Lock() : ContextRegistry.Gate;
         Info = info with { SharedIds = Array.AsReadOnly(plan.Sources.ToArray()) };
         _plan = plan;
         try
         {
             // 同一来源只借用一次，最后一个子环境退出前，提供共享契约的环境不能先行卸载。
             foreach (var id in Info.SharedIds) _sources.Add(id, ContextRegistry.Acquire(id));
-            _loader = new Loader(this, $"{info.Kind}:{info.Owner}#{info.Id}");
+            // 加载器的名字不可变，角色可能变化，查询角色以登记表为准。
+            _loader = new Loader(this, $"{info.Owner}#{info.Id}");
             _loader.Unloading += OnUnloading;
         }
         catch
@@ -166,6 +172,9 @@ public sealed class AssemblyContext : IDisposable
         _sources.Clear();
         if (errors is not null) throw new AggregateException(errors);
     }
+
+    // 调用方持有登记锁；原加载器、依赖和访问计数不变。
+    internal void MakeShared() => Info = Info with { Kind = ContextKind.Shared, Generation = 1 };
 
     internal void Promote() => Info = Info with { State = ContextState.Active };
 

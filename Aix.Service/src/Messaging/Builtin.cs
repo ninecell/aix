@@ -45,7 +45,11 @@ public sealed class Error(string code, string message) : Response(false)
     public string Message { get; init; } = message;
 }
 
-public sealed class InitResponse(bool ok) : Response(ok);
+public sealed class InitResponse(bool ok) : Response(ok)
+{
+    // 服务拒绝初始化时，可提供一条适合直接展示给调用者的原因。
+    public string? Error { get; init; }
+}
 
 public sealed class StopResponse(bool ok) : Response(ok);
 

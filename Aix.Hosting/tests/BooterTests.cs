@@ -2,7 +2,11 @@ using Xunit;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Reflection.Emit;
 using Aix.Alc;
+using Aix.Cmd;
+using Aix.Core;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
@@ -30,6 +34,15 @@ public sealed class BootNode : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    // 在启动前一次性提供样例命令，管理请求不再重建清单。
+    private static void PublishCommands()
+    {
+        var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
+            [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
+        var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
+        Cmd.Commands.Publish(new() { ["admin"] = root }, AssemblyRegistry.Current.Id);
     }
 
     public async Task InitializeAsync()
@@ -60,7 +73,9 @@ public sealed class BootNode : IAsyncLifetime
                                                               """);
 
         // 正路是 aix 入口先扫描登记名册(Aix.Run), 再进 Booter 按清单装载; 这里直构 Booter, 扫描自己做
+        Metadata.Read(typeof(Booter).Assembly.Location);
         Metadata.Scan([dir]);
+        PublishCommands();
 
         ConfigSpaces.LoadMain(dir, "conf/node.toml");
         // 正路是 Server.Start 的 PrepareConfig:配好 LoggerFactory 再进 Booter;
@@ -185,26 +200,66 @@ public class BooterTests
     [Fact]
     public async Task 业务单例_拒绝多实例和内建服务_准备失败保留旧代_成功沿用引用()
     {
-        var plan = new NodeAssemblies(new HashSet<string> { Metadata.Get("SampleBoot")!.Dll }).Get("SampleBoot");
-        var agent = new ServiceDescriptor
-        {
-            AssemblyName = "SampleBoot", ClassName = "SampleBoot.Agent", Kind = "sample.Agent", Amount = 1,
-            Depends = ["sample.Counter"], Weight = 1
-        };
-        var id = new ServiceIdentity(agent.Kind, "main");
+        const string kind = "sample.Agent";
+        var id = new ServiceIdentity(kind, "main");
         var original = Serve.GetReference(id);
         Assert.NotNull(original);
-        var before = Agent();
-        await Assert.ThrowsAsync<NotSupportedException>(() => Reloader.Reload(agent with { Amount = 2 }, plan));
-        await Assert.ThrowsAsync<NotSupportedException>(() => Reloader.Reload(agent with { Kind = "Aix.AdminConsole" }, plan));
-        await Assert.ThrowsAsync<CallException>(() => Reloader.Reload(agent with { ClassName = "Missing" }, plan));
-        Assert.Equal(before.Id, Agent().Id);
-        await Reloader.Reload(agent, plan);
-        var after = Agent();
-        Assert.NotEqual(before.Id, after.Id);
-        Assert.Equal(before.InstanceId, after.InstanceId);
-        Assert.Same(original, Serve.GetReference(id));
+        var before = Active(kind);
+        var counter = Active("sample.Counter");
+        var current = AssemblyRegistry.Current;
+        var reload = new Reloader(kind);
+        var stale = new Reloader(kind);
+        var dir = Directory.CreateTempSubdirectory("aix-reload-");
+        var file = Path.Combine(dir.FullName, "SampleBoot.dll");
+        Assembly[] shared = [typeof(Serve).Assembly, typeof(IService).Assembly];
+        try
+        {
+            Assert.Throws<NotSupportedException>(() => new Reloader("sample.Cleanup"));
+            Assert.Throws<NotSupportedException>(() => new Reloader("Aix.AdminConsole"));
+            var multi = Candidate(2);
+            await Assert.ThrowsAsync<NotSupportedException>(() => reload.Reload(multi, [file], shared));
+            var broken = Candidate(1, true);
+            await Assert.ThrowsAsync<CallException>(() => reload.Reload(broken, [file], shared));
+            Assert.Equal(before.Id, Active(kind).Id);
+            Assert.Same(current, AssemblyRegistry.Current);
 
-        static ContextInfo Agent() => Assert.Single(BootNode.RunningSamples(), c => c.Owner == "sample.Agent:main");
+            var candidate = Candidate(1);
+            await reload.Reload(candidate, [file], shared);
+            var after = Active(kind);
+            Assert.NotEqual(before.Id, after.Id);
+            Assert.Equal(before.InstanceId, after.InstanceId);
+            Assert.Equal(candidate.Get("SampleBoot")?.Guid, Assert.Single(after.Assemblies, a => a.Name == "SampleBoot").Mvid);
+            var error = await Assert.ThrowsAsync<CallException>(() => stale.Reload(candidate, [file], shared));
+            Assert.Contains("definition changed", error.Message);
+            Assert.Equal(after.Id, Active(kind).Id);
+            Assert.Equal(counter.Id, Active("sample.Counter").Id);
+            Assert.Same(original, Serve.GetReference(id));
+            Assert.Same(current, AssemblyRegistry.Current);
+        }
+        finally { dir.Delete(true); }
+
+        static ContextInfo Active(string kind) => Assert.Single(BootNode.RunningSamples(), c => c.Owner == $"{kind}:main");
+
+        // 同名程序集换了入口类名。旧描述配新计划、或重新从磁盘读任何一份，都无法完成交接。
+        AssemblyRegistry Candidate(int amount, bool fail = false)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName("SampleBoot"), typeof(object).Assembly);
+            var type = assembly.DefineDynamicModule("SampleBoot").DefineType("SampleBoot.NewAgent", TypeAttributes.Public, typeof(Serve));
+            type.DefineDefaultConstructor(MethodAttributes.Public);
+            var attr = typeof(ServiceDescriptorAttribute);
+            type.SetCustomAttribute(new CustomAttributeBuilder(attr.GetConstructor([typeof(string)])!, [kind],
+                [attr.GetProperty(nameof(ServiceDescriptorAttribute.Amount))!], [amount]));
+            if (fail)
+            {
+                var il = type.DefineTypeInitializer().GetILGenerator();
+                il.Emit(OpCodes.Newobj, typeof(InvalidOperationException).GetConstructor(Type.EmptyTypes)!);
+                il.Emit(OpCodes.Throw);
+            }
+            type.CreateType();
+            assembly.Save(file);
+            var snapshot = current.Prepare([file]);
+            File.Delete(file);
+            return snapshot;
+        }
     }
 }

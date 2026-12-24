@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-using System.Reflection.Metadata;
+﻿using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Aix.Utils;
 
@@ -12,21 +11,14 @@ public partial record Metadata
     internal static Metadata Read(string file, bool? cache = true)
     {
         file = Paths.Absolute(file);
-        using var stream = File.OpenRead(file);
-        return ReadFromStream(file, stream, cache != false);
-    }
-
-    // 读取普通托管程序集的元数据。以下两种不是坏文件, 用专门的异常告知, 由调用方决定是否跳过:
-    // 没有元数据(原生 dll) -> NoMetadataException; 带语种的卫星资源件 -> SatelliteAssemblyException
-    internal static Metadata ReadFromStream(string file, Stream stream, bool? cache = true)
-    {
+        var bytes = File.ReadAllBytes(file);
+        using var stream = new MemoryStream(bytes, writable: false);
         try
         {
             using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
             if (!pe.HasMetadata) throw new NoMetadataException(file);
 
             var reader = pe.GetMetadataReader();
-            var guid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
             var def = reader.GetAssemblyDefinition();
 
             // 卫星资源件按元数据里的原始语种字符串识别, 不看文件名(普通程序集也可能叫 XX.Resources)。
@@ -34,21 +26,8 @@ public partial record Metadata
             var culture = reader.GetString(def.Culture);
             if (culture.Length > 0) throw new SatelliteAssemblyException(file, culture);
 
-            var name = def.GetAssemblyName();
-            AssemblyName[] refs =
-            [
-                .. reader.AssemblyReferences.Select(h
-                    => reader.GetAssemblyReference(h).GetAssemblyName())
-            ];
-
-            var reloadable = ReadReloadable(reader, def);
-            var meta = new Metadata(file, name, guid, reloadable)
-            {
-                Refs = refs
-            };
-
-            if (cache == true) AddMeta(meta);
-            return meta;
+            var meta = new Metadata(file, bytes, reader, def);
+            return cache == false ? meta : AddMeta(meta);
         }
         catch (BadImageFormatException e)
         {

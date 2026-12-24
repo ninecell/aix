@@ -3,13 +3,13 @@ using System.Runtime.Loader;
 
 namespace Aix.Alc;
 
-// 固定一次装载可用的内容。同一份计划可以创建多个环境，私有程序集只共享原始字节。
+// 固定一次装载可用的内容。同一份计划可以创建多个环境，私有程序集只共享扫描结果。
 public sealed class AssemblyPlan
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
     private static readonly Lazy<HashSet<string>> Infrastructure = new(FindInfrastructure);
 
-    private readonly Dictionary<string, Image> _images = new(NoCase);
+    private readonly Dictionary<string, Metadata> _private = new(NoCase);
     private readonly Dictionary<string, string> _names = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Dictionary<string, SharedSource> _shared = new(NoCase);
@@ -19,14 +19,15 @@ public sealed class AssemblyPlan
     {
         foreach (var assembly in shared)
         {
-            var name = assembly.GetName().Name!;
+            var identity = assembly.GetName();
+            var name = identity.Name!;
             var source = AssemblyLoadContext.GetLoadContext(assembly);
             if (source != AssemblyLoadContext.Default && source is not AssemblyContext.Loader { Owner.Kind: ContextKind.Shared })
                 throw new FileLoadException($"Cannot share a private assembly: {name}");
             if (IsDefault(name) && source != AssemblyLoadContext.Default)
                 throw new FileLoadException($"Reserved assembly: {name}");
             var id = source is AssemblyContext.Loader loader ? loader.Owner.Id : ContextRegistry.DefaultId;
-            var binding = new SharedSource(assembly.GetName(), id, assembly.ManifestModule.ModuleVersionId);
+            var binding = new SharedSource(identity, id, assembly.ManifestModule.ModuleVersionId);
             if (!_shared.TryAdd(name, binding) && _shared[name].Id != id)
                 throw new FileLoadException($"Conflicting shared assembly: {name}");
         }
@@ -36,64 +37,87 @@ public sealed class AssemblyPlan
     public static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared)
     {
         var plan = new AssemblyPlan(shared);
-        foreach (var file in files) plan.Add(Path.GetFullPath(file), null);
+        foreach (var file in files)
+        {
+            var path = Path.GetFullPath(file);
+            if (plan._names.ContainsKey(path)) continue;
+            var meta = Metadata.Read(path, false);
+            var name = meta.Identity.Name;
+            if (IsDefault(name) || plan._shared.ContainsKey(name))
+                throw new FileLoadException($"Assembly cannot be private: {name}");
+            plan.Add(meta);
+        }
         plan.Validate();
         return plan;
     }
 
-    // 从已登记的入口沿引用表收集下行依赖。到达共享边界即停止，不把宿主的依赖再装一份。
     public static AssemblyPlan FromRoot(string rootFile, params Assembly[] shared)
-        => FromRoots([rootFile], shared);
+        => FromSnapshot(AssemblyRegistry.Current, [rootFile], shared);
 
     public static AssemblyPlan FromRoots(IEnumerable<string> files, params Assembly[] shared)
+        => FromSnapshot(AssemblyRegistry.Current, files, shared);
+
+    // 入口和下行依赖必须来自同一份快照。遇到共享程序集就停，不再收集它的依赖。
+    public static AssemblyPlan FromSnapshot(AssemblyRegistry registry, IEnumerable<string> files, params Assembly[] shared)
     {
+        ArgumentNullException.ThrowIfNull(registry);
         var plan = new AssemblyPlan(shared);
-        var registered = Metadata.Metas();
         var queue = new Queue<Metadata>();
         foreach (var file in files)
         {
-            var root = Metadata.GetByFile(Path.GetFullPath(file))
+            var root = registry.GetByFile(Path.GetFullPath(file))
                        ?? throw new FileLoadException($"assembly metadata not loaded: '{file}'");
-            // 部署清单可以列出已经共享的文件，但不能借此把另一版装成私有副本。
-            if (plan._shared.TryGetValue(root.Name.Name!, out var source))
-            {
-                CheckIdentity(root.Name, source.Name);
-                if (root.Guid != source.Mvid || Metadata.Read(root.Dll, false) != root)
-                    throw new FileLoadException($"Shared assembly file changed: {root.Dll}");
-                continue;
-            }
-            if (IsDefault(root.Name.Name!))
-            {
-                var supplied = Defaults.TryLoad(root.Dll);
-                if (supplied is null || supplied.ManifestModule.ModuleVersionId != root.Guid)
-                    throw new FileLoadException($"Default assembly mismatch: {root.Dll}");
-                continue;
-            }
-            queue.Enqueue(root);
+            if (plan.IsPrivateSource(root)) queue.Enqueue(root);
         }
         while (queue.TryDequeue(out var meta))
         {
-            if (plan._images.ContainsKey(meta.Name.Name!)) continue;
-            var image = plan.Add(meta.Dll, meta);
-            foreach (var reference in image.Metadata.Refs)
+            if (plan.IsPrivate(meta.Identity.Name)) continue;
+            plan.Add(meta);
+            foreach (var reference in meta.Refs)
             {
-                var name = reference.Name!;
-                if (plan._shared.ContainsKey(name) || IsDefault(name)) continue;
-                if (!registered.TryGetValue(name, out var dependency))
-                    throw new FileLoadException($"Missing dependency '{name}' of '{meta.Name.Name}'");
-                queue.Enqueue(dependency);
+                var name = reference.Name;
+                var dependency = registry.Get(name);
+                if (dependency is not null)
+                {
+                    if (plan.IsPrivateSource(dependency)) queue.Enqueue(dependency);
+                }
+                else if (!plan._shared.ContainsKey(name) && !IsDefault(name))
+                    throw new FileLoadException($"Missing dependency '{name}' of '{meta.Identity.Name}'");
             }
         }
         plan.Validate();
         return plan;
     }
 
-    public bool IsPrivate(string name) => _images.ContainsKey(name);
+    // 入口和间接引用同样要核对，否则扫描可能读到新契约而执行时借到旧契约。
+    private bool IsPrivateSource(Metadata root)
+    {
+        var name = root.Identity.Name;
+        if (_shared.TryGetValue(name, out var source))
+        {
+            CheckIdentity(root.Name, source.Name);
+            if (root.Guid != source.Mvid) throw new FileLoadException($"Shared assembly file changed: {root.Dll}");
+            return false;
+        }
+        if (!IsDefault(name)) return true;
+        if (!Defaults.Taken(root.Dll) || LoadDefault(root.Name).ManifestModule.ModuleVersionId != root.Guid)
+            throw new FileLoadException($"Default assembly mismatch: {root.Dll}");
+        return false;
+    }
+
+    private void Add(Metadata meta)
+    {
+        var name = meta.Identity.Name;
+        if (!_private.TryAdd(name, meta)) throw new FileLoadException($"Duplicate private assembly: {name}");
+        _names.Add(meta.Dll, name);
+    }
+
+    public bool IsPrivate(string name) => _private.ContainsKey(name);
 
     // 从已核对的内容选取入口及其下行依赖，不再读取磁盘，也不复制程序集字节。
     public AssemblyPlan ForEntry(string name)
     {
-        if (!_images.ContainsKey(name)) throw new FileLoadException($"Unknown entry assembly: {name}");
+        if (!IsPrivate(name)) throw new FileLoadException($"Unknown entry assembly: {name}");
         var result = new AssemblyPlan([]);
         var pending = new Queue<string>([name]);
         while (pending.TryDequeue(out var key))
@@ -103,14 +127,14 @@ public sealed class AssemblyPlan
                 result._shared.TryAdd(key, source);
                 continue;
             }
-            if (!_images.TryGetValue(key, out var image) || !result._images.TryAdd(key, image)) continue;
-            result._names.Add(image.Metadata.Dll, key);
-            foreach (var dependency in image.Metadata.Refs) pending.Enqueue(dependency.Name!);
+            if (!_private.TryGetValue(key, out var meta) || result.IsPrivate(key)) continue;
+            result.Add(meta);
+            foreach (var dependency in meta.Refs) pending.Enqueue(dependency.Name);
         }
         return result;
     }
 
-    // 注册表只有一份，沿它实际引用的引导依赖确定来源；不能从命令行程序反推整份应用都要共享。
+    // 引导依赖由进程里实际运行的装载器决定，不随部署快照变动，也不保留旧快照的内容。
     private static HashSet<string> FindInfrastructure()
     {
         var root = typeof(ContextRegistry).Assembly;
@@ -120,45 +144,33 @@ public sealed class AssemblyPlan
         {
             var name = reference.Name!;
             if (RuntimeAssets.Contains(name) || !names.Add(name)) continue;
-            var file = Defaults.FrameworkFile(name) ?? throw new FileLoadException($"Missing loader dependency: {name}");
-            var metadata = Metadata.Read(file, false);
-            CheckIdentity(reference, metadata.Name);
-            foreach (var child in metadata.Refs) pending.Enqueue(child);
+            if (!Defaults.IsFrameworkName(name)) throw new FileLoadException($"Missing loader dependency: {name}");
+            foreach (var child in LoadDefault(reference).GetReferencedAssemblies()) pending.Enqueue(child);
         }
         return names;
     }
 
     internal static bool IsDefault(string name) => RuntimeAssets.Contains(name) || Infrastructure.Value.Contains(name);
 
-    private Image Add(string file, Metadata? expected)
+    private static Assembly LoadDefault(AssemblyName request)
     {
-        if (_names.TryGetValue(file, out var existing)) return _images[existing];
-        var bytes = File.ReadAllBytes(file);
-        using var stream = new MemoryStream(bytes, writable: false);
-        var meta = Metadata.ReadFromStream(file, stream, false);
-        if (expected is not null && meta != expected)
-            throw new FileLoadException($"assembly file changed since scan: '{file}'");
-        var name = meta.Name.Name!;
-        if (IsDefault(name) || _shared.ContainsKey(name))
-            throw new FileLoadException($"Assembly cannot be private: {name}");
-        var image = new Image(meta, bytes);
-        if (!_images.TryAdd(name, image)) throw new FileLoadException($"Duplicate private assembly: {name}");
-        _names.Add(file, name);
-        return image;
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyName(request);
+        if (AssemblyLoadContext.GetLoadContext(assembly) != AssemblyLoadContext.Default)
+            throw new FileLoadException($"Default assembly mismatch: {request}");
+        CheckIdentity(request, assembly.GetName());
+        return assembly;
     }
 
     private void Validate()
     {
-        foreach (var image in _images.Values)
-        foreach (var reference in image.Metadata.Refs)
+        foreach (var meta in _private.Values)
+        foreach (var reference in meta.Refs)
         {
             var name = reference.Name!;
-            var actual = _images.GetValueOrDefault(name)?.Metadata.Name ?? _shared.GetValueOrDefault(name)?.Name;
-            if (actual is null && IsDefault(name) && Defaults.FrameworkFile(name) is { } file)
-                actual = AssemblyName.GetAssemblyName(file);
-            if (actual is null)
-                throw new FileLoadException($"Missing dependency '{name}' of '{image.Metadata.Name.Name}'");
-            CheckIdentity(reference, actual);
+            var actual = _private.GetValueOrDefault(name)?.Name ?? _shared.GetValueOrDefault(name)?.Name;
+            if (actual is not null) CheckIdentity(reference.ToAssemblyName(), actual);
+            else if (IsDefault(name) && Defaults.IsFrameworkName(name)) LoadDefault(reference.ToAssemblyName());
+            else throw new FileLoadException($"Missing dependency '{name}' of '{meta.Identity.Name}'");
         }
     }
 
@@ -177,7 +189,7 @@ public sealed class AssemblyPlan
     {
         if (!_names.TryGetValue(Path.GetFullPath(file), out var name))
             throw new FileLoadException($"Assembly not in plan: '{file}'");
-        return _images[name].Metadata.Name;
+        return _private[name].Name;
     }
 
     // 显式装载可能直接命中运行时缓存，绕过 Loader.Load。返回前按计划核对实际来源和编译产物。
@@ -187,9 +199,9 @@ public sealed class AssemblyPlan
         CheckIdentity(request, assembly.GetName());
         var name = request.Name!;
         var source = AssemblyLoadContext.GetLoadContext(assembly);
-        if (_images.TryGetValue(name, out var image))
+        if (_private.TryGetValue(name, out var meta))
         {
-            if (source == context && assembly.ManifestModule.ModuleVersionId == image.Metadata.Guid) return assembly;
+            if (source == context && assembly.ManifestModule.ModuleVersionId == meta.Guid) return assembly;
         }
         else if (_shared.TryGetValue(name, out var shared))
         {
@@ -205,21 +217,19 @@ public sealed class AssemblyPlan
     internal Assembly Load(AssemblyLoadContext context, AssemblyName request, IReadOnlyDictionary<long, ContextAccess> sources)
     {
         var name = request.Name!;
-        if (_images.TryGetValue(name, out var image))
+        if (_private.TryGetValue(name, out var meta))
         {
-            CheckIdentity(request, image.Metadata.Name);
-            using var stream = new MemoryStream(image.Bytes, writable: false);
+            CheckIdentity(request, meta.Name);
+            using var stream = meta.OpenStream();
             return context.LoadFromStream(stream);
         }
         if (_shared.TryGetValue(name, out var shared))
         {
             CheckIdentity(request, shared.Name);
-            if (shared.Id == ContextRegistry.DefaultId) return AssemblyLoadContext.Default.LoadFromAssemblyName(shared.Name);
+            if (shared.Id == ContextRegistry.DefaultId) return LoadDefault(shared.Name);
             return sources[shared.Id].Get(name) ?? throw new FileLoadException($"Shared assembly unavailable: {name}");
         }
-        if (IsDefault(name)) return AssemblyLoadContext.Default.LoadFromAssemblyName(request);
+        if (IsDefault(name)) return LoadDefault(request);
         throw new FileLoadException($"Assembly not declared: {request}");
     }
-
-    private sealed record Image(Metadata Metadata, byte[] Bytes);
 }

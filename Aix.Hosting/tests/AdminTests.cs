@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text;
 using Aix.Cmd;
 using Aix.Hosting.Builtin;
@@ -25,29 +24,11 @@ public class AdminArgumentTests
 }
 
 [Collection(nameof(BootNode))]
-public class AdminTests(BootNode node) : IDisposable
+public class AdminTests(BootNode node)
 {
-    private readonly IReadOnlyDictionary<string, CommandInfo> _previous = Cmd.Commands.All;
-
-    // CLI 负责发布；这里只提供与样例动作匹配的命令描述，执行仍走实际装载、绑定、邮箱和监听。
-    private static void Publish(Dictionary<string, CommandInfo> commands) =>
-        typeof(Cmd.Commands).GetMethod("Publish", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [commands]);
-
-    private static void PublishProbe()
-    {
-        var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
-            [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
-        var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
-        Publish(new() { ["admin"] = root });
-    }
-
-    public void Dispose() => Publish(new(_previous));
-
     [Fact]
     public async Task 管理口_原样传参_区分协议错误与命令退出码_停止后端口可复用()
     {
-        PublishProbe();
         var target = Serve.GetReference<AdminConsole>()!;
         var port = BootNode.FreePort();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
@@ -87,10 +68,40 @@ public class AdminTests(BootNode node) : IDisposable
         next.Start();
     }
 
+    private sealed class AdminContext(Core.IServiceReference self) : Service.IServiceContext
+    {
+        public Core.IServiceIdentity Identity => Self.Identity;
+        public Core.IServiceReference Self { get; } = self;
+    }
+
+    [Fact]
+    public async Task 同一管理端口不能重复监听_原节点仍能响应()
+    {
+        var duplicate = new AdminConsole();
+        var target = Serve.GetReference<AdminConsole>();
+        Assert.NotNull(target);
+        duplicate.Setup(new AdminContext(target));
+        try
+        {
+            var init = await duplicate.Init(new InitRequest());
+            Assert.False(init.Ok);
+            Assert.StartsWith($"Cannot listen on admin port {node.Port}: ", init.Error);
+        }
+        finally
+        {
+            await duplicate.Stop(new StopRequest());
+        }
+
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var response = await client.PostAsJsonAsync($"http://127.0.0.1:{node.Port}/", new[] { "probe", "original" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<AdminResponse>();
+        Assert.Equal("original", result?.Output);
+    }
+
     [Fact]
     public async Task 停止监听_不等管理邮箱中尚未完成的命令()
     {
-        PublishProbe();
         var target = Serve.GetReference<AdminConsole>()!;
         var port = BootNode.FreePort();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -146,7 +157,6 @@ public class AdminTests(BootNode node) : IDisposable
     [Fact]
     public async Task 节点管理口_实际执行样例命令()
     {
-        PublishProbe();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
         using var response = await client.PostAsJsonAsync($"http://127.0.0.1:{node.Port}/", new[] { "probe", "node" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

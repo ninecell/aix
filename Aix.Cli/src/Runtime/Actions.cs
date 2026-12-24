@@ -19,16 +19,12 @@ internal static class Actions
 
             var desc = (string?)attr.ConstructorArguments[0].Value ?? "";
             var def = false;
-            var host = false;
             var raw = false;
             foreach (var arg in attr.NamedArguments)
                 switch (arg.MemberName)
                 {
                     case nameof(ActionAttribute.Default):
                         def = (bool)arg.TypedValue.Value!;
-                        break;
-                    case nameof(ActionAttribute.Host):
-                        host = (bool)arg.TypedValue.Value!;
                         break;
                     case nameof(ActionAttribute.Raw):
                         raw = (bool)arg.TypedValue.Value!;
@@ -49,7 +45,7 @@ internal static class Actions
                     $"{type.FullName}.{m.Name}: raw action must take only one string[] parameter");
 
             actions.Add(new ActionInfo(m.Name, desc, raw ? [] : Params.Resolve(type, m))
-                { Default = def, Host = host, Raw = raw });
+                { Default = def, Raw = raw });
         }
 
         // 先排序，让动作表和报错都不依赖反射顺序；同名时默认动作在前。

@@ -118,7 +118,9 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 ### 5.1 Aix.Alc 仍然只管装载
 
-保留元数据读取、运行时程序集识别和流装载能力。调整 [Assemblies.Registry](../Aix.Alc/src/Assemblies.Registry.cs#L18)、[AssemblyContext.Load](../Aix.Alc/src/AssemblyContext.cs#L19) 和 [Metadata.Scanner](../Aix.Alc/src/Metadata.Scanner.cs)。
+装载规则见 [ServiceVM §3.2](ServiceVM.md#32-装载器需要保证什么)。[扫描](../Aix.Alc/src/Metadata.Scanner.cs)时一次读取部署目录内托管文件的内容，原始字节与声明一起保存；[装载计划](../Aix.Alc/src/AssemblyPlan.cs)只在指定快照中选取入口需要的版本，不再去原路径取第二份内容。默认环境中的平台程序集仍由运行时提供。
+
+[AssemblyRegistry](../Aix.Alc/src/AssemblyRegistry.cs) 的 `Prepare` 接收新增、更新的绝对路径和删除的程序集简单名。未列出的条目直接沿用，列出的文件也只有同路径且字节相同时才复用。内部 `TryPublish` 校验完整依赖，提交时再次核对基线标识；两个候选即使代次相同，也不能互相代替。不发布就放弃，无须恢复旧文件。`ScanSnapshot` 只接受在册入口，独立扫描未登记文件仍用 `Scan`。
 
 - 从“一个程序集一个上下文、全局按简单名找业务程序集”改为“一个装载环境一份解析清单、可容纳多个私有程序集”。`Aix.Alc` 不需要知道服务、Actor 或换版事务。
 - 同一解析范围内拒绝冲突；不同私有范围可以各自装载同名库。共享依赖绑定到明确指定的那一份，私有依赖缺失不得悄悄转用宿主或另一代。
@@ -143,7 +145,7 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 ### 5.3 Aix.Hosting 负责节点，业务编排不应反向依赖整个宿主
 
-现有 [Booter](../Aix.Hosting/src/Booting/Booter.cs#L41) 和 [Booter.Orchestrate](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs#L11) 先装载业务程序集，再执行编排、登记 `Meta`。建议改成：
+[Booter](../Aix.Hosting/src/Booting/Booter.cs) 从同一版内容发现服务和编排器；[编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 在独立环境中执行。启动顺序必须在发布业务服务名册前校验。后续调整职责时保留以下约束：
 
 ```text
 读取节点配置和目标产物，核对完整性
@@ -162,13 +164,13 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 原构想是 `Aix.Builtin` 和业务工程一样引用 `Aix.Service`，由宿主按描述创建。另一种选择是把确属节点管理的部分留在 `Aix.Hosting`。判断依据是它以什么身份运行、需要哪些权限、谁持有资源，而不是代码是否由框架开发者编写。
 
-- [ServiceManager](../Aix.Hosting/src/Builtin/ServiceManager.cs#L23)：现在通过 `Init` 的 `object?[]` 取得 `List<ServiceEntry>`。若保留为独立服务，需要明确的启动计划交付方式；宿主内部管理组件则直接消费宿主数据。不能把 `_started` 当成完整实例名册，也不能把 `Init` 已返回当成所有服务均已就绪。
-- [AdminConsole](../Aix.Hosting/src/Builtin/AdminConsole.cs#L12)：分清监听资源、请求登记、协议处理和命令执行。若请求跨环境编码，[HttpServer 的 `_pending`](../Aix.Hosting/src/Admin/HttpServer.cs#L32) 就不能再按原 `AdminRequest` 对象关联，应改为稳定请求编号，保留超时后不执行和并发上限。
+- [ServiceManager](../Aix.Hosting/src/Builtin/ServiceManager.cs#L23)：在 Windows 临时副本中保留 `List<ServiceEntry>` 时，编排器所在的业务环境仍能回收；另一个对照实验里，外部长期保存清单或包着清单的 `object[]` 都会留住定义 `ServiceEntry` 的 `Aix.Hosting`，仅保存字符串则不会。关键是对象来源和持有时间，不是数组本身。是否将编排移入管理服务、如何收紧 `InitRequest.Args` 仍待设计，需要保留发布前校验、配置生效时机及失败清理。不能把 `_started` 当成完整实例名册，也不能把 `Init` 已返回当成所有服务均已就绪。
+- [AdminConsole](../Aix.Hosting/src/Builtin/AdminConsole.cs) 自己启停 [HttpServer](../Aix.Http/src/HttpServer.cs)。监听资源如何跨代交接与一次管理命令从哪一代装载是两个问题。
 - 两者若继续继承私有 `ServiceBase`，同时又由 Hosting 直接 `new` 或泛型创建，就会使宿主重新绑定业务框架。决定是否独立前需要说明怎样消除这条依赖。不能以“内置服务永远不换”替代设计。
 
 ### 5.5 命令发现与真实部署
 
-[Aix.Cli](../Aix.Cli/src/Aix.cs#L75) 的目录扫描、[命令运行器](../Aix.Cli/src/Runtime/Runner.cs#L14) 和 [AdminConsole.ResolveAssembly](../Aix.Hosting/src/Builtin/AdminConsole.cs#L58) 都要区分执行范围。不能把所有私有依赖、候选版本当成同一个全局命令来源，也不能调用时按程序集名任取一份。
+[Aix.Cli](../Aix.Cli/src/Aix.cs) 在启动扫描后发布命令描述和对应的快照标识。[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 拒绝将不同快照的命令与计划配对。[管理请求](../Aix.Hosting/src/Builtin/AdminConsole.cs) 一次取得[节点命令及计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，只在 `admin` 下选动作，交给[执行器](../Aix.Cmd/src/Runtime/Runner.cs)。单服务换代不会改变这份命令清单。节点整体换版时，需要在切换前准备好对应的新清单和计划。
 
 - 工具命令在命令行进程执行；节点命令由明确的节点入口执行；业务管理命令在指定的管理环境中执行，或通过消息交给目标服务。执行中的命令也属于需要跟踪的工作。
 - [Demo](../Aix.Demo/Aix.Demo.csproj#L14) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。

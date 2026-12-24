@@ -36,7 +36,7 @@ public sealed partial record Metadata
             try
             {
                 var meta = Read(file, false);
-                Logger.Debug("create metadata for assembly: {name}", meta.Name.Name);
+                Logger.Debug("create metadata for assembly: {name}", meta.Identity.Name);
                 metas.Add(meta);
             }
             // 全量扫描时忽略没有元数据的 dll: 这些程序集可能是 native 的
@@ -87,17 +87,17 @@ public sealed partial record Metadata
     }
 
 
-    // 按名字分组检查, 查出的问题和列文件、读文件时的问题一起一次报出; 有任何问题就一份都不登记, 都没问题再逐个登记
+    // 按名字分组检查, 查出的问题和列文件、读文件时的问题一起一次报出; 有任何问题就一份都不登记, 都没问题再整表发布
     private static IReadOnlyList<Metadata> Register(List<Metadata> metas, List<string> problems)
     {
         var unique = new List<Metadata>();
-        foreach (var group in metas.GroupBy(m => m.Name.Name!, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in metas.GroupBy(m => m.Identity.Name, StringComparer.OrdinalIgnoreCase))
             if (Registrable(group.Key, group.ToList(), problems) is { } meta)
                 unique.Add(meta);
 
         return problems.Count > 0
             ? throw new AssemblyScanException(problems)
-            : [.. unique.Select(AddMeta)];
+            : Register(unique);
     }
 
     // 一个名字扫到的几个文件: 返回要登记的那个(没有就给 null), 查出的问题记进 problems

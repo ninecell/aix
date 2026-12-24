@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace Aix.Alc;
@@ -9,23 +10,37 @@ public static class TypeScanner
     // 默认遇错即停；传入 problems 时跳过读不出的文件，由调用方汇总报告。
     public static TypeSnapshot Scan(IEnumerable<string>? files = null, List<string>? problems = null)
     {
+        return ScanFiles(AssemblyRegistry.Current, files, problems, true);
+    }
+
+    // 固定这次扫描用的名册，之后查询基类和注解时也从同一份名册解析依赖。
+    public static TypeSnapshot ScanSnapshot(AssemblyRegistry registry, IEnumerable<string>? files = null,
+        List<string>? problems = null)
+    {
+        return ScanFiles(registry, files, problems, false);
+    }
+
+    private static TypeSnapshot ScanFiles(AssemblyRegistry registry, IEnumerable<string>? files,
+        List<string>? problems, bool allowUnregistered)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var registered = Metadata.Metas();
         var targets = files is null
-            ? registered.Values.Select(m => m.Dll).ToArray()
+            ? registry.Entries.Values.Select(m => m.Dll).ToArray()
             : files.Select(Path.GetFullPath).Distinct(comparer).ToArray();
-        var resolver = new AssemblyResolver(registered, targets, comparer);
+        var resolver = new AssemblyResolver(registry, allowUnregistered ? targets : null, comparer);
         var context = new MetadataLoadContext(resolver);
         try
         {
             var types = new List<Type>();
             foreach (var file in targets)
                 types.AddRange(ReadTypes(context, resolver, file, problems));
-            return new TypeSnapshot(context, types.ToArray());
+            return new TypeSnapshot(context, types.ToArray(), resolver);
         }
         catch
         {
             context.Dispose();
+            resolver.Dispose();
             throw;
         }
     }
@@ -48,37 +63,63 @@ public static class TypeScanner
     }
 
     // 已登记的依赖按程序集内部名称查找，文件名不一定与它相同。
-    private sealed class AssemblyResolver : MetadataAssemblyResolver
+    internal sealed class AssemblyResolver : MetadataAssemblyResolver, IDisposable
     {
-        private readonly IReadOnlyDictionary<string, Metadata> _byName;
-        private readonly Dictionary<string, Metadata> _byFile;
+        private AssemblyRegistry? _registry;
+        private AssemblyRegistry Registry => _registry ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+        private readonly bool _allowUnregistered;
         private readonly PathAssemblyResolver _fallback;
+        private readonly Dictionary<Metadata, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
+        internal ConcurrentDictionary<Assembly, string> Sources { get; } = new(ReferenceEqualityComparer.Instance);
 
-        internal AssemblyResolver(IReadOnlyDictionary<string, Metadata> registered, string[] files,
-            StringComparer comparer)
+        internal AssemblyResolver(AssemblyRegistry registry, string[]? files, StringComparer comparer)
         {
-            _byName = registered;
-            _byFile = registered.Values.ToDictionary(m => m.Dll, comparer);
-            var paths = Defaults.FrameworkAssemblies().Concat(files).Where(file => !_byFile.ContainsKey(file));
+            _registry = registry;
+            _allowUnregistered = files is not null;
+            var paths = Defaults.FrameworkAssemblies().Concat(files ?? []).Where(file => registry.GetByFile(file) is null);
             _fallback = new PathAssemblyResolver(paths.Distinct(comparer));
         }
 
         public override Assembly? Resolve(MetadataLoadContext context, AssemblyName assemblyName)
         {
-            return _byName.TryGetValue(assemblyName.Name!, out var meta)
-                ? Load(context, meta.Dll)
-                : _fallback.Resolve(context, assemblyName);
+            if (assemblyName.Name is { } name && Registry.Get(name) is { } meta)
+                return Load(context, meta);
+
+            var assembly = _fallback.Resolve(context, assemblyName);
+            if (assembly is not null) Sources.TryAdd(assembly, assembly.Location);
+            return assembly;
         }
 
         internal Assembly Load(MetadataLoadContext context, string file)
         {
+            if (Registry.GetByFile(file) is { } meta) return Load(context, meta);
+            if (!_allowUnregistered) throw new FileLoadException($"Assembly not registered: {file}");
+
             var assembly = context.LoadFromAssemblyPath(file);
-            // 按原路径核对，因为文件被替换后程序集名本身也可能已经变了。
-            if (_byFile.TryGetValue(file, out var meta) &&
-                (assembly.ManifestModule.ModuleVersionId != meta.Guid ||
-                 !string.Equals(assembly.GetName().Name, meta.Name.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new Exception($"Assembly file changed since scan: {file}");
+            Sources.TryAdd(assembly, file);
             return assembly;
+        }
+
+        // 外部可能还留着扫描出来的 Type，不能让它经由解析器保留整张登记表。
+        public void Dispose()
+        {
+            _registry = null;
+            _loaded.Clear();
+            Sources.Clear();
+        }
+
+        private Assembly Load(MetadataLoadContext context, Metadata meta)
+        {
+            // 直接加载不会建立按名称解析的缓存，两条路径要共用同一次读取。
+            lock (_loaded)
+            {
+                if (_loaded.TryGetValue(meta, out var assembly)) return assembly;
+                // 上下文接管流，直到释放前都可能再读，不能在这里用 using。
+                assembly = context.LoadFromStream(meta.OpenStream());
+                Sources.TryAdd(assembly, meta.Dll);
+                _loaded.Add(meta, assembly);
+                return assembly;
+            }
         }
     }
 }

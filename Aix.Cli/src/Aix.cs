@@ -28,7 +28,11 @@ internal static class Aix
 
         try
         {
-            return await Execute(CreateContext(args));
+            // 扫描本次启动要加载的程序集，建立基本信息；
+            // 部署有问题（同一个程序集带了不止一份等）直接报错，不启动
+            Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
+            DiscoverCommands();
+            return await Execute(args);
         }
         catch (UsageException e)
         {
@@ -64,48 +68,47 @@ internal static class Aix
         }
     }
 
-    internal static async Task<int> Execute(CommandContext ctx)
+    internal static async Task<int> Execute(string[] args)
     {
+        var commands = Commands.Current;
         AssemblyContext? context = null;
+        ContextAccess? access = null;
         try
         {
-            // 选好动作才创建环境，异步动作结束前不能释放。
+            var ctx = new CommandContext(args, commands.Roots);
             return await CommandRunner.Execute(ctx, Resolve);
         }
         finally
         {
-            context?.Dispose();
-        }
-
-        Assembly Resolve(CommandInfo cmd, ActionInfo action)
-        {
-            var self = typeof(Aix).Assembly;
-            if (cmd.AsmName == self.GetName().Name) return Reuse(self);
-
-            var file = Metadata.Get(cmd.AsmName)?.Dll
-                       ?? throw new Exception($"assembly '{cmd.AsmName}' is not registered");
-            if (Defaults.TryLoad(file) is { } existing) return Reuse(existing);
-
-            context = action.Host
-                ? ContextRegistry.CreateShared(cmd.Path, AssemblyPlan.FromRoot(file, typeof(Command).Assembly))
-                : ContextRegistry.CreateTemporary(cmd.Path, AssemblyPlan.FromRoot(file, typeof(Command).Assembly));
-            return context.Require(file);
-
-            Assembly Reuse(Assembly assembly)
+            // 要等异步动作返回才能卸载。
+            using (access)
             {
-                if (action.Host)
-                    throw new Exception($"host action '{cmd.Path} {action.Name}' cannot run in the default context");
-                return assembly;
+                context?.Dispose();
             }
         }
-    }
 
-    internal static CommandContext CreateContext(string[] args)
-    {
-        var roots = SelfLoad();
-        Discover.Merge(roots, DiscoverCommands());
-        Commands.Publish(roots);
-        return new CommandContext(args);
+        Assembly Resolve(CommandInfo cmd)
+        {
+            var self = typeof(Aix).Assembly;
+            if (cmd.AsmName == self.GetName().Name) return self;
+
+            var registry = AssemblyRegistry.Current;
+            if (commands.Version != registry.Id) throw new InvalidOperationException("Command catalog is out of date");
+            var meta = registry.Get(cmd.AsmName)
+                       ?? throw new Exception($"assembly '{cmd.AsmName}' is not registered");
+            var file = meta.Dll;
+            if (Defaults.TryLoad(file) is { } existing)
+            {
+                if (existing.ManifestModule.ModuleVersionId != meta.Guid)
+                    throw new FileLoadException($"Default assembly mismatch: {file}");
+                return existing;
+            }
+
+            var plan = AssemblyPlan.FromSnapshot(registry, [file], typeof(Command).Assembly);
+            context = ContextRegistry.CreateTemporary(cmd.Path, plan);
+            access = ContextRegistry.Acquire(context.Id);
+            return context.Require(file);
+        }
     }
 
     // aix 自己的命令在 aix.dll 里:不等扫描,先按真实 Type 解析登记;
@@ -113,7 +116,7 @@ internal static class Aix
     // 用扫描侧同一个 BuildTree 建树,完整路径(Path)在建树时回填。
     // 这棵树只有 aix.dll 里的命令;收集表按类全名建键,与 BuildTree 按父类型全名找父节点同一口径。
     // aix 自己的命令违反契约是 aix 自身的错:Resolve 抛了直接冒到 Run 收口,不进扫描的问题单子
-    private static Dictionary<string, CommandInfo> SelfLoad()
+    private static Dictionary<string, CommandInfo> BuiltinCommands()
     {
         var commands = new Dictionary<string, CommandDeclaration>();
         foreach (var type in typeof(Aix).Assembly.GetTypes())
@@ -125,19 +128,21 @@ internal static class Aix
 
     // 扫描部署目录里全部 dll 的命令:各 dll 认出的命令收进同一张表,查出的问题收进同一张单子——
     // 全部扫完一次报(一个问题一行),有问题就不启动;没问题才建树,只有根命令进命令表(子命令住父节点的 Children)
-    private static Dictionary<string, CommandInfo> DiscoverCommands()
+    private static void DiscoverCommands()
     {
-        // 扫描本次启动要加载的程序集，建立基本信息；部署有问题（同一个程序集带了不止一份等）直接报错，不启动
-        Metadata.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
+        var registry = AssemblyRegistry.Current;
         var problems = new List<string>();
         var commands = new Dictionary<string, CommandDeclaration>();
-        using (var types = TypeScanner.Scan(problems: problems))
+        using (var types = TypeScanner.ScanSnapshot(registry, problems: problems))
         {
             Discover.Scan(types, commands, problems);
         }
 
-        return problems.Count > 0
-            ? throw new AssemblyScanException(problems)
-            : Discover.BuildTree(commands);
+        if (problems.Count > 0) throw new AssemblyScanException(problems);
+
+        var tree = Discover.BuildTree(commands);
+        var builtin = BuiltinCommands();
+        Discover.Merge(builtin, tree);
+        Commands.Publish(builtin, registry.Id);
     }
 }

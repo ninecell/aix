@@ -43,7 +43,7 @@ public static class Fixtures
     [Command("bare")]
     public sealed class CmdBare(CommandContext ctx) : Command(ctx)
     {
-        [Action(Default = true, Host = true)]
+        [Action(Default = true)]
         public int Run()
         {
             return 0;

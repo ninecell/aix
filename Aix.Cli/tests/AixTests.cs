@@ -348,21 +348,12 @@ public partial class AixTests : IDisposable
     public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
     {
         string[] args = ["ctor-boom", "Run"];
-        var oldDir = Directory.GetCurrentDirectory();
-        try
-        {
-            Metadata.Clear();
-            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-            var ctx = new Fixtures.DerivedCommandContext(args,
-                new Dictionary<string, CommandInfo>(Aix.CreateContext(args).Commands,
-                    StringComparer.OrdinalIgnoreCase));
-            var e = await Assert.ThrowsAsync<InvalidOperationException>(() => Aix.Execute(ctx));
-            Assert.Equal("ctor boom", e.Message);
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(oldDir);
-        }
+        var (code, _, _) = await Run("help");
+        Assert.Equal(Command.Ok, code);
+        var ctx = new Fixtures.DerivedCommandContext(args, new(Commands.All, StringComparer.OrdinalIgnoreCase));
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Cmd.Runtime.CommandRunner.Execute(ctx, _ => typeof(Fixtures).Assembly));
+        Assert.Equal("ctor boom", e.Message);
     }
 
     [Fact]
@@ -1063,8 +1054,8 @@ public partial class AixTests : IDisposable
         var before = ContextIds();
         var cmd = new CommandInfo("missing", "Missing.Command", "", [new ActionInfo("Run", "", []) { Default = true }])
             { AsmName = "Missing.Command" };
-        var ctx = new CommandContext([cmd.Name], new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-        var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute(ctx));
+        Commands.Publish(new() { [cmd.Name] = cmd }, AssemblyRegistry.Current.Id);
+        var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute([cmd.Name]));
         Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
         AssertNoNewContext(before);
     }

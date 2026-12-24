@@ -20,10 +20,37 @@ public static class ContextRegistry
     {
         lock (Gate)
         {
-            if (Registered.Values.Any(c => c.Kind == ContextKind.Shared && c.Info.Owner == owner &&
-                    c.Info.State is ContextState.Active or ContextState.Candidate))
-                throw new InvalidOperationException($"Shared context already registered: {owner}");
+            CheckSharedOwner(owner);
             return Create(ContextKind.Shared, owner, plan, 0, generation);
+        }
+    }
+
+    private static void CheckSharedOwner(string owner)
+    {
+        if (Registered.Values.Any(c => c.Kind == ContextKind.Shared && c.Info.Owner == owner &&
+                c.Info.State is ContextState.Active or ContextState.Candidate))
+            throw new InvalidOperationException($"Shared context already registered: {owner}");
+    }
+
+    // 按实际程序集定位，不按名字猜。只改变整个环境的角色，借用哪些程序集仍由 AssemblyPlan 指定。
+    internal static void MakeShared(Assembly assembly)
+    {
+        var source = AssemblyLoadContext.GetLoadContext(assembly);
+        if (source == AssemblyLoadContext.Default) return;
+        if (source is not AssemblyContext.Loader loader)
+            throw new InvalidOperationException($"Unregistered assembly context: {assembly.FullName}");
+
+        lock (Gate)
+        {
+            var context = loader.Owner;
+            if (Registered.GetValueOrDefault(context.Id) != context || context.Info.State != ContextState.Active)
+                throw new InvalidOperationException($"Context not active: {context.Id}");
+            if (context.Kind == ContextKind.Shared) return;
+            if (context.Kind != ContextKind.Temporary)
+                throw new InvalidOperationException($"Cannot share a {context.Kind} context: {context.Id}");
+
+            CheckSharedOwner(context.Info.Owner);
+            context.MakeShared();
         }
     }
 
@@ -124,18 +151,15 @@ public static class ContextRegistry
 
     public static IReadOnlyList<ContextInfo> List()
     {
-        AssemblyContext[] others;
         List<ContextInfo> result;
         lock (Gate)
         {
             TrimHistory();
             result = [.. History.Values.Select(r => r.Info)];
-            // 同一次查询不能把切换前后的两代都列为现役。
-            result.AddRange(Registered.Values.Where(c => c.Kind != ContextKind.Temporary).Select(c => c.Snapshot()));
-            others = [.. Registered.Values.Where(c => c.Kind == ContextKind.Temporary)];
+            // 转共享和换代都在登记锁内进行，不能把同一环境转换前后的状态混在一次查询里。
+            result.AddRange(Registered.Values.Select(c => c.Snapshot()));
         }
         result.Add(DefaultInfo());
-        result.AddRange(others.Select(c => c.Snapshot()));
         return result.OrderBy(c => c.Id).ToArray();
     }
 

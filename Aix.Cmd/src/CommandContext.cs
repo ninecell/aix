@@ -5,17 +5,17 @@ namespace Aix.Cmd;
 // 一次调用的只读输入。参数按传入顺序原样保留。
 public class CommandContext
 {
-    public CommandContext(string[]? args)
+    public CommandContext(string[]? args) : this(args, Cmd.Commands.Current.Roots) { }
+
+    internal CommandContext(string[]? args, ImmutableDictionary<string, CommandInfo> commands)
     {
         ArgumentNullException.ThrowIfNull(args);
         Args = [.. args];
-        Commands = Cmd.Commands.All;
+        Commands = commands;
     }
 
-    public CommandContext(string[] args, Dictionary<string, CommandInfo> commands) : this(args)
-    {
-        Commands = commands.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase);
-    }
+    public CommandContext(string[] args, Dictionary<string, CommandInfo> commands)
+        : this(args, commands.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase)) { }
 
     public IReadOnlyList<string> Args { get; }
 

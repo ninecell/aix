@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
 using Aix.Cmd;
 using Aix.Cmd.Runtime;
@@ -22,8 +23,21 @@ public class AdminConsole : Service
         GetConfig(out NodeSection? config);
         if (config is null) throw new Exception("config not found, section: [node]");
         var options = new ServerOption { Port = config.AdminPort };
-        _server = new HttpServer(options);
-        _server.Start(Context.Self);
+        var server = new HttpServer(options);
+        try
+        {
+            // 以实际监听为准。先探测再释放端口，另一个进程仍可能抢先启动。
+            server.Start(Context.Self);
+        }
+        catch (Exception e) when (e is HttpListenerException or SocketException)
+        {
+            // 不把权限不足、句柄无效等其它监听失败误报成端口占用。
+            return Task.FromResult(new InitResponse(false)
+            {
+                Error = $"Cannot listen on admin port {config.AdminPort}: {e.Message}"
+            });
+        }
+        _server = server;
         return Task.FromResult(new InitResponse(true));
     }
 
@@ -61,17 +75,17 @@ public class AdminConsole : Service
 
         if (args is not { Length: > 0 } || args.Contains(null))
             return HttpResponse.Error(HttpStatusCode.BadRequest, "invalid command arguments");
-        var admin = Cmd.Commands.Get("admin");
-        if (admin is null)
-            return HttpResponse.Error(HttpStatusCode.InternalServerError, "admin commands are not available");
 
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         int code;
         try
         {
-            var ctx = new CommandContext(args) { Output = stdout, Error = stderr };
             using var scope = new NodeCommandScope();
+            var commands = scope.Commands.Roots;
+            if (!commands.TryGetValue("admin", out var admin))
+                return HttpResponse.Error(HttpStatusCode.InternalServerError, "admin commands are not available");
+            var ctx = new CommandContext(args, commands) { Output = stdout, Error = stderr };
             code = await CommandRunner.Execute(ctx, scope.Resolve, admin);
         }
         catch (UsageException e)

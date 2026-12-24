@@ -61,9 +61,6 @@ public sealed class ActionAttribute(string desc = "") : Attribute
     // 标记是否该方法是 command 的默认 action
     public bool Default { get; set; }
 
-    // 启动并持有节点的动作，需要独立的共享环境，不能在已运行的节点上执行。
-    public bool Host { get; set; }
-
     // 原样接收动作之后的所有词，不按选项绑定。方法必须恰有一个 string[] 参数。
     // 除非命令明确声明 ForwardChildren，默认 Raw 动作不能与其它动作或子命令并存。
     public bool Raw { get; set; }

@@ -71,8 +71,12 @@ internal partial class Booter
     {
         try
         {
-            if (await service.Request(request, timeout) is not { Ok: true })
-                throw new InvalidOperationException($"Service initialization failed: {service.Identity}");
+            var response = await service.Request(request, timeout);
+            if (response is not { Ok: true })
+            {
+                var reason = string.IsNullOrWhiteSpace(response?.Error) ? "" : $": {response.Error}";
+                throw new InvalidOperationException($"Service initialization failed: {service.Identity}{reason}");
+            }
         }
         catch (Exception failure)
         {

@@ -15,15 +15,17 @@ internal sealed record NodeOrchestrator(
 {
     internal static NodeOrchestrator Scan(string basedir)
     {
-        var files = AssemblyFiles(basedir);
-        using var types = TypeScanner.Scan([BuiltinAssemblyFile(), .. files]);
+        var registry = AssemblyRegistry.Current;
+        var commands = Cmd.Commands.Current;
+        var files = AssemblyFiles(basedir, registry);
+        using var types = TypeScanner.ScanSnapshot(registry, [BuiltinAssemblyFile(registry), .. files]);
         var services = ServiceDiscovery.Discover(types);
         var entry = OrchestratorFinder.Find(types, files);
-        return new NodeOrchestrator(services, entry.Assembly.GetName().Name!, entry.FullName!, new NodeAssemblies(files));
+        return new NodeOrchestrator(services, entry.Assembly.GetName().Name!, entry.FullName!, new NodeAssemblies(registry, commands, files));
     }
 
     // 清单里的路径由 Manifest.Load 统一为绝对路径。其他节点的文件只参与依赖解析。
-    private static HashSet<string> AssemblyFiles(string basedir)
+    private static HashSet<string> AssemblyFiles(string basedir, AssemblyRegistry registry)
     {
         var file = Path.Combine(basedir, Node.Manifest());
         LoggerFactory.Create<NodeOrchestrator>().Info($"reading manifest for {Node.Name()} from {file}");
@@ -34,17 +36,17 @@ internal sealed record NodeOrchestrator(
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var files = manifest.Libs.Values.SelectMany(group => group).Concat(apps).ToHashSet(comparer);
         // 能从磁盘读取声明不代表运行时能按名装载。未登记的文件不能进入节点的服务表。
-        var registered = Metadata.Metas().Values.Select(m => m.Dll).ToHashSet(comparer);
-        foreach (var path in files.Where(path => !registered.Contains(path)))
+        foreach (var path in files.Where(path => registry.GetByFile(path) is null))
             throw new Exception($"Assembly not registered: {path}");
         return files;
     }
 
-    private static string BuiltinAssemblyFile()
+    private static string BuiltinAssemblyFile(AssemblyRegistry registry)
     {
-        // 从流装载时 Location 为空，优先取扫描名册中的原文件。
         var hosting = typeof(NodeOrchestrator).Assembly;
-        var file = Metadata.Get(hosting.GetName().Name!)?.Dll ?? hosting.Location;
-        return file.Length > 0 ? file : throw new Exception("Hosting assembly file not found");
+        var meta = registry.Get(hosting.GetName().Name!);
+        if (meta is null || meta.Guid != hosting.ManifestModule.ModuleVersionId)
+            throw new FileLoadException("Hosting assembly does not match the registry");
+        return meta.Dll;
     }
 }

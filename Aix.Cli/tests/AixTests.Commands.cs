@@ -25,8 +25,8 @@ public partial class AixTests
             var before = ContextIds();
             var cmd = new CommandInfo("server", "Missing.Server", "", [new ActionInfo("Start", "", [])])
                 { AsmName = name };
-            var ctx = new CommandContext([cmd.Name, "start"], new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-            var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute(ctx));
+            Commands.Publish(new() { [cmd.Name] = cmd }, AssemblyRegistry.Current.Id);
+            var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute([cmd.Name, "start"]));
             Assert.Contains("command class 'Missing.Server' not found", error.Message);
             var context = ExecutedContext(before, name);
             Assert.Equal(ContextKind.Temporary, context.Kind);
@@ -40,7 +40,7 @@ public partial class AixTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task 外部宿主不依赖程序集命令和动作名_成功失败均释放共享环境(bool fail)
+    public async Task 外部命令不按动作名决定装载位置_成功失败均释放临时环境(bool fail)
     {
         var before = ContextIds();
         var (code, _, error) = await RunHot("hot-demo", "launch", $"--fail={fail}");
@@ -48,32 +48,19 @@ public partial class AixTests
         if (fail) Assert.Contains("launch failed", error);
         else Assert.Empty(error);
         var context = ExecutedContext(before, "SampleHot");
-        Assert.Equal(ContextKind.Shared, context.Kind);
+        Assert.Equal(ContextKind.Temporary, context.Kind);
         Assert.Equal("hot-demo", context.Owner);
     }
 
-    [Fact]
-    public async Task 已在默认环境的宿主动作不能降级执行()
+    [Theory]
+    [InlineData("bare")]
+    [InlineData("version")]
+    public async Task 已在默认环境的命令_不另建执行环境(string name)
     {
         var before = ContextIds();
-        var (code, output, error) = await Run("bare");
-        Assert.Equal(Command.Error, code);
-        Assert.Empty(output);
-        Assert.Contains("host action", error);
-        Assert.Contains("default", error);
-        AssertNoNewContext(before);
-    }
-
-    [Fact]
-    public async Task 内置命令的复用路径也拒绝宿主标记()
-    {
-        var before = ContextIds();
-        var action = new ActionInfo("Print", "", []) { Default = true, Host = true };
-        var cmd = new CommandInfo("version", typeof(Builtin.Version).FullName!, "", [action])
-            { AsmName = typeof(Aix).Assembly.GetName().Name! };
-        var ctx = new CommandContext([cmd.Name], new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-        var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute(ctx));
-        Assert.Contains("default", error.Message);
+        var (code, _, error) = await Run(name);
+        Assert.Equal(Command.Ok, code);
+        Assert.Empty(error);
         AssertNoNewContext(before);
     }
 

@@ -14,7 +14,6 @@ public sealed record ActionInfo
     public string Desc { get; }
     public IReadOnlyList<ArgInfo> Args { get; }
     public bool Default { get; init; }
-    public bool Host { get; init; }
 
     // 原始尾参不属于选项，Raw 动作的 Args 为空。
     public bool Raw { get; init; }

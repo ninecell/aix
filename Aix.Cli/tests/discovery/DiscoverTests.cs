@@ -204,17 +204,6 @@ public class DiscoverTests
     }
 
     [Fact]
-    public void 扫描_宿主标记由动作声明_元数据和真实类型一致()
-    {
-        var host = typeof(Fixtures.CmdBare);
-        Assert.True(Assert.Single(Find(host).Actions).Host);
-        Assert.True(Assert.Single(Discover.Resolve(host)!.Actions).Host);
-        var ordinary = typeof(Fixtures.CmdFull);
-        Assert.All(Find(ordinary).Actions, action => Assert.False(action.Host));
-        Assert.All(Discover.Resolve(ordinary)!.Actions, action => Assert.False(action.Host));
-    }
-
-    [Fact]
     public void 扫描_无参数动作得到空参数表()
     {
         var cmd = Find(typeof(Fixtures.CmdBare));

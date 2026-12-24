@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Aix.Alc;
 using Xunit;
@@ -40,6 +41,28 @@ public class AssemblyContextTests : IDisposable
     }
 
     [Fact]
+    public void 保留计划_只保留选中的元数据_不保留整张快照()
+    {
+        var (plan, registry, dependency, unused) = SelectEntry();
+        GC.Collect();
+        Assert.False(registry.IsAlive);
+        Assert.False(unused.IsAlive);
+        Assert.True(dependency.IsAlive);
+        using var context = ContextRegistry.CreateTemporary("entry", plan);
+        Assert.Equal("alpha-beta", InvokeUseBeta(context.Require(Samples.A)));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (AssemblyPlan, WeakReference, WeakReference, WeakReference) SelectEntry()
+    {
+        Metadata.Scan([Path.GetDirectoryName(Samples.A)!, Path.GetDirectoryName(Samples.C)!]);
+        var snapshot = AssemblyRegistry.Current;
+        var plan = AssemblyPlan.FromSnapshot(snapshot, [Samples.A]);
+        Metadata.Clear();
+        return (plan, new(snapshot), new(snapshot.Entries["SampleB"]), new(snapshot.Entries["SampleC"]));
+    }
+
+    [Fact]
     public void 显式装载_不返回原始加载器缓存的另一版或未声明的程序集()
     {
         using var context = ContextRegistry.CreateTemporary("cache", AssemblyPlan.FromFiles([Samples.B, Samples.C]));
@@ -64,6 +87,32 @@ public class AssemblyContextTests : IDisposable
         var copy = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
         Assert.Equal(shared.ManifestModule.ModuleVersionId, copy.ManifestModule.ModuleVersionId);
         Assert.Throws<FileLoadException>(() => context.LoadFromAssemblyName(shared.GetName()));
+    }
+
+    [Fact]
+    public void 共享根_文件删除后按快照核对编译产物_拒绝同名另一版()
+    {
+        var dir = Directory.CreateTempSubdirectory("shared-root-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "SampleC.dll");
+            File.Copy(Samples.C, file);
+            Metadata.Scan([dir.FullName]);
+            File.Delete(file);
+
+            using var source = ContextRegistry.CreateShared("source", file);
+            var shared = source.Require(file);
+            var plan = AssemblyPlan.FromRoots([file], shared);
+            Assert.False(plan.IsPrivate("SampleC"));
+            using var child = ContextRegistry.CreateTemporary("child", plan);
+            Assert.Same(shared, child.LoadFromAssemblyName(shared.GetName()));
+
+            using var other = ContextRegistry.CreateShared("other", AssemblyPlan.FromFiles([Samples.Cv2]));
+            var replacement = other.Require(Samples.Cv2);
+            Assert.Equal(shared.FullName, replacement.FullName);
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromRoots([file], replacement));
+        }
+        finally { dir.Delete(true); }
     }
 
     [Fact]

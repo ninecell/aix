@@ -80,6 +80,44 @@ public sealed class ServiceActorTests
     }
 
     [Fact]
+    public async Task 就绪后基线被同内容的新定义替换_提交失败且候选退役()
+    {
+        await using var system = new ActorSystem();
+        var main = Create(system);
+        var tx = new Transaction();
+        try
+        {
+            var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Kind));
+            var change = main.Request(new ReloadRequest(baseline, baseline with { }, tx), Timeout);
+            Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
+            var candidate = Assert.Single(ContextRegistry.List(), c =>
+                c.Owner == $"{Kind}:main" && c.State == ContextState.Candidate);
+
+            ServiceRegistry.RegisterDescriptors(new Dictionary<string, ServiceDescriptor>
+            {
+                [Kind] = baseline.Descriptor
+            }, _ => Plan);
+            var replacement = ServiceRegistry.GetDefinition(Kind);
+            Assert.Equal(baseline, replacement);
+            Assert.NotSame(baseline, replacement);
+            tx.Commit();
+            var error = await Assert.ThrowsAsync<CallException>(() => change);
+            Assert.Contains("definition changed", error.Message);
+            Assert.Same(replacement, ServiceRegistry.GetDefinition(Kind));
+            var active = Assert.Single(ContextRegistry.List(), c =>
+                c.Owner == candidate.Owner && c.State == ContextState.Active);
+            Assert.Equal(candidate.ReplacesId, active.Id);
+            Assert.NotEqual(ContextState.Candidate, ContextRegistry.GetInfo(candidate.Id)?.State);
+            Assert.True((await main.Request(new InitRequest(), Timeout))?.Ok);
+        }
+        finally
+        {
+            tx.Rollback();
+            await system.Root.StopAsync(main.Pid);
+        }
+    }
+
+    [Fact]
     public async Task 创建期间已换代_未登记的旧实例不能在提交后出现()
     {
         await using var system = new ActorSystem();
@@ -98,8 +136,9 @@ public sealed class ServiceActorTests
         {
             await entered.Task.WaitAsync(Timeout);
             Probe.Construct = null;
+            var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Kind));
             var next = new ServiceDefinition(ServiceDescriptor.Resolve<Probe>(), Plan);
-            var reload = main.Request(new ReloadRequest(next, tx), Timeout);
+            var reload = main.Request(new ReloadRequest(baseline, next, tx), Timeout);
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             tx.Commit();
             Assert.True((await reload)?.Ok);

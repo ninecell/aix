@@ -36,7 +36,7 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
     }
 
     // 启动服务器
-    [Action("start server", Host = true)]
+    [Action("start server")]
     public async Task<int> Start(
         [Desc("server name")] string name,
         [Desc("start mode")] string mode = Modes.Run,

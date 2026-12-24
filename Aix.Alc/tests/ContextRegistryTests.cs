@@ -78,15 +78,21 @@ public sealed class ContextRegistryTests
             var dependency = Path.Combine(dir.FullName, "SampleC.dll");
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
-            var plan = AssemblyPlan.FromFiles([root, dependency]).ForEntry("Caller");
+            var registry = AssemblyRegistry.FromFiles([root, dependency]);
+            var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = ContextRegistry.CreateService("login", 1, 1, plan);
             var caller = old.Require(root);
 
             File.Copy(Samples.Cv2, dependency, true);
             Assert.Null(old.Get("SampleC"));
             Assert.True(plan.IsPrivate("SampleC"));
+            var candidate = registry.Prepare([dependency]);
+            Assert.Same(registry.Get("Caller"), candidate.Get("Caller"));
+            Assert.NotSame(registry.Get("SampleC"), candidate.Get("SampleC"));
+            File.Delete(root);
+            File.Delete(dependency);
             using var next = ContextRegistry.CreateService("login", 1, 2,
-                AssemblyPlan.FromFiles([root, dependency]).ForEntry("Caller"));
+                AssemblyPlan.FromSnapshot(candidate, [root]));
             Assert.Equal("gamma-v2", Call(next.Require(root)));
             Assert.Null(old.Get("SampleC"));
             Assert.Equal("gamma", Call(caller));
@@ -96,6 +102,26 @@ public sealed class ContextRegistryTests
 
         static string Call(Assembly assembly) => (string)assembly.GetType("Caller", true)!
             .GetMethod("Call")!.Invoke(null, null)!;
+    }
+
+    [Fact]
+    public void 共享依赖没有列为入口也必须匹配快照()
+    {
+        var dir = Directory.CreateTempSubdirectory("aix-shared-");
+        try
+        {
+            var root = Path.Combine(dir.FullName, "Caller.dll");
+            WriteCaller(root);
+            var first = AssemblyRegistry.FromFiles([root, Samples.C]);
+            using var source = ContextRegistry.CreateShared("contract", AssemblyPlan.FromSnapshot(first, [Samples.C]));
+            var shared = source.Require(Samples.C);
+            var plan = AssemblyPlan.FromSnapshot(first, [root], shared);
+            var next = first.Prepare([Samples.Cv2]);
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(next, [root], shared));
+            using var old = ContextRegistry.CreateTemporary("old", plan);
+            Assert.Same(shared, old.LoadFromAssemblyName(shared.GetName()));
+        }
+        finally { dir.Delete(true); }
     }
 
     // 生成普通的静态引用：Caller.Call() => new SampleC.Gamma().Name()。
