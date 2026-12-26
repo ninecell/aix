@@ -55,6 +55,18 @@ public class CommandContextTests
     }
 
     [Fact]
+    public void 命令清单_保留扫描时的根命令_不随原字典变化()
+    {
+        var root = new CommandInfo("Server", "ServerCommand", "", []);
+        var roots = new Dictionary<string, CommandInfo> { [root.Name] = root };
+        var catalog = new CommandCatalog(Guid.NewGuid(), roots);
+        roots.Clear();
+
+        Assert.Same(root, catalog.Roots["server"]);
+        Assert.Single(catalog.Roots);
+    }
+
+    [Fact]
     public void 启动信息_只交给本次调用一次()
     {
         var assemblies = new object();

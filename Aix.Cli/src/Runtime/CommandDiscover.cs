@@ -22,8 +22,7 @@ internal sealed record CommandDeclaration(string Name, string Classname, string 
 // 说明：扫描完成后只保留命令描述，不持有命令类型。
 internal static partial class CommandDiscover
 {
-    // 扫描指定程序集中的命令，与内置命令合并后发布命令表。
-    // 注意：全部检查通过后才替换已发布的命令表。
+    // 扫描指定程序集中的命令，与内置命令合并后返回本次扫描的命令清单。
     internal static CommandCatalog Scan(Assemblies assemblies)
     {
         var problems = new List<string>();
@@ -38,7 +37,7 @@ internal static partial class CommandDiscover
         var discovered = BuildTree(declarations);
         var roots = BuiltinCommands();
         Merge(roots, discovered);
-        return Commands.Publish(roots, assemblies.Id);
+        return new CommandCatalog(assemblies.Id, roots);
     }
 
     // 从当前运行的 aix 程序集构建内置命令树。

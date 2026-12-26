@@ -24,10 +24,7 @@ internal static class Aix
         CommandScope? scope = null;
         try
         {
-            // 一次性加载所有(aix所在目录 + 当前目录)下的所有程序集，构建程序集清单
-            var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-            var commands = CommandDiscover.Scan(assemblies);
-            scope = new CommandScope(args, assemblies, commands);
+            scope = CreateScope(args);
             return await scope.Execute();
         }
         catch (UsageException e)
@@ -57,5 +54,14 @@ internal static class Aix
                 Output.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
             return Command.Error;
         }
+    }
+
+    // 扫描程序目录和工作目录，为本次命令创建执行环境。
+    // 说明：在同步方法中完成扫描，避免 Main 等待命令结束时仍持有已交接的程序集集合。
+    private static CommandScope CreateScope(string[] args)
+    {
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
+        var commands = CommandDiscover.Scan(assemblies);
+        return new CommandScope(args, assemblies, commands);
     }
 }

@@ -7,7 +7,7 @@ using Aix.Cli.Runtime;
 using Aix.Cmd;
 using Xunit;
 
-// 这些测试会修改进程共享的命令表、工作目录、环境变量和控制台输出流，必须串行运行。
+// 这些测试会修改工作目录、环境变量和控制台输出流，必须串行运行。
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Cli.Tests;
@@ -338,9 +338,8 @@ public partial class AixTests
     public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
     {
         string[] args = ["ctor-boom", "Run"];
-        var (code, _, _) = await Run("help");
-        Assert.Equal(Command.Ok, code);
-        var ctx = new Fixtures.DerivedCommandContext(args, new(Commands.All, StringComparer.OrdinalIgnoreCase));
+        var commands = CommandDiscover.Scan(Assemblies.Scan([AppContext.BaseDirectory]));
+        var ctx = new Fixtures.DerivedCommandContext(args, new(commands.Roots, StringComparer.OrdinalIgnoreCase));
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Cmd.Runtime.CommandRunner.Execute(ctx, _ => typeof(Fixtures).Assembly));
         Assert.Equal("ctor boom", e.Message);
@@ -1030,7 +1029,7 @@ public partial class AixTests
         var cmd = new CommandInfo("missing", "Missing.Command", "", [new ActionInfo("Run", "", []) { Default = true }])
             { AsmName = "Missing.Command" };
         var assemblies = Assemblies.FromFiles([]);
-        var commands = Commands.Publish(new() { [cmd.Name] = cmd }, assemblies.Id);
+        var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
         var scope = new CommandScope([cmd.Name], assemblies, commands);
         var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
         Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
@@ -1080,7 +1079,6 @@ public partial class AixTests
             Assert.Equal(0, exitCode);
 
             // 先确认扫描确实找到了样例命令，避免因未发现命令而误判为按需加载。
-            Assert.Equal("SampleHot", Commands.Get("hot-demo")?.AsmName);
             Assert.Contains("hot-demo", stdout);
             AssertNoNewContext(before);
             Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
@@ -1127,8 +1125,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_部署目录业务dll里的违约命令_报问题不启动()
     {
-        // 即使本次只想执行 version，发现非法命令时也要停止启动并保留原命令清单。
-        var previous = Commands.All;
+        // 即使只想执行内置的 version，发现非法命令也要停止本次启动。
         var dir = Path.Combine(Path.GetTempPath(), "aix-brokencmd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -1138,7 +1135,6 @@ public partial class AixTests
             var (exitCode, stdout, stderr) = await RunIn(dir, "version");
             Assert.Equal((int)Command.Error, exitCode);
             Assert.Empty(stdout);
-            Assert.Same(previous, Commands.All);
 
             // 命令声明错误应保留扫描时的原始消息，每条单独一行。
             var lines = stderr.Split(Environment.NewLine);

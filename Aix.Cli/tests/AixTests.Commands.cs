@@ -25,7 +25,7 @@ public partial class AixTests
             var before = ContextIds();
             var cmd = new CommandInfo("server", "Missing.Server", "", [new ActionInfo("Start", "", [])])
                 { AsmName = name };
-            var commands = Commands.Publish(new() { [cmd.Name] = cmd }, assemblies.Id);
+            var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
             var scope = new CommandScope([cmd.Name, "start"], assemblies, commands);
             var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
             Assert.Contains("command class 'Missing.Server' not found", error.Message);
@@ -78,15 +78,19 @@ public partial class AixTests
     }
 
     [Fact]
-    public async Task 新清单发布后_已有清单只能搭配原来的程序集执行()
+    public async Task 两次扫描的命令清单互不影响_只能搭配各自的程序集执行()
     {
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
         var commands = CommandDiscover.Scan(first);
         var second = Assemblies.FromFiles([]);
-        Commands.Publish(new(), second.Id);
+        var builtins = CommandDiscover.Scan(second);
 
-        Assert.Empty(Commands.All);
-        Assert.Throws<InvalidOperationException>(() => new CommandScope(["bare"], second, commands));
+        Assert.Equal(second.Id, builtins.Version);
+        Assert.Contains("help", builtins.Roots.Keys);
+        Assert.False(builtins.Roots.ContainsKey("bare"));
+        Assert.True(commands.Roots.ContainsKey("BARE"));
+        var error = Assert.Throws<Exception>(() => new CommandScope(["bare"], second, commands));
+        Assert.Equal("Command catalog is out of date", error.Message);
         var scope = new CommandScope(["bare"], first, commands);
         Assert.Same(commands.Roots, scope.Context.Commands);
         Assert.Equal(Command.Ok, await scope.Execute());
@@ -129,16 +133,15 @@ public partial class AixTests
     }
 
     [Fact]
-    public async Task 启动后命令清单复用_多次调用只换输入()
+    public void 只有显式传入清单的调用才复用扫描结果()
     {
-        var (code, _, _) = await Run("help");
-        Assert.Equal(0, code);
-        var first = new CommandContext(["player", "list"]);
-        var second = new CommandContext(["player", "info"]);
+        var commands = CommandDiscover.Scan(Assemblies.FromFiles([]));
+        var first = new CommandContext(["player", "list"], commands.Roots);
+        var second = new CommandContext(["player", "info"], commands.Roots);
+        Assert.Empty(new CommandContext(["help"]).Commands);
+        Assert.Same(commands.Roots, first.Commands);
         Assert.Same(first.Commands, second.Commands);
-        Assert.Same(first.Commands, Commands.All);
-        Assert.Same(first.Commands["help"], Commands.Get("HELP"));
-        Assert.Null(Commands.Get("no-such-root"));
+        Assert.Same(first.Commands["help"], second.Commands["HELP"]);
         Assert.Equal(["player", "list"], first.Args);
         Assert.Equal(["player", "info"], second.Args);
     }

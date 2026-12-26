@@ -35,8 +35,9 @@ public class CommandContext
         return (assemblies, startup.Commands);
     }
 
-    // 用原始参数和当前已发布的根命令创建调用上下文。
-    public CommandContext(string[]? args) : this(args, Cmd.Commands.Current.Roots) { }
+    // 只提供参数时，创建根命令表为空的调用上下文。
+    public CommandContext(string[]? args)
+        : this(args, ImmutableDictionary.Create<string, CommandInfo>(StringComparer.OrdinalIgnoreCase)) { }
 
     // 为本次调用绑定参数和已经建好的命令表。
     internal CommandContext(string[]? args, ImmutableDictionary<string, CommandInfo> commands)

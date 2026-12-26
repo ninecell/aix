@@ -185,7 +185,7 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ### 5.5 命令发现与真实部署
 
-[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 从这份集合中收集命令、建树并合并内置命令，检查通过后才调用 `Commands.Publish` 发布清单。[执行器](../Aix.Cli/src/Runtime/CommandScope.cs)在异步动作返回后释放命令环境。`Commands.All/Get` 只保存命令描述，不保存文件内容。业务命令的构造方式和参数不变。
+[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次程序集。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 合并业务命令和内置命令，返回与这份程序集集合对应的 [CommandCatalog](../Aix.Cmd/src/CommandCatalog.cs)。清单只保存命令描述和集合标识，不保留程序集内容，也不写入全局表。[CommandScope](../Aix.Cli/src/Runtime/CommandScope.cs) 核对集合标识，为本次调用提供 `CommandContext.Commands`，在异步动作结束后释放命令环境。业务命令的构造方式和参数不变。
 
 `server start` 从本次调用的 `CommandContext` 一次性取走程序集集合和命令清单。[Booter](../Aix.Hosting/src/Booting/Booter.cs) 同步完成扫描结果的处理，[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 检查版本并按入口生成计划。等待停服不需要保留完整的启动集合。[管理请求](../Aix.Hosting/src/Builtin/AdminConsole.cs)只取一次[命令和计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，在 `admin` 下选动作，交给[命令运行器](../Aix.Cmd/src/Runtime/Runner.cs)。
 
