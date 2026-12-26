@@ -337,7 +337,7 @@ public class LoadTests
         try
         {
             Metadata.Scan([DirC]);
-            var e = Assert.Throws<InvalidOperationException>(() => Metadata.Scan([DirC]));
+            var e = Assert.Throws<Exception>(() => Metadata.Scan([DirC]));
             Assert.Contains("already been scanned", e.Message);
 
             Metadata.Clear();

@@ -1,7 +1,5 @@
 ﻿using System.Reflection;
-using Aix.Logging;
 using Aix.Utils;
-using Microsoft.Extensions.Logging;
 
 namespace Aix.Alc;
 
@@ -11,7 +9,6 @@ public sealed partial record Metadata
 {
     // 部署目录只在启动时扫描一次，候选版本单独读取，不覆盖现役名册。
     private static bool _scanned;
-    private static readonly ILogger Logger = Logging.LoggerFactory.Create<Metadata>();
 
     // 扫描给定文件夹下的所有 dll，为每个程序集建立基本的 metadata 信息, 登记进名册, 返回登记的那些(每个程序集一份)。
     // 一个程序集只能部署一份: 读不出的文件、同一个程序集出现在多个文件里(内容相同也算)、
@@ -21,14 +18,9 @@ public sealed partial record Metadata
         lock (Gate)
         {
             if (_scanned)
-                throw new InvalidOperationException(
-                    "assemblies have already been scanned, scanning runs once at startup");
+                throw new Exception("assemblies have already been scanned, scanning runs once at startup");
             _scanned = true;
         }
-
-        // Debug 而不是 Info: 扫描早于 Logger.Config, 这行只能走出厂默认控制台(Info 及以上、写标准输出),
-        // 而这个阶段的标准输出是 aix 命令的输出, 按 Info 会混进去(aix version 的输出就不止版本号了)
-        Logger.Debug("Scanning assemblies from dirs {dirs}", [dirs]);
 
         var problems = new List<string>();
         var metas = new List<Metadata>();
@@ -36,7 +28,6 @@ public sealed partial record Metadata
             try
             {
                 var meta = Read(file, false);
-                Logger.Debug("create metadata for assembly: {name}", meta.Identity.Name);
                 metas.Add(meta);
             }
             // 全量扫描时忽略没有元数据的 dll: 这些程序集可能是 native 的
@@ -60,10 +51,6 @@ public sealed partial record Metadata
         return Register(metas, problems);
     }
 
-    // 列文件: 某个目录读不了(不存在/没权限)记一条进 problems, 别的目录照扫。
-    // 相对路径先补成全路径: 列出来的文件跟着是全路径, 读元数据只收全路径。
-    // 先后是定的(目录枚举本身不保证顺序): 按给定目录的先后, 每个目录里先浅后深、同层按路径序;
-    // 同一个文件从两个目录都列到时只留一次
     private static List<string> AssemblyFiles(string[] dirs, bool recurse, List<string> problems)
     {
         var found = new List<string>();

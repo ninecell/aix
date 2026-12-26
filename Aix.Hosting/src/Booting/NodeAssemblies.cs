@@ -1,11 +1,10 @@
 using System.Reflection;
-using System.Runtime.Loader;
 using Aix.Alc;
 using Aix.Cmd;
 
 namespace Aix.Hosting.Booting;
 
-// 清单决定可选入口，宿主的工程引用声明决定跨环境共用哪些契约。两者不能互相推断。
+// 节点清单决定可选入口。跨环境的框架类型必须来自当前宿主使用的程序集实例。
 internal sealed class NodeAssemblies
 {
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
@@ -27,20 +26,33 @@ internal sealed class NodeAssemblies
             .ToDictionary(m => m.Identity.Name, m => plan.ForEntry(m.Identity.Name), StringComparer.OrdinalIgnoreCase);
     }
 
+    // 只借用跨环境使用的契约，不能因宿主也引用某个实现库就共享它的静态状态。
     private static Assembly[] Contracts()
     {
-        var context = AssemblyLoadContext.GetLoadContext(Hosting)!;
-        var contracts = Hosting.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Where(a => a.Key == "Aix.SharedContract")
-            .Select(a => context.LoadFromAssemblyName(new AssemblyName(a.Value!))).ToArray();
-        if (contracts.Length == 0) throw new FileLoadException("Missing node contract declarations");
-        // 编排器接口和管理命令的父类型定义在当前宿主，必须绑定到本代而非全局按名查找。
-        return [Hosting, .. contracts];
+        return
+        [
+            // TODO: 干掉这里这种手写列表的方式
+            Hosting,
+            typeof(Command).Assembly,
+            typeof(Conf.Section).Assembly,
+            typeof(Core.IService).Assembly,
+            typeof(Http.HttpRequest).Assembly,
+            typeof(Service.Service).Assembly,
+            // 业务日志使用节点配置的输出和级别，工厂与返回的接口必须一起复用。
+            typeof(Logging.LoggerFactory).Assembly,
+            typeof(Microsoft.Extensions.Logging.ILogger).Assembly
+        ];
     }
 
-    internal AssemblyPlan Get(string name) => _entries.TryGetValue(name, out var plan)
-        ? plan : throw new FileLoadException($"Assembly not selected for node: {name}");
+    internal AssemblyPlan Get(string name)
+    {
+        return _entries.TryGetValue(name, out var plan)
+            ? plan
+            : throw new FileLoadException($"Assembly not selected for node: {name}");
+    }
 
-    internal AssemblyPlan ForService(string name) =>
-        string.Equals(name, Hosting.GetName().Name, StringComparison.OrdinalIgnoreCase) ? _builtin : Get(name);
+    internal AssemblyPlan ForService(string name)
+    {
+        return string.Equals(name, Hosting.GetName().Name, StringComparison.OrdinalIgnoreCase) ? _builtin : Get(name);
+    }
 }

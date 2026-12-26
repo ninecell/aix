@@ -108,7 +108,6 @@
       "aix.alc": {
         "type": "Project",
         "dependencies": {
-          "Aix.Logging": "[2026.12.22, )",
           "Aix.Utils": "[2026.12.22, )",
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
@@ -139,6 +138,7 @@
         "type": "Project",
         "dependencies": {
           "Aix.Alc": "[2026.12.22, )",
+          "Aix.Logging": "[2026.12.26, )",
           "Aix.Service": "[2026.12.22, )",
           "Proto.Actor": "[1.8.0, )"
         }

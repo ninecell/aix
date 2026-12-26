@@ -21,15 +21,33 @@ public sealed class NodeAssembliesTests
         Assert.NotSame(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(entry));
 
         var type = entry.GetType(typeof(NodeAssemblies).FullName!, throwOnError: true)!;
-        var registry = AssemblyRegistry.FromFiles([]);
+        Assert.DoesNotContain(entry.GetCustomAttributes<AssemblyMetadataAttribute>(), a => a.Key == "Aix.SharedContract");
+        var file = Path.GetFullPath(Samples.Boot);
+        var registry = AssemblyRegistry.FromFiles([file]);
         var commands = Cmd.Commands.Current with { Version = registry.Id };
         var node = Activator.CreateInstance(type, BindingFlags.NonPublic | BindingFlags.Instance,
-            null, [registry, commands, new HashSet<string>()], null);
+            null, [registry, commands, new HashSet<string> { file }], null);
         Assert.Equal(ContextKind.Shared, context.Kind);
         var method = type.GetMethod(nameof(NodeAssemblies.ForService), BindingFlags.NonPublic | BindingFlags.Instance)!;
         var builtin = Assert.IsType<AssemblyPlan>(method.Invoke(node, [entry.GetName().Name]));
         using var service = ContextRegistry.CreateService("builtin", 1, 1, builtin);
         Assert.Same(entry, service.LoadFromAssemblyName(entry.GetName()));
         Assert.Equal(context.Id, ContextRegistry.GetInfo(service.Id)!.SharedId);
+
+        // 通过实际入口计划解析，漏掉一个契约就不能再得到对应的宿主类型。
+        var business = Assert.IsType<AssemblyPlan>(method.Invoke(node, ["SampleBoot"]));
+        using var child = ContextRegistry.CreateService("business", 2, 1, business);
+        var sample = child.Require(file);
+        var contracts = sample.GetType("SampleBoot.Contracts", true)!;
+        var logger = contracts.GetMethod("Logger")!;
+        Assert.Same(typeof(Microsoft.Extensions.Logging.ILogger), logger.ReturnType);
+        Assert.Same(Logging.LoggerFactory.Create("sample"), logger.Invoke(null, null));
+        var fields = contracts.GetFields();
+        var actual = fields.Select(f => f.FieldType.Assembly).ToArray();
+        Assembly[] expected = [entry, typeof(Cmd.Command).Assembly, typeof(Conf.Section).Assembly,
+            typeof(Core.IService).Assembly, typeof(Http.HttpRequest).Assembly, typeof(Service.Service).Assembly];
+        Assert.Equal(expected.Length, actual.Length);
+        Assert.All(expected, assembly => Assert.Contains(actual, item => ReferenceEquals(assembly, item)));
+        Assert.Same(child.LoadContext, AssemblyLoadContext.GetLoadContext(sample));
     }
 }
