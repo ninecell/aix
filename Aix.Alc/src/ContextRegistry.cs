@@ -8,16 +8,21 @@ internal static class ContextRegistry
 {
     // 默认装载环境的固定编号。
     internal const long DefaultId = 1;
-    // 最近分配的环境编号。
-    private static long _lastId = DefaultId;
-    // 保护环境登记、角色变更和版本切换的锁。
-    internal static readonly Lock Gate = new();
-    // 仍在管理的装载环境，包括尚未完成卸载的环境。
-    private static readonly Dictionary<long, AssemblyContext> Registered = [];
-    // 已发起卸载的环境记录，用于查询最后状态和确认回收。
-    private static readonly Dictionary<long, Retired> History = [];
+
     // 卸载历史的保留条数。超过这个数量时，只清理已确认回收的记录。
     private const int HistoryLimit = 128;
+
+    // 最近分配的环境编号。
+    private static long _lastId = DefaultId;
+
+    // 保护环境登记、角色变更和版本切换的锁。
+    internal static readonly Lock Gate = new();
+
+    // 仍在管理的装载环境，包括尚未完成卸载的环境。
+    private static readonly Dictionary<long, AssemblyContext> Registered = [];
+
+    // 已发起卸载的环境记录，用于查询最后状态和确认回收。
+    private static readonly Dictionary<long, Retired> History = [];
 
     // 为指定所有者创建共享环境，供其他环境复用其中的程序集。
     public static AssemblyContext CreateShared(string owner, AssemblyPlan plan, long generation = 1)
@@ -33,7 +38,7 @@ internal static class ContextRegistry
     private static void CheckSharedOwner(string owner)
     {
         if (Registered.Values.Any(c => c.Kind == ContextKind.Shared && c.Info.Owner == owner &&
-                c.Info.State is ContextState.Active or ContextState.Candidate))
+                                       c.Info.State is ContextState.Active or ContextState.Candidate))
             throw new InvalidOperationException($"Shared context already registered: {owner}");
     }
 
@@ -85,6 +90,7 @@ internal static class ContextRegistry
             previous.BeginRetirement();
             candidate.Promote();
         }
+
         previous.Release();
     }
 
@@ -97,20 +103,24 @@ internal static class ContextRegistry
             candidate = Shared(candidateId, ContextState.Candidate);
             candidate.BeginRetirement();
         }
+
         candidate.Release();
     }
 
     // 按编号查找共享环境，并确认其状态符合要求。
     private static AssemblyContext Shared(long id, ContextState state)
     {
-        if (Registered.TryGetValue(id, out var context) && context.Kind == ContextKind.Shared && context.Info.State == state)
+        if (Registered.TryGetValue(id, out var context) && context.Kind == ContextKind.Shared &&
+            context.Info.State == state)
             return context;
         throw new InvalidOperationException($"Expected a shared context in state {state}: {id}");
     }
 
     // 为一次独立操作创建临时装载环境。
     public static AssemblyContext CreateTemporary(string owner, AssemblyPlan plan)
-        => Create(ContextKind.Temporary, owner, plan, 0, 0);
+    {
+        return Create(ContextKind.Temporary, owner, plan, 0, 0);
+    }
 
     // 为指定服务实例创建一个独立的装载环境。
     public static AssemblyContext CreateService(string owner, long instanceId, long generation, AssemblyPlan plan)
@@ -123,7 +133,8 @@ internal static class ContextRegistry
     internal static AssemblyContext CreateServiceCandidate(AssemblyContext previous, long generation, AssemblyPlan plan)
     {
         var active = previous.Info;
-        if (active.Kind != ContextKind.Service || active.State != ContextState.Active || generation <= active.Generation)
+        if (active.Kind != ContextKind.Service || active.State != ContextState.Active ||
+            generation <= active.Generation)
             throw new InvalidOperationException($"Invalid service generation: {active.Id} -> {generation}");
         return Create(ContextKind.Service, active.Owner, plan, active.InstanceId, generation, active.Id);
     }
@@ -137,9 +148,14 @@ internal static class ContextRegistry
         if (kind != ContextKind.Temporary) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(generation);
         var id = Interlocked.Increment(ref _lastId);
         var state = replacesId.HasValue ? ContextState.Candidate : ContextState.Active;
-        var info = new ContextInfo(id, kind, owner, instanceId, generation, state, true, 0, []) { ReplacesId = replacesId };
+        var info = new ContextInfo(id, kind, owner, instanceId, generation, state, true, 0, [])
+            { ReplacesId = replacesId };
         var context = new AssemblyContext(info, plan);
-        lock (Gate) Registered.Add(id, context);
+        lock (Gate)
+        {
+            Registered.Add(id, context);
+        }
+
         return context;
     }
 
@@ -148,8 +164,12 @@ internal static class ContextRegistry
     public static void RetryUnload(long id)
     {
         AssemblyContext context;
-        lock (Gate) context = Registered.GetValueOrDefault(id) ?? throw new InvalidOperationException($"Unknown context: {id}");
-        if (context.BeginRetirement(retry: true)) context.Release();
+        lock (Gate)
+        {
+            context = Registered.GetValueOrDefault(id) ?? throw new InvalidOperationException($"Unknown context: {id}");
+        }
+
+        if (context.BeginRetirement(true)) context.Release();
     }
 
     // 按编号借用装载环境，返回访问凭证。
@@ -157,7 +177,11 @@ internal static class ContextRegistry
     public static ContextAccess Acquire(long id)
     {
         AssemblyContext? context;
-        lock (Gate) context = Registered.GetValueOrDefault(id);
+        lock (Gate)
+        {
+            context = Registered.GetValueOrDefault(id);
+        }
+
         return context?.Acquire() ?? throw new InvalidOperationException($"Context not active: {id}");
     }
 
@@ -172,6 +196,7 @@ internal static class ContextRegistry
             // 角色转换和版本切换也使用这把锁，避免一次查询同时看到切换前后的状态。
             result.AddRange(Registered.Values.Select(c => c.Snapshot()));
         }
+
         result.Add(DefaultInfo());
         return result.OrderBy(c => c.Id).ToArray();
     }
@@ -186,14 +211,18 @@ internal static class ContextRegistry
             if (History.TryGetValue(id, out var retired)) return retired.Info;
             context = Registered.GetValueOrDefault(id);
         }
+
         return context?.Snapshot();
     }
 
     // 按程序集简单名查找已加载或借用过它、尚未确认回收的环境。
-    public static IReadOnlyList<ContextInfo> FindByAssembly(string name) => List()
-        .Where(c => c.State != ContextState.Unloaded &&
-                    c.Assemblies.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)))
-        .ToArray();
+    public static IReadOnlyList<ContextInfo> FindByAssembly(string name)
+    {
+        return List()
+            .Where(c => c.State != ContextState.Unloaded &&
+                        c.Assemblies.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
 
     // 提取程序集的名称、版本、模块标识和来源环境编号。
     internal static AssemblyInfo Describe(Assembly assembly, AssemblyLoadContext? source)
@@ -216,8 +245,8 @@ internal static class ContextRegistry
     {
         var loader = context.LoadContext;
         // 借来的程序集可能仍被其他环境使用，不能用它们判断当前环境是否已回收。
-        var retired = new Retired(context.Snapshot(), new WeakReference(loader, trackResurrection: true),
-            loader.Assemblies.Select(a => new WeakReference(a, trackResurrection: true)).ToArray());
+        var retired = new Retired(context.Snapshot(), new WeakReference(loader, true),
+            loader.Assemblies.Select(a => new WeakReference(a, true)).ToArray());
         lock (Gate)
         {
             Registered.Remove(context.Id);
@@ -240,6 +269,7 @@ internal static class ContextRegistry
     {
         // 加载器和该环境自己的程序集是否都已回收。
         internal bool Collected => !Loader.IsAlive && !Owned.Any(a => a.IsAlive);
+
         // 返回环境最后的状态，确认回收后标为 Unloaded。
         internal ContextInfo Info => Collected ? Last with { State = ContextState.Unloaded } : Last;
     }
@@ -252,15 +282,22 @@ internal sealed class ContextAccess : IDisposable
     private AssemblyContext? _context;
 
     // 为已登记的一次访问创建凭证。
-    internal ContextAccess(AssemblyContext context) => _context = context;
+    internal ContextAccess(AssemblyContext context)
+    {
+        _context = context;
+    }
+
+    // 结束这次借用，重复释放不会再次扣减访问次数。
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref _context, null)?.Release();
+    }
 
     // 按简单名查找借用环境已经加载的程序集，找不到时返回 null。
     public Assembly? Get(string name)
     {
         var context = _context ?? throw new ObjectDisposedException(nameof(ContextAccess));
-        return context.LoadContext.Assemblies.FirstOrDefault(a => string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+        return context.LoadContext.Assemblies.FirstOrDefault(a =>
+            string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
     }
-
-    // 结束这次借用，重复释放不会再次扣减访问次数。
-    public void Dispose() => Interlocked.Exchange(ref _context, null)?.Release();
 }
