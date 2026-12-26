@@ -1,4 +1,3 @@
-using Aix.Alc;
 using Aix.Cli.Builtin;
 using Aix.Cmd;
 using Xunit;
@@ -88,7 +87,6 @@ public class BuildTests
         var dir = Directory.CreateTempSubdirectory("aix-build-");
         try
         {
-            Metadata.Clear();
             Directory.SetCurrentDirectory(dir.FullName);
             File.WriteAllText(Project, """
                                        <Project DefaultTargets="Build">
@@ -103,14 +101,12 @@ public class BuildTests
         finally
         {
             Directory.SetCurrentDirectory(cwd);
-            Metadata.Clear();
             dir.Delete(true);
         }
     }
 
     private static Task<int> Run(params string[] args)
     {
-        Metadata.Clear(); // 每次 Run 都模拟一个新进程，只扫描一次。
         return Aix.Main(args).WaitAsync(TimeSpan.FromSeconds(30));
     }
 

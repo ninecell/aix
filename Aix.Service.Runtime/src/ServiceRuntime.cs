@@ -27,14 +27,14 @@ internal sealed partial class ServiceRuntime : IDisposable
         long instanceId, long generation)
     {
         var id = context.Identity;
-        var alc = ContextRegistry.CreateService($"{id.Kind}:{id.Uid}", instanceId, generation, definition.Assemblies);
+        var alc = ContextRegistry.CreateService($"{id.Kind}:{id.Uid}", instanceId, generation, definition.Plan);
         return Load(definition.Descriptor, context, alc, null);
     }
 
     internal ServiceRuntime Prepare(ServiceDefinition definition, IServiceContext context, long generation)
     {
         var previous = Service;
-        var alc = ContextRegistry.CreateServiceCandidate(_context, generation, definition.Assemblies);
+        var alc = ContextRegistry.CreateServiceCandidate(_context, generation, definition.Plan);
         return Load(definition.Descriptor, context, alc, previous);
     }
 
@@ -49,7 +49,7 @@ internal sealed partial class ServiceRuntime : IDisposable
         var id = context.Identity;
         try
         {
-            var assembly = alc.LoadFromAssemblyName(new AssemblyName(descriptor.AssemblyName));
+            var assembly = alc.Require(descriptor.AssemblyName);
             var type = assembly.GetType(descriptor.ClassName, throwOnError: true)!;
             var attr = type.GetCustomAttribute<ServiceDescriptorAttribute>();
             if (attr is null || attr.Kind != id.Kind || descriptor.Kind != id.Kind || !typeof(Service).IsAssignableFrom(type))

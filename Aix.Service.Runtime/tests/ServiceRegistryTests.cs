@@ -14,7 +14,7 @@ public sealed class ServiceRegistryTests : IDisposable
 
     private static IDictionary<string, ServiceDescriptor> Discover(string[] files)
     {
-        using var types = Aix.Alc.TypeScanner.Scan(files);
+        using var types = Aix.Alc.TypeScanner.ScanFiles(files);
         return ServiceDiscovery.Discover(types);
     }
 

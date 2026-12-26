@@ -4,7 +4,7 @@ using Aix.Cmd;
 namespace Aix.Cli.Builtin;
 
 [Command("version", Desc = "print the tool version", Extensible = false)]
-public class Version(CommandContext ctx) : Command(ctx)
+internal sealed class Version(CommandContext ctx) : Command(ctx)
 {
     [Action(Default = true)]
     public int Print()

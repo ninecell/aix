@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 namespace Aix.Alc;
 
 // 固定一次装载可用的内容。同一份计划可以创建多个环境，私有程序集只共享扫描结果。
-public sealed class AssemblyPlan
+internal sealed class AssemblyPlan
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
     private static readonly Lazy<HashSet<string>> Infrastructure = new(FindInfrastructure);
@@ -13,9 +13,11 @@ public sealed class AssemblyPlan
     private readonly Dictionary<string, string> _names = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Dictionary<string, SharedSource> _shared = new(NoCase);
-    private sealed record SharedSource(AssemblyName Name, long Id, Guid Mvid);
+    // 换代时仍按原来的契约解析。只保留来源编号和契约文件，不保存运行中的程序集或整个启动集合。
+    private readonly IReadOnlyDictionary<string, SharedSource> _contracts;
+    private sealed record SharedSource(AssemblyName Name, long Id, Guid Mvid, Metadata? Image);
 
-    private AssemblyPlan(IEnumerable<Assembly> shared)
+    private AssemblyPlan(IEnumerable<Assembly> shared, Assemblies? assemblies = null)
     {
         foreach (var assembly in shared)
         {
@@ -27,11 +29,20 @@ public sealed class AssemblyPlan
             if (IsDefault(name) && source != AssemblyLoadContext.Default)
                 throw new FileLoadException($"Reserved assembly: {name}");
             var id = source is AssemblyContext.Loader loader ? loader.Owner.Id : ContextRegistry.DefaultId;
-            var binding = new SharedSource(identity, id, assembly.ManifestModule.ModuleVersionId);
+            var image = assemblies?.Get(name);
+            var binding = new SharedSource(identity, id, assembly.ManifestModule.ModuleVersionId, image);
             if (!_shared.TryAdd(name, binding) && _shared[name].Id != id)
                 throw new FileLoadException($"Conflicting shared assembly: {name}");
         }
+        _contracts = _shared;
     }
+
+    private AssemblyPlan(IReadOnlyDictionary<string, SharedSource> contracts)
+    {
+        _contracts = contracts;
+    }
+
+    internal AssemblyContext CreateContext(string name) => ContextRegistry.CreateTemporary(name, this);
 
     // 独立输入不修改部署名册，适合准备同名的新版本。所有私有依赖都要显式给出。
     public static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared)
@@ -41,7 +52,7 @@ public sealed class AssemblyPlan
         {
             var path = Path.GetFullPath(file);
             if (plan._names.ContainsKey(path)) continue;
-            var meta = Metadata.Read(path, false);
+            var meta = Metadata.Read(path);
             var name = meta.Identity.Name;
             if (IsDefault(name) || plan._shared.ContainsKey(name))
                 throw new FileLoadException($"Assembly cannot be private: {name}");
@@ -51,42 +62,40 @@ public sealed class AssemblyPlan
         return plan;
     }
 
-    public static AssemblyPlan FromRoot(string rootFile, params Assembly[] shared)
-        => FromSnapshot(AssemblyRegistry.Current, [rootFile], shared);
-
-    public static AssemblyPlan FromRoots(IEnumerable<string> files, params Assembly[] shared)
-        => FromSnapshot(AssemblyRegistry.Current, files, shared);
-
     // 入口和下行依赖必须来自同一份快照。遇到共享程序集就停，不再收集它的依赖。
-    public static AssemblyPlan FromSnapshot(AssemblyRegistry registry, IEnumerable<string> files, params Assembly[] shared)
+    public static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files, params Assembly[] shared)
     {
-        ArgumentNullException.ThrowIfNull(registry);
-        var plan = new AssemblyPlan(shared);
+        var plan = new AssemblyPlan(shared, assemblies);
+        plan.SelectDependencies(assemblies, files);
+        return plan;
+    }
+
+    private void SelectDependencies(Assemblies assemblies, IEnumerable<string> files)
+    {
         var queue = new Queue<Metadata>();
         foreach (var file in files)
         {
-            var root = registry.GetByFile(Path.GetFullPath(file))
+            var root = assemblies.GetByFile(Path.GetFullPath(file))
                        ?? throw new FileLoadException($"assembly metadata not loaded: '{file}'");
-            if (plan.IsPrivateSource(root)) queue.Enqueue(root);
+            if (IsPrivateSource(root)) queue.Enqueue(root);
         }
         while (queue.TryDequeue(out var meta))
         {
-            if (plan.IsPrivate(meta.Identity.Name)) continue;
-            plan.Add(meta);
+            if (IsPrivate(meta.Identity.Name)) continue;
+            Add(meta);
             foreach (var reference in meta.Refs)
             {
                 var name = reference.Name;
-                var dependency = registry.Get(name);
+                var dependency = assemblies.Get(name);
                 if (dependency is not null)
                 {
-                    if (plan.IsPrivateSource(dependency)) queue.Enqueue(dependency);
+                    if (IsPrivateSource(dependency)) queue.Enqueue(dependency);
                 }
-                else if (!plan._shared.ContainsKey(name) && !IsDefault(name))
+                else if (!_shared.ContainsKey(name) && !IsDefault(name))
                     throw new FileLoadException($"Missing dependency '{name}' of '{meta.Identity.Name}'");
             }
         }
-        plan.Validate();
-        return plan;
+        Validate();
     }
 
     // 入口和间接引用同样要核对，否则扫描可能读到新契约而执行时借到旧契约。
@@ -118,7 +127,7 @@ public sealed class AssemblyPlan
     public AssemblyPlan ForEntry(string name)
     {
         if (!IsPrivate(name)) throw new FileLoadException($"Unknown entry assembly: {name}");
-        var result = new AssemblyPlan([]);
+        var result = new AssemblyPlan(_contracts);
         var pending = new Queue<string>([name]);
         while (pending.TryDequeue(out var key))
         {
@@ -132,6 +141,32 @@ public sealed class AssemblyPlan
             foreach (var dependency in meta.Refs) pending.Enqueue(dependency.Name);
         }
         return result;
+    }
+
+    // 更新从这份计划选中的文件开始，不回到启动版本。新增私有依赖必须随更新提供。
+    internal (Assemblies Assemblies, AssemblyPlan Plan) Update(string entry, IEnumerable<string> files)
+    {
+        var previous = new Assemblies(_private.Values);
+        var changes = files.ToArray();
+        var next = previous.Update(changes);
+        foreach (var item in next)
+        {
+            var name = item.Identity.Name;
+            if (_contracts.ContainsKey(name) || IsDefault(name))
+                throw new FileLoadException($"Cannot update a shared assembly: {name}");
+        }
+
+        var contracts = _contracts.Values.Select(source => source.Image).OfType<Metadata>();
+        var combined = new Assemblies(next.Concat(contracts));
+        var root = next.Find(entry);
+        var plan = new AssemblyPlan(_contracts);
+        foreach (var pair in _contracts) plan._shared.Add(pair.Key, pair.Value);
+        plan.SelectDependencies(combined, [root.Dll]);
+        // 更新文件必须实际被入口使用，不能向调用者报告成功后又丢弃它。
+        foreach (var file in changes)
+            if (!plan._names.ContainsKey(Path.GetFullPath(file)))
+                throw new FileLoadException($"Assembly not used by '{entry}': {file}");
+        return (combined, plan.ForEntry(entry));
     }
 
     // 引导依赖由进程里实际运行的装载器决定，不随部署快照变动，也不保留旧快照的内容。
@@ -184,6 +219,13 @@ public sealed class AssemblyPlan
 
     internal IEnumerable<long> Sources => _shared.Values.Select(s => s.Id)
         .Where(id => id != ContextRegistry.DefaultId).Distinct();
+
+    internal AssemblyName RequireName(string name)
+    {
+        if (_private.TryGetValue(name, out var meta)) return meta.Name;
+        if (_shared.TryGetValue(name, out var shared)) return shared.Name;
+        throw new FileLoadException($"Assembly not in plan: '{name}'");
+    }
 
     internal AssemblyName RequireFile(string file)
     {

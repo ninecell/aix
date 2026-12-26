@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 namespace Aix.Alc;
 
 // 默认 ALC 一侧的程序集名单
-public static class Defaults
+internal static class Defaults
 {
     private static readonly Lock Gate = new();
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;

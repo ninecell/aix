@@ -9,7 +9,7 @@ public sealed class MakeSharedTests
     public void 原地转共享_保留编号和实例_借用结束才卸载()
     {
         using var context = ContextRegistry.CreateTemporary("server", AssemblyPlan.FromFiles([Samples.B]));
-        var assembly = context.Require(Samples.B);
+        var assembly = context.Require("SampleB");
         var loader = AssemblyLoadContext.GetLoadContext(assembly);
         var id = context.Id;
         Assert.Equal(ContextKind.Temporary, context.Kind);
@@ -22,7 +22,7 @@ public sealed class MakeSharedTests
         Assert.Equal(ContextState.Active, info.State);
         Assert.Equal(1, info.Generation);
         Assert.Equal("server", info.Owner);
-        Assert.Same(assembly, context.Require(Samples.B));
+        Assert.Same(assembly, context.Require("SampleB"));
         Assert.Same(loader, context.LoadContext);
 
         using var child = ContextRegistry.CreateService("first", 1, 1, AssemblyPlan.FromFiles([], assembly));
@@ -41,11 +41,11 @@ public sealed class MakeSharedTests
     public void 动作执行期间转共享再换代_保留原有访问凭证和上游来源()
     {
         using var source = ContextRegistry.CreateShared("source", AssemblyPlan.FromFiles([Samples.B]));
-        var dependency = source.Require(Samples.B);
+        var dependency = source.Require("SampleB");
         var plan = AssemblyPlan.FromFiles([Samples.A], dependency);
         using var context = ContextRegistry.CreateTemporary("command", plan);
         using var access = ContextRegistry.Acquire(context.Id);
-        var entry = context.Require(Samples.A);
+        var entry = context.Require("SampleA");
         ContextRegistry.MakeShared(entry);
         Assert.Equal(source.Id, context.Info.SharedId);
         using var candidate = ContextRegistry.CreateSharedCandidate(context.Id, AssemblyPlan.FromFiles([Samples.C]), 2);
@@ -66,14 +66,14 @@ public sealed class MakeSharedTests
         ContextRegistry.MakeShared(typeof(ContextRegistry).Assembly);
         var plan = AssemblyPlan.FromFiles([Samples.B]);
         using var current = ContextRegistry.CreateShared("current", plan, 3);
-        ContextRegistry.MakeShared(current.Require(Samples.B));
+        ContextRegistry.MakeShared(current.Require("SampleB"));
         Assert.Equal(3, current.Info.Generation);
         using var candidate = ContextRegistry.CreateSharedCandidate(current.Id, plan, 4);
-        var next = candidate.Require(Samples.B);
+        var next = candidate.Require("SampleB");
         Assert.Throws<InvalidOperationException>(() => ContextRegistry.MakeShared(next));
         Assert.Equal(ContextState.Candidate, candidate.Info.State);
         using var service = ContextRegistry.CreateService("private", 9, 1, plan);
-        var own = service.Require(Samples.B);
+        var own = service.Require("SampleB");
         Assert.Throws<InvalidOperationException>(() => ContextRegistry.MakeShared(own));
         Assert.Equal(ContextKind.Service, service.Kind);
     }
@@ -84,8 +84,8 @@ public sealed class MakeSharedTests
         var plan = AssemblyPlan.FromFiles([Samples.B]);
         using var one = ContextRegistry.CreateTemporary("race", plan);
         using var two = ContextRegistry.CreateTemporary("race", plan);
-        var first = one.Require(Samples.B);
-        var second = two.Require(Samples.B);
+        var first = one.Require("SampleB");
+        var second = two.Require("SampleB");
         using var barrier = new Barrier(2);
         var results = await Task.WhenAll(new[] { first, second }.Select(assembly => Task.Run(() =>
         {

@@ -1,4 +1,5 @@
-﻿using Aix.Cmd;
+﻿using Aix.Alc;
+using Aix.Cmd;
 using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Runtime;
@@ -12,11 +13,38 @@ internal sealed record CommandDeclaration(string Name, string Classname, string 
     internal bool ForwardChildren { get; init; }
 }
 
-// [Command] 的发现与建树:Resolve 认单个类型(Discover.Resolver.cs),Scan 把一组类型收进收集表(本文件),
-// BuildTree 把收集表建成命令树(Discover.Builder.cs)。只读 Type 上的元数据:真实 Type 与 MetadataLoadContext 读出的 Type 一视同仁
-
+// 从类型声明构建命令树。扫描完成后只保留命令描述，不持有业务类型。
 internal static partial class Discover
 {
+    // 只从本次扫描通过的程序集里发现命令。全部检查通过后才发布，避免留下半张命令表。
+    internal static CommandCatalog Publish(Assemblies assemblies)
+    {
+        var problems = new List<string>();
+        var commands = new Dictionary<string, CommandDeclaration>();
+        using (var types = assemblies.ScanTypes(null, problems))
+        {
+            Scan(types, commands, problems);
+        }
+
+        if (problems.Count > 0) throw new AssemblyScanException(problems);
+
+        var tree = BuildTree(commands);
+        var builtin = BuiltinCommands();
+        Merge(builtin, tree);
+        return Commands.Publish(builtin, assemblies.Id);
+    }
+
+    // 内置命令直接从正在运行的 aix 中取得，和扫描到的命令使用同一套建树规则。
+    private static Dictionary<string, CommandInfo> BuiltinCommands()
+    {
+        var commands = new Dictionary<string, CommandDeclaration>();
+        foreach (var type in typeof(Aix).Assembly.GetTypes())
+            if (Resolve(type) is { } cmd)
+                commands.Add(cmd.Classname, cmd);
+
+        return BuildTree(commands);
+    }
+
     // 从一组类型里找出 [Command],收进调用方的收集表(按类全名建键:ParentType 记的是父类型全名,建树按同一口径找父节点;
     // 命令名可以在不同父节点下重复,留给 BuildTree 按层级检查)。
     // 认得出的进表,认不出的不抛:每条问题(一行)记进 problems,调用方扫完全部程序集再决定怎么报。

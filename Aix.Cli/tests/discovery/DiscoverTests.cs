@@ -28,7 +28,7 @@ public class DiscoverTests
         typeof(Fixtures.Gate), typeof(Fixtures.Gate.LeafC), typeof(Fixtures.Deep),
         typeof(Fixtures.Deep.Mid), typeof(Fixtures.Deep.Mid.LeafD), typeof(Fixtures.Svc),
         typeof(Fixtures.Svc.Middle.Start), typeof(Fixtures.Nulls), typeof(Fixtures.CmdShape),
-        typeof(Fixtures.CrlfBoom), typeof(Fixtures.CmdCaseOverload)
+        typeof(Fixtures.CrlfBoom), typeof(Fixtures.CmdCaseOverload), typeof(Fixtures.Startup)
     ];
 
     // 解析池与 exe 扫描时同一个形状:部署目录里的全部 dll(测试进程里 = 测试输出目录)+ 运行时自带的全部 dll。

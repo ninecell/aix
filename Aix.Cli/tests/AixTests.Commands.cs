@@ -20,13 +20,13 @@ public partial class AixTests
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
             assembly.DefineDynamicModule(name);
             assembly.Save(Path.Combine(dir.FullName, name + ".dll"));
-            Metadata.Clear();
-            Metadata.Scan([dir.FullName]);
+            var assemblies = Assemblies.Scan([dir.FullName]);
             var before = ContextIds();
             var cmd = new CommandInfo("server", "Missing.Server", "", [new ActionInfo("Start", "", [])])
                 { AsmName = name };
-            Commands.Publish(new() { [cmd.Name] = cmd }, AssemblyRegistry.Current.Id);
-            var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute([cmd.Name, "start"]));
+            var commands = Commands.Publish(new() { [cmd.Name] = cmd }, assemblies.Id);
+            var scope = new CommandScope([cmd.Name, "start"], assemblies, commands);
+            var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
             Assert.Contains("command class 'Missing.Server' not found", error.Message);
             var context = ExecutedContext(before, name);
             Assert.Equal(ContextKind.Temporary, context.Kind);
@@ -74,6 +74,57 @@ public partial class AixTests
             StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Order());
         Output.WriteError("late");
         Assert.Equal(result, output.Finish());
+    }
+
+    [Fact]
+    public async Task 新清单发布后_已有清单只能搭配原来的程序集执行()
+    {
+        var first = Assemblies.Scan([AppContext.BaseDirectory]);
+        var commands = Discover.Publish(first);
+        var second = Assemblies.FromFiles([]);
+        Commands.Publish(new(), second.Id);
+
+        Assert.Empty(Commands.All);
+        Assert.Throws<InvalidOperationException>(() => new CommandScope(["bare"], second, commands));
+        var scope = new CommandScope(["bare"], first, commands);
+        Assert.Same(commands.Roots, scope.Context.Commands);
+        Assert.Equal(Command.Ok, await scope.Execute());
+    }
+
+    [Fact]
+    public async Task 动作取走启动信息后_命令还在运行也能回收旧程序集集合()
+    {
+        var stop = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        WeakReference? old = null;
+        Fixtures.Startup.Start = ctx =>
+        {
+            var startup = ctx.TakeStartup<Assemblies>();
+            Assert.Same(ctx.Commands, startup.Commands.Roots);
+            Assert.Equal(startup.Assemblies.Id, startup.Commands.Version);
+            old = new WeakReference(startup.Assemblies);
+            return stop.Task;
+        };
+
+        var running = Run("startup");
+        int code;
+        try
+        {
+            // 启动和交接都是同步的。等调用栈退回来，再检查异步状态机和命令上下文是否还留着旧集合。
+            Assert.False(running.IsCompleted);
+            Assert.NotNull(old);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(old.IsAlive);
+        }
+        finally
+        {
+            Fixtures.Startup.Start = null;
+            stop.SetResult(Command.Ok);
+            code = (await running).ExitCode;
+        }
+
+        Assert.Equal(Command.Ok, code);
     }
 
     [Fact]

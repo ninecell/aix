@@ -12,23 +12,16 @@ public class TypeScannerTests : IDisposable
     public TypeScannerTests()
     {
         Samples.RequireAll();
-        Metadata.Clear();
     }
 
-    public void Dispose()
-    {
-        Metadata.Clear();
-        _dir.Delete(true);
-    }
+    public void Dispose() => _dir.Delete(true);
 
     [Fact]
-    public void 省略文件时取扫描时的名册_空集合不表示全量()
+    public void 省略文件时扫描整份名册_空集合不表示全量()
     {
-        using var before = TypeScanner.Scan();
-        Metadata.Scan([Path.GetDirectoryName(Samples.A)!]);
-        using var all = TypeScanner.Scan();
-        using var empty = TypeScanner.Scan([]);
-        Assert.Empty(before);
+        var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
+        using var all = assemblies.ScanTypes();
+        using var empty = assemblies.ScanTypes([]);
         Assert.Empty(empty);
         Assert.Equal(["SampleA.Alpha", "SampleB.Beta"], all.Select(t => t.FullName).Order());
     }
@@ -36,7 +29,7 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 同一快照可重复筛选_修改结果不影响后续查询()
     {
-        using var types = TypeScanner.Scan([Samples.B, Samples.A]);
+        using var types = TypeScanner.ScanFiles([Samples.B, Samples.A]);
         var found = types.FindAll(t => t.Name == "Beta");
         var beta = Assert.Single(found);
         Assert.Equal(["Beta", "Alpha"], types.Select(t => t.Name));
@@ -49,7 +42,7 @@ public class TypeScannerTests : IDisposable
     public void 筛选异常不计入文件错误_失败后可继续查询()
     {
         var problems = new List<string>();
-        using var types = TypeScanner.Scan([Samples.B], problems);
+        using var types = TypeScanner.ScanFiles([Samples.B], problems);
         Assert.Throws<ArgumentNullException>(() => types.FindAll(null!));
         Assert.Throws<InvalidOperationException>(() => types.FindAll(_ => throw new InvalidOperationException()));
         Assert.Empty(problems);
@@ -60,8 +53,8 @@ public class TypeScannerTests : IDisposable
     public void 同一快照内类型一致_不同快照之间独立()
     {
         var file = typeof(Metadata).Assembly.Location;
-        using var first = TypeScanner.Scan([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
-        using var second = TypeScanner.Scan([file]);
+        using var first = TypeScanner.ScanFiles([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
+        using var second = TypeScanner.ScanFiles([file]);
         var type = first.Resolve<Metadata>();
         Assert.NotSame(typeof(Metadata), type);
         Assert.Same(type, first.Resolve(typeof(Metadata)));
@@ -83,7 +76,7 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 快照释放后_已经取得的枚举器也不能再返回类型()
     {
-        using var types = TypeScanner.Scan([typeof(Metadata).Assembly.Location]);
+        using var types = TypeScanner.ScanFiles([typeof(Metadata).Assembly.Location]);
         using var enumerator = types.GetEnumerator();
         Assert.True(enumerator.MoveNext());
         types.Dispose();
@@ -97,7 +90,7 @@ public class TypeScannerTests : IDisposable
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
         var missing = Path.Combine(_dir.FullName, "missing.dll");
-        Assert.Throws<FileNotFoundException>(() => TypeScanner.Scan([file, missing]));
+        Assert.Throws<FileNotFoundException>(() => TypeScanner.ScanFiles([file, missing]));
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
@@ -106,7 +99,7 @@ public class TypeScannerTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
-        using (var types = TypeScanner.Scan([file]))
+        using (var types = TypeScanner.ScanFiles([file]))
         {
             foreach (var type in types)
             {
@@ -120,10 +113,10 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 名册中的其他程序集只用来解析依赖()
     {
-        Metadata.Scan([Path.GetDirectoryName(Samples.A)!]);
+        var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         // 其他测试释放的上下文可能还没回收，只检查本次扫描有没有装入新的运行时程序集。
         var before = AppDomain.CurrentDomain.GetAssemblies();
-        using var types = TypeScanner.Scan([Samples.A]);
+        using var types = assemblies.ScanTypes([Samples.A]);
         var names = types.Select(type => type.FullName).ToArray();
         Assert.Contains("SampleA.Alpha", names);
         Assert.DoesNotContain("SampleB.Beta", names);
@@ -142,14 +135,17 @@ public class TypeScannerTests : IDisposable
         var derived = new PersistedAssemblyBuilder(new AssemblyName("Derived"), typeof(object).Assembly);
         derived.DefineDynamicModule("Derived").DefineType("Child", TypeAttributes.Public, parent).CreateType();
         derived.Save(target);
-        var registry = AssemblyRegistry.FromFiles([target, file]);
+        var registry = Assemblies.FromFiles([target, file]);
         File.Delete(target);
         File.Delete(file);
         if (replace) WriteBase(file, "Replacement");
 
-        using var types = TypeScanner.ScanSnapshot(registry, [target]);
-        // 此时再发布另一份名册，不能改变已返回快照中尚未解析的依赖。
-        if (replace) Metadata.Scan([_dir.FullName]);
+        using var types = registry.ScanTypes([target]);
+        if (replace)
+        {
+            using var updated = registry.Update([file]).ScanTypes([file]);
+            Assert.Equal("Replacement", Assert.Single(updated).FullName);
+        }
         var child = Assert.Single(types);
         var baseType = Assert.IsAssignableFrom<Type>(child.BaseType);
         Assert.Equal("Parent", baseType.FullName);
@@ -174,11 +170,11 @@ public class TypeScannerTests : IDisposable
         var broken = Path.Combine(_dir.FullName, "bad.dll");
         File.WriteAllText(broken, "invalid");
         var problems = new List<string>();
-        using var types = TypeScanner.Scan([missing, broken, Samples.B], problems);
+        using var types = TypeScanner.ScanFiles([missing, broken, Samples.B], problems);
         Assert.Contains("SampleB.Beta", types.Select(t => t.FullName));
         Assert.Single(types.FindAll(t => t.Name == "Beta"));
         Assert.Collection(problems, p => Assert.Contains(missing, p), p => Assert.Contains(broken, p));
-        Assert.Throws<FileNotFoundException>(() => TypeScanner.Scan([missing]));
+        Assert.Throws<FileNotFoundException>(() => TypeScanner.ScanFiles([missing]));
     }
 
     [Fact]
@@ -188,7 +184,7 @@ public class TypeScannerTests : IDisposable
         File.Copy(Samples.B, file);
         void Read()
         {
-            using var types = TypeScanner.Scan([file]);
+            using var types = TypeScanner.ScanFiles([file]);
             Assert.NotEmpty(types);
             throw new InvalidOperationException("consumer failed");
         }
@@ -204,9 +200,10 @@ public class TypeScannerTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "SampleC.dll");
         File.Copy(Samples.C, file);
-        var original = Assert.Single(Metadata.Scan([_dir.FullName]));
+        var assemblies = Assemblies.Scan([_dir.FullName]);
+        var original = Assert.Single(assemblies);
         File.Copy(renamed ? Samples.B : Samples.Cv2, file, true);
-        using var types = TypeScanner.Scan([file]);
+        using var types = assemblies.ScanTypes([file]);
         Assert.NotEmpty(types);
         Assert.All(types, type =>
         {
@@ -220,9 +217,9 @@ public class TypeScannerTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
-        var next = AssemblyRegistry.FromFiles([file]).Prepare([], ["SampleB"]);
-        Assert.Throws<FileLoadException>(() => TypeScanner.ScanSnapshot(next, [file]));
-        using var types = TypeScanner.Scan([file]);
+        var next = Assemblies.FromFiles([file]).Update([], ["SampleB"]);
+        Assert.Throws<FileLoadException>(() => next.ScanTypes([file]));
+        using var types = TypeScanner.ScanFiles([file]);
         Assert.Equal("SampleB.Beta", Assert.Single(types).FullName);
     }
 
@@ -243,8 +240,8 @@ public class TypeScannerTests : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (Type[], WeakReference) Inspect()
     {
-        var registry = AssemblyRegistry.FromFiles([Samples.B, Samples.C]);
-        using var snapshot = TypeScanner.ScanSnapshot(registry, [Samples.B]);
+        var registry = Assemblies.FromFiles([Samples.B, Samples.C]);
+        using var snapshot = registry.ScanTypes([Samples.B]);
         return (snapshot.FindAll(_ => true), new WeakReference(registry.Get("SampleC")));
     }
 
@@ -253,9 +250,9 @@ public class TypeScannerTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "renamed.dll");
         File.Copy(Samples.B, file);
-        var registry = AssemblyRegistry.FromFiles([file]);
+        var registry = Assemblies.FromFiles([file]);
         File.Delete(file);
-        using var types = TypeScanner.ScanSnapshot(registry);
+        using var types = registry.ScanTypes();
         var beta = Assert.Single(types);
         Assert.Equal("SampleB.Beta", beta.FullName);
         Assert.Equal(file, types.SourceFile(beta));

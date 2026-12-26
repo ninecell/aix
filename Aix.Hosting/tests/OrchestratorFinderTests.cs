@@ -60,7 +60,7 @@ public sealed class OrchestratorFinderTests : IDisposable
 
     private static string Find(params string[] files)
     {
-        using var types = TypeScanner.Scan(files);
+        using var types = TypeScanner.ScanFiles(files);
         return OrchestratorFinder.Find(types, files.ToHashSet()).FullName!;
     }
 
@@ -69,7 +69,7 @@ public sealed class OrchestratorFinderTests : IDisposable
     {
         var file = Sample("test.App");
         var builtin = Sample("test.Builtin");
-        using var types = TypeScanner.Scan([builtin, file, file]);
+        using var types = TypeScanner.ScanFiles([builtin, file, file]);
         var entry = OrchestratorFinder.Find(types, new HashSet<string> { file });
         Assert.Equal(file, entry.Assembly.Location);
         Assert.Equal(file, types.SourceFile(entry));
@@ -84,10 +84,11 @@ public sealed class OrchestratorFinderTests : IDisposable
     {
         var file = Sample("test.App", Shape.Abstract);
         var other = Sample("test.Other");
-        var registry = AssemblyRegistry.FromFiles([file, other]);
+        var assemblies = Assemblies.FromFiles([file, other, typeof(IOrchestrator).Assembly.Location,
+            typeof(Aix.Service.Service).Assembly.Location, typeof(IService).Assembly.Location]);
         File.Delete(file);
         File.Delete(other);
-        using var types = TypeScanner.ScanSnapshot(registry);
+        using var types = assemblies.ScanTypes([file, other]);
         var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find(types, new HashSet<string> { file }));
         Assert.Contains("no IOrchestrator", e.Message);
 
@@ -101,7 +102,7 @@ public sealed class OrchestratorFinderTests : IDisposable
     {
         var file = Sample("test.App");
         var other = Sample("test.Other");
-        using var types = TypeScanner.Scan([file, other]);
+        using var types = TypeScanner.ScanFiles([file, other]);
         var candidates = new HashSet<string> { file };
         var entry = OrchestratorFinder.Find(types, candidates);
         Assert.Equal("test.App.Boot", entry.FullName);

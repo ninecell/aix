@@ -1,5 +1,3 @@
-using System.Reflection;
-using Aix.Alc;
 using Aix.Service;
 using Aix.Service.Runtime;
 
@@ -10,30 +8,32 @@ internal sealed class Reloader
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private readonly ServiceDefinition _baseline;
+    private readonly ServiceDefinition _candidate;
 
-    // 准备候选表之前就要记住原定义，不能等到投递请求时再找最新版。
-    internal Reloader(string kind)
+    private Reloader(ServiceDefinition baseline, ServiceDefinition candidate)
     {
-        _baseline = ServiceRegistry.GetDefinition(kind)
-                    ?? throw new InvalidOperationException($"Unknown service: {kind}");
-        CheckSingleton(_baseline.Descriptor);
+        _baseline = baseline;
+        _candidate = candidate;
     }
 
-    internal Task Reload(AssemblyRegistry candidate, IEnumerable<string> files, params Assembly[] shared)
+    // 只传这次改动的文件。未改动的依赖沿用该服务上次提交的版本，不回到节点启动时的版本。
+    internal static Reloader Prepare(string kind, IEnumerable<string> files)
     {
-        var kind = _baseline.Descriptor.Kind;
-        // 先核对共享契约与依赖来源，再按同一份内容发现服务。
-        var entries = files.Select(Path.GetFullPath).ToArray();
-        var plan = AssemblyPlan.FromSnapshot(candidate, entries, shared);
-        using var types = TypeScanner.ScanSnapshot(candidate, entries);
+        var baseline = ServiceRegistry.GetDefinition(kind)
+                       ?? throw new InvalidOperationException($"Unknown service: {kind}");
+        CheckSingleton(baseline.Descriptor);
+        var entry = baseline.Descriptor.AssemblyName;
+        var (assemblies, plan) = baseline.Plan.Update(entry, files);
+        using var types = assemblies.ScanTypes([assemblies.Find(entry).Dll]);
         if (!ServiceDiscovery.Discover(types).TryGetValue(kind, out var descriptor))
             throw new InvalidOperationException($"Service missing from reload candidate: {kind}");
         CheckSingleton(descriptor);
+
         // 单例换代不重新编排节点，增删服务依赖必须由节点整体处理。
         var dependencies = descriptor.Depends.ToHashSet(StringComparer.Ordinal);
-        if (dependencies.Count != descriptor.Depends.Length || !dependencies.SetEquals(_baseline.Descriptor.Depends))
+        if (dependencies.Count != descriptor.Depends.Length || !dependencies.SetEquals(baseline.Descriptor.Depends))
             throw new NotSupportedException($"Cannot change service dependencies during singleton reload: {kind}");
-        return Apply(new ServiceDefinition(descriptor, plan.ForEntry(descriptor.AssemblyName)));
+        return new Reloader(baseline, new ServiceDefinition(descriptor, plan));
     }
 
     private static void CheckSingleton(ServiceDescriptor descriptor)
@@ -43,12 +43,13 @@ internal sealed class Reloader
             throw new NotSupportedException($"Expected a business singleton: {descriptor.Kind}");
     }
 
-    private async Task Apply(ServiceDefinition definition)
+    // 服务在自己的邮箱中完成迁移和提交。准备期间若已换过版本，旧请求会被拒绝。
+    internal async Task Apply()
     {
-        var kind = definition.Descriptor.Kind;
+        var kind = _candidate.Descriptor.Kind;
         var target = ServiceRegistry.Get(new ServiceIdentity(kind, "main"));
         var tx = new Transaction();
-        var request = new ReloadRequest(_baseline, definition, tx);
+        var request = new ReloadRequest(_baseline, _candidate, tx);
         var completion = target.Request(request, Timeout + Timeout);
         try
         {

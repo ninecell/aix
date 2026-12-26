@@ -4,7 +4,7 @@ using System.Runtime.Loader;
 namespace Aix.Alc;
 
 // 一个进程一份。按环境编号登记，不能以程序集名或逻辑服务名代替实例和代次。
-public static class ContextRegistry
+internal static class ContextRegistry
 {
     internal const long DefaultId = 1;
     private static long _lastId = DefaultId;
@@ -12,9 +12,6 @@ public static class ContextRegistry
     private static readonly Dictionary<long, AssemblyContext> Registered = [];
     private static readonly Dictionary<long, Retired> History = [];
     private const int HistoryLimit = 128;
-
-    public static AssemblyContext CreateShared(string owner, string rootFile)
-        => CreateShared(owner, AssemblyPlan.FromRoot(rootFile));
 
     public static AssemblyContext CreateShared(string owner, AssemblyPlan plan, long generation = 1)
     {
@@ -98,9 +95,6 @@ public static class ContextRegistry
             return context;
         throw new InvalidOperationException($"Expected a shared context in state {state}: {id}");
     }
-
-    public static AssemblyContext CreateTemporary(string owner, string rootFile)
-        => CreateTemporary(owner, AssemblyPlan.FromRoot(rootFile));
 
     public static AssemblyContext CreateTemporary(string owner, AssemblyPlan plan)
         => Create(ContextKind.Temporary, owner, plan, 0, 0);
@@ -224,7 +218,7 @@ public static class ContextRegistry
     }
 }
 
-public sealed class ContextAccess : IDisposable
+internal sealed class ContextAccess : IDisposable
 {
     private AssemblyContext? _context;
 

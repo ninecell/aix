@@ -13,36 +13,33 @@ internal sealed class NodeAssemblies
 
     internal CommandCatalog Commands { get; }
 
-    internal NodeAssemblies(AssemblyRegistry registry, CommandCatalog commands, IReadOnlySet<string> files)
+    internal NodeAssemblies(Assemblies assemblies, CommandCatalog commands, IReadOnlySet<string> files)
     {
         Commands = commands;
-        if (Commands.Version != registry.Id) throw new InvalidOperationException("Command catalog is out of date");
+        if (Commands.Version != assemblies.Id) throw new InvalidOperationException("Command catalog is out of date");
 
         // 内置服务和编排器都要借用当前这份 Hosting，不能各自再装一份。
         ContextRegistry.MakeShared(Hosting);
         _builtin = AssemblyPlan.FromFiles([], Hosting);
-        var plan = AssemblyPlan.FromSnapshot(registry, files, Contracts());
-        _entries = registry.Entries.Values.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Identity.Name))
+        var plan = AssemblyPlan.FromSnapshot(assemblies, files, Contracts);
+        _entries = assemblies.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Identity.Name))
             .ToDictionary(m => m.Identity.Name, m => plan.ForEntry(m.Identity.Name), StringComparer.OrdinalIgnoreCase);
     }
 
     // 只借用跨环境使用的契约，不能因宿主也引用某个实现库就共享它的静态状态。
-    private static Assembly[] Contracts()
-    {
-        return
-        [
-            // TODO: 干掉这里这种手写列表的方式
-            Hosting,
-            typeof(Command).Assembly,
-            typeof(Conf.Section).Assembly,
-            typeof(Core.IService).Assembly,
-            typeof(Http.HttpRequest).Assembly,
-            typeof(Service.Service).Assembly,
-            // 业务日志使用节点配置的输出和级别，工厂与返回的接口必须一起复用。
-            typeof(Logging.LoggerFactory).Assembly,
-            typeof(Microsoft.Extensions.Logging.ILogger).Assembly
-        ];
-    }
+    private static readonly Assembly[] Contracts =
+    [
+        // TODO: 干掉这里这种手写列表的方式
+        Hosting,
+        typeof(Command).Assembly,
+        typeof(Conf.Section).Assembly,
+        typeof(Core.IService).Assembly,
+        typeof(Http.HttpRequest).Assembly,
+        typeof(Service.Service).Assembly,
+        // 业务日志使用节点配置的输出和级别，工厂与返回的接口必须一起复用。
+        typeof(Logging.LoggerFactory).Assembly,
+        typeof(Microsoft.Extensions.Logging.ILogger).Assembly
+    ];
 
     internal AssemblyPlan Get(string name)
     {

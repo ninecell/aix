@@ -6,13 +6,12 @@ namespace Aix.Alc;
 
 public partial record Metadata
 {
-    // 从给定的文件中读取程序集的基本信息
-    // 利用 PEReader 从元数据中读，并不会真正加载 Assembly 程序集
-    internal static Metadata Read(string file, bool? cache = true)
+    // 按绝对路径读取一个托管程序集。只解析文件内容，不执行代码，也不修改登记表。
+    internal static Metadata Read(string file)
     {
         file = Paths.Absolute(file);
         var bytes = File.ReadAllBytes(file);
-        using var stream = new MemoryStream(bytes, writable: false);
+        using var stream = new MemoryStream(bytes, false);
         try
         {
             using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
@@ -21,13 +20,11 @@ public partial record Metadata
             var reader = pe.GetMetadataReader();
             var def = reader.GetAssemblyDefinition();
 
-            // 卫星资源件按元数据里的原始语种字符串识别, 不看文件名(普通程序集也可能叫 XX.Resources)。
-            // 在构造 AssemblyName 之前判断: 带语种的 AssemblyName 要创建 CultureInfo, 跳过卫星件不依赖是否允许创建语种
+            // 按程序集声明的语种识别卫星资源，不能只看文件名。
             var culture = reader.GetString(def.Culture);
-            if (culture.Length > 0) throw new SatelliteAssemblyException(file, culture);
-
-            var meta = new Metadata(file, bytes, reader, def);
-            return cache == false ? meta : AddMeta(meta);
+            return culture.Length > 0
+                ? throw new SatelliteAssemblyException(file, culture)
+                : new Metadata(file, bytes, reader, def);
         }
         catch (BadImageFormatException e)
         {

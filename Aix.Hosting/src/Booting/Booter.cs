@@ -1,4 +1,7 @@
-﻿using Aix.Hosting.Builtin;
+﻿using Aix.Alc;
+using Aix.Cmd;
+using Aix.Hosting.Builtin;
+using Aix.Hosting.Orchestration;
 using Aix.Logging;
 using Serve = Aix.Service.Service;
 using Aix.Service.Messaging;
@@ -24,19 +27,30 @@ internal partial class Booter
     private string Basedir { get; }
     private string NodeName { get; }
 
-
-    // 节点的一辈子:发现服务 → 编排 → 起服务 → 挂住等停止信号 → 收尾退出
-    internal async Task<int> Run()
+    // 同步读完启动数据，等待停服的任务不必保留整份程序集集合。
+    internal Task<int> Run((Assemblies Assemblies, CommandCatalog Commands) startup)
     {
-        // 闸一开始就挂上:boot 期间来停止信号,等起完立刻收尾~
-        using var gate = new StopGate();
+        // 编排期间也要接收停止信号，等服务起完再收尾。
+        var gate = new StopGate();
+        try
+        {
+            var plan = NodeOrchestrator.Scan(Basedir, startup.Assemblies, startup.Commands);
+            var services = StartOrchestration(plan);
+            // 编排入口、依赖和启动顺序都核对通过后，才发布服务名册和工厂。
+            ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
+            NodeCommandScope.Register(plan.Assemblies);
+            return RunServices(gate, services);
+        }
+        catch
+        {
+            gate.Dispose();
+            throw;
+        }
+    }
 
-        var plan = NodeOrchestrator.Scan(Basedir);
-        var services = StartOrchestration(plan);
-        // 编排入口、依赖和启动顺序都核对通过后，才发布服务名册和工厂。
-        ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
-        NodeCommandScope.Register(plan.Assemblies);
-
+    private async Task<int> RunServices(StopGate stopGate, List<ServiceEntry> services)
+    {
+        using var gate = stopGate;
         Log.Info("starting admin console");
         var admin = (ServiceReference)Serve.New<AdminConsole>();
         await Initialize(admin, new InitRequest(), null);

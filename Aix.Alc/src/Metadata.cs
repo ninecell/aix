@@ -4,7 +4,7 @@ using System.Reflection.Metadata;
 
 namespace Aix.Alc;
 
-// 元数据和装载用的是同一份文件内容，不持有运行中的 Assembly。
+// 一个程序集的文件内容和元数据。读取和装载用同一份字节，不保存运行中的 Assembly。
 public sealed partial record Metadata
 {
     private readonly byte[] _bytes;
@@ -18,20 +18,24 @@ public sealed partial record Metadata
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
     }
 
+    // 读取时的绝对路径。文件被替换后，这份记录仍然对应原来的内容。
     public string Dll { get; }
+
+    // 编译器写入的模块版本标识，不是文件内容的校验值。
     public Guid Guid { get; }
 
     // 声明和直接引用都不可变。只有交给运行时或调用方时才创建可改的 AssemblyName。
     public AssemblyName Name => Identity.ToAssemblyName();
     internal AssemblyNameInfo Identity { get; }
+
+    // 文件里声明的直接依赖。具体用哪个版本，由装载计划决定。
     internal ImmutableArray<AssemblyNameInfo> Refs { get; }
 
+    // 每个读取者有自己的流和读取位置，不需要复制文件内容。
     internal Stream OpenStream() => new MemoryStream(_bytes, writable: false);
     internal bool SameContent(Metadata other) => _bytes.AsSpan().SequenceEqual(other._bytes);
 
-    // 登记相等 = 同一个程序集身份 + 同一份编译产物(MVID 相同)。
-    // AssemblyName 没有按内容比较的 Equals(只比引用), 身份按全名比较: 含简单名、版本、语种、公钥令牌,
-    // 不区分大小写(与名册查名同口径)
+    // 相等只比较程序集全名和模块版本标识。要确认文件内容完全相同，用 SameContent。
     public bool Equals(Metadata? other)
     {
         return other is not null
@@ -39,7 +43,6 @@ public sealed partial record Metadata
                && Guid == other.Guid;
     }
 
-    // 与 Equals 同一口径: 全名不区分大小写 + MVID
     public override int GetHashCode()
     {
         return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Identity.FullName), Guid);

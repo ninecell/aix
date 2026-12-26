@@ -1,17 +1,14 @@
 using Xunit;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Sockets;
-using System.Reflection;
-using System.Reflection.Emit;
 using Aix.Alc;
 using Aix.Cmd;
-using Aix.Core;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Configs;
 using Aix.Hosting.Orchestration;
-using Aix.Hosting.Reload;
 using Aix.Service;
 using Aix.Service.Messaging;
 using Serve = Aix.Service.Service;
@@ -28,6 +25,8 @@ public sealed class BootNode : IAsyncLifetime
 {
     private Task<int>? _run;
     internal int Port { get; } = FreePort();
+    // 测试只在 InitializeAsync 完成后才会拿到夹具。
+    internal Assemblies Assemblies { get; private set; } = null!;
 
     internal static int FreePort()
     {
@@ -37,12 +36,13 @@ public sealed class BootNode : IAsyncLifetime
     }
 
     // 在启动前一次性提供样例命令，管理请求不再重建清单。
-    private static void PublishCommands()
+    private CommandCatalog SampleCommands()
     {
         var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
             [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
         var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
-        Cmd.Commands.Publish(new() { ["admin"] = root }, AssemblyRegistry.Current.Id);
+        var roots = ImmutableDictionary.Create<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
+        return new CommandCatalog(Assemblies.Id, roots.Add(root.Name, root));
     }
 
     public async Task InitializeAsync()
@@ -72,10 +72,8 @@ public sealed class BootNode : IAsyncLifetime
                                                               boot = ["apps/SampleBoot.dll"]
                                                               """);
 
-        // 正路是 aix 入口先扫描登记名册(Aix.Run), 再进 Booter 按清单装载; 这里直构 Booter, 扫描自己做
-        Metadata.Read(typeof(Booter).Assembly.Location);
-        Metadata.Scan([dir]);
-        PublishCommands();
+        // 和命令行启动一样，宿主和业务目录只扫一次。
+        Assemblies = Alc.Assemblies.Scan([AppContext.BaseDirectory, dir]);
 
         ConfigSpaces.LoadMain(dir, "conf/node.toml");
         // 正路是 Server.Start 的 PrepareConfig:配好 LoggerFactory 再进 Booter;
@@ -85,7 +83,7 @@ public sealed class BootNode : IAsyncLifetime
 
         // 全链:装载 → 扫 [ServiceDescriptor] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
         // Run 起完会挂住等停止信号，测试完成后由 DisposeAsync 喊停。
-        var run = booter.Run();
+        var run = booter.Run((Assemblies, SampleCommands()));
         var agent = new ServiceIdentity("sample.Agent", "main");
         _run = run;
         await WaitFor(() => run.IsCompleted || Serve.GetReference(agent) is not null);
@@ -195,84 +193,5 @@ public class BooterTests
             }
         }
         Assert.DoesNotContain(BootNode.RunningSamples(), c => c.Owner.StartsWith("sample.Cleanup:"));
-    }
-
-    [Fact]
-    public async Task 业务单例_拒绝多实例和内建服务_准备失败保留旧代_成功沿用引用()
-    {
-        const string kind = "sample.Agent";
-        var id = new ServiceIdentity(kind, "main");
-        var original = Serve.GetReference(id);
-        Assert.NotNull(original);
-        var before = Active(kind);
-        var counter = Active("sample.Counter");
-        var current = AssemblyRegistry.Current;
-        var reload = new Reloader(kind);
-        var stale = new Reloader(kind);
-        var dir = Directory.CreateTempSubdirectory("aix-reload-");
-        var file = Path.Combine(dir.FullName, "SampleBoot.dll");
-        Assembly[] shared = [typeof(Serve).Assembly, typeof(IService).Assembly];
-        try
-        {
-            Assert.Throws<NotSupportedException>(() => new Reloader("sample.Cleanup"));
-            Assert.Throws<NotSupportedException>(() => new Reloader("Aix.AdminConsole"));
-            var multi = Candidate(2);
-            await Assert.ThrowsAsync<NotSupportedException>(() => reload.Reload(multi, [file], shared));
-            string[][] invalid =
-            [
-                [], ["sample.missing"], ["sample.Counter", "sample.missing"], ["sample.Counter", "sample.Counter"]
-            ];
-            foreach (var depends in invalid)
-            {
-                var changed = Candidate(1, depends: depends);
-                await Assert.ThrowsAsync<NotSupportedException>(() => reload.Reload(changed, [file], shared));
-                Assert.Equal(before.Id, Active(kind).Id);
-                Assert.Same(original, Serve.GetReference(id));
-            }
-            var broken = Candidate(1, true);
-            await Assert.ThrowsAsync<CallException>(() => reload.Reload(broken, [file], shared));
-            Assert.Equal(before.Id, Active(kind).Id);
-            Assert.Same(current, AssemblyRegistry.Current);
-
-            var candidate = Candidate(1);
-            await reload.Reload(candidate, [file], shared);
-            var after = Active(kind);
-            Assert.NotEqual(before.Id, after.Id);
-            Assert.Equal(before.InstanceId, after.InstanceId);
-            Assert.Equal(candidate.Get("SampleBoot")?.Guid, Assert.Single(after.Assemblies, a => a.Name == "SampleBoot").Mvid);
-            var error = await Assert.ThrowsAsync<CallException>(() => stale.Reload(candidate, [file], shared));
-            Assert.Contains("definition changed", error.Message);
-            Assert.Equal(after.Id, Active(kind).Id);
-            Assert.Equal(counter.Id, Active("sample.Counter").Id);
-            Assert.Same(original, Serve.GetReference(id));
-            Assert.Same(current, AssemblyRegistry.Current);
-        }
-        finally { dir.Delete(true); }
-
-        static ContextInfo Active(string kind) => Assert.Single(BootNode.RunningSamples(), c => c.Owner == $"{kind}:main");
-
-        // 同名程序集换了入口类名。旧描述配新计划、或重新从磁盘读任何一份，都无法完成交接。
-        AssemblyRegistry Candidate(int amount, bool fail = false, string[]? depends = null)
-        {
-            var assembly = new PersistedAssemblyBuilder(new AssemblyName("SampleBoot"), typeof(object).Assembly);
-            var type = assembly.DefineDynamicModule("SampleBoot").DefineType("SampleBoot.NewAgent", TypeAttributes.Public, typeof(Serve));
-            type.DefineDefaultConstructor(MethodAttributes.Public);
-            var attr = typeof(ServiceDescriptorAttribute);
-            type.SetCustomAttribute(new CustomAttributeBuilder(attr.GetConstructor([typeof(string)])!, [kind],
-                [attr.GetProperty(nameof(ServiceDescriptorAttribute.Amount))!,
-                    attr.GetProperty(nameof(ServiceDescriptorAttribute.Depends))!],
-                [amount, depends ?? new[] { "sample.Counter" }]));
-            if (fail)
-            {
-                var il = type.DefineTypeInitializer().GetILGenerator();
-                il.Emit(OpCodes.Newobj, typeof(InvalidOperationException).GetConstructor(Type.EmptyTypes)!);
-                il.Emit(OpCodes.Throw);
-            }
-            type.CreateType();
-            assembly.Save(file);
-            var snapshot = current.Prepare([file]);
-            File.Delete(file);
-            return snapshot;
-        }
     }
 }

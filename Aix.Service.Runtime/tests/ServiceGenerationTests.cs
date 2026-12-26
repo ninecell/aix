@@ -23,8 +23,8 @@ public sealed class ServiceGenerationTests
     {
         var config = new DirectoryInfo(AppContext.BaseDirectory).Name;
         var file = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", project, config, AssemblyName + ".dll"));
-        var registry = AssemblyRegistry.FromFiles([file]);
-        return AssemblyPlan.FromSnapshot(registry, [file], typeof(IService).Assembly, typeof(Service).Assembly);
+        var assemblies = Assemblies.FromFiles([file]);
+        return AssemblyPlan.FromSnapshot(assemblies, [file], typeof(IService).Assembly, typeof(Service).Assembly);
     }
 
     private static ContextInfo Active(string kind, long generation) => Assert.Single(
@@ -58,7 +58,7 @@ public sealed class ServiceGenerationTests
             var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Counter));
             var next = new ServiceDefinition(descriptor, Plan("CounterV2"));
             var cancelled = await Cancel(counter, baseline, next);
-            Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
+            Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Plan);
             Assert.Equal("7", await Add(caller, "4"));
             await AssertUnloaded(cancelled);
 
@@ -70,7 +70,7 @@ public sealed class ServiceGenerationTests
                 var pending = Add(caller, "5", "signal");
                 await queued.Task.WaitAsync(Timeout);
                 Assert.False(pending.IsCompleted);
-                Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
+                Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Plan);
                 tx.Commit();
                 Assert.True((await change)?.Ok);
                 Assert.Equal("17", await pending);
@@ -78,7 +78,7 @@ public sealed class ServiceGenerationTests
             finally { tx.Rollback(); }
 
             Assert.Same(counter, factory.GetReference(counter.Identity));
-            Assert.Same(next.Assemblies, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
+            Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             var current = Active(Counter, 3);
             Assert.Equal(original.InstanceId, current.InstanceId);
             AssertPrivateMessages(source.Id, current.Id);
@@ -91,7 +91,7 @@ public sealed class ServiceGenerationTests
             Assert.False(await failed.ReadyTask.WaitAsync(Timeout));
             var error = await Assert.ThrowsAsync<CallException>(() => attempt);
             Assert.Equal(CallException.Internal, error.Code);
-            Assert.Same(next.Assemblies, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
+            Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             Assert.Equal("21", await Add(caller, "1"));
 
             // 新版发出旧调用方不认识的回信。调用失败不意味着对方没有执行。
@@ -107,7 +107,7 @@ public sealed class ServiceGenerationTests
             await counter.Request(new InitRequest(), Timeout);
             await caller.Request(new InitRequest { Args = [counter, queued] }, Timeout);
             Assert.NotEqual(original.InstanceId, Active(Counter, 1).InstanceId);
-            Assert.Same(first, ServiceRegistry.GetDefinition(Caller)?.Assemblies);
+            Assert.Same(first, ServiceRegistry.GetDefinition(Caller)?.Plan);
             Assert.Equal("6", await Add(caller, "3"));
         }
         finally
@@ -139,7 +139,7 @@ public sealed class ServiceGenerationTests
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             tx.Commit();
             Assert.True((await change)?.Ok);
-            Assert.Same(next.Assemblies, ServiceRegistry.GetDefinition(Counter)?.Assemblies);
+            Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             Assert.Equal(original.Id, Active(Counter, 2).ReplacesId);
             Assert.Equal(ContextState.UnloadFailed, ContextRegistry.GetInfo(original.Id)?.State);
             Assert.Contains("cleanup failed", ContextRegistry.GetInfo(original.Id)?.UnloadError);

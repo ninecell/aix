@@ -3,16 +3,17 @@ using System.Reflection.Emit;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using Aix.Alc;
+using Aix.Cli.Runtime;
 using Aix.Cmd;
 using Xunit;
 
-// 这些测试共享进程级的状态(程序集名册、工作目录、环境变量、控制台流),
+// 这些测试共享进程级的状态(命令表、工作目录、环境变量、控制台流),
 // 没法隔离, 关掉 xunit 的并行, 串行跑(Alc 侧测试同一理由)
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Cli.Tests;
 
-public partial class AixTests : IDisposable
+public partial class AixTests
 {
     // MinVer 未打 tag 时也会给出 0.0.0-aix.0 这样的合法版本号
     private static readonly Regex SemVerStart = new(@"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
@@ -32,22 +33,14 @@ public partial class AixTests : IDisposable
         return dir;
     }
 
-    // 每条测试结束只清扫描名册；环境记录保留，按本次新增的编号断言。
-    public void Dispose()
-    {
-        Metadata.Clear();
-    }
-
     // 默认从测试输出目录启动，不依赖测试运行器的工作目录，也不会递归扫进整个仓库。
     private static Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args)
     {
         return RunIn(AppContext.BaseDirectory, args);
     }
 
-    // 扫描一个进程只许做一次(启动时): 每次跑之前清场, 相当于一次新的启动
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir, params string[] args)
     {
-        Metadata.Clear();
         var oldDir = Directory.GetCurrentDirectory();
         var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
@@ -1054,8 +1047,10 @@ public partial class AixTests : IDisposable
         var before = ContextIds();
         var cmd = new CommandInfo("missing", "Missing.Command", "", [new ActionInfo("Run", "", []) { Default = true }])
             { AsmName = "Missing.Command" };
-        Commands.Publish(new() { [cmd.Name] = cmd }, AssemblyRegistry.Current.Id);
-        var error = await Assert.ThrowsAsync<Exception>(() => Aix.Execute([cmd.Name]));
+        var assemblies = Assemblies.FromFiles([]);
+        var commands = Commands.Publish(new() { [cmd.Name] = cmd }, assemblies.Id);
+        var scope = new CommandScope([cmd.Name], assemblies, commands);
+        var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
         Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
         AssertNoNewContext(before);
     }
@@ -1103,7 +1098,7 @@ public partial class AixTests : IDisposable
             Assert.Equal(0, exitCode);
 
             // 前提: 业务 dll 确实扫描登记了、命令也发现了, 下面的"没装"才有意义
-            Assert.NotNull(Metadata.Get("SampleHot"));
+            Assert.Equal("SampleHot", Commands.Get("hot-demo")?.AsmName);
             Assert.Contains("hot-demo", stdout);
             AssertNoNewContext(before);
             Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
@@ -1114,7 +1109,7 @@ public partial class AixTests : IDisposable
         }
     }
 
-    // ---------- 部署目录扫描:登记侧(Metadata.Scan)查出的问题一次报全, 有问题就不启动 ----------
+    // ---------- 部署目录扫描:登记侧(Assemblies.Scan)查出的问题一次报全, 有问题就不启动 ----------
 
     [Fact]
     public async Task 运行_部署目录里有坏文件_问题一次报全不启动()
@@ -1151,7 +1146,7 @@ public partial class AixTests : IDisposable
     [Fact]
     public async Task 运行_部署目录业务dll里的违约命令_报问题不启动()
     {
-        // 问题不只有登记侧(Metadata.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约,
+        // 问题不只有登记侧(Assemblies.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约,
         // 命令发现(Discover)同样记进问题单子——一次报全(一个问题一行), 有问题就不启动: version 也不执行, 按运行错退 1
         var dir = Path.Combine(Path.GetTempPath(), "aix-brokencmd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -1178,7 +1173,7 @@ public partial class AixTests : IDisposable
     [Fact]
     public async Task 运行_部署目录里只查出一个问题_报错一行不带类型名()
     {
-        // 这条坏文件是 Aix.Alc 的 Metadata.Scan 查出的(命令发现自己查出的问题抛的是同一个类型)。
+        // 这条坏文件是 Aix.Alc 的 Assemblies.Scan 查出的(命令发现自己查出的问题抛的是同一个类型)。
         // 问题清单只有一条时也是一条问题描述: 带 aix: 前缀、不带异常类型名,不因为只有一行就变了样
         var dir = Path.Combine(Path.GetTempPath(), "aix-onedll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -1201,7 +1196,7 @@ public partial class AixTests : IDisposable
     [Fact]
     public async Task 运行_部署目录子目录里的dll递归找到()
     {
-        // 部署目录按 libs/apps 分子目录放 dll: 扫描登记(Metadata.Scan)递归列文件, 不是只看根这一层。
+        // 部署目录按 libs/apps 分子目录放 dll: 扫描登记(Assemblies.Scan)递归列文件, 不是只看根这一层。
         // 用外来的 SampleHot: exe 旁已有的 dll 拷过去会被当成部署里另带的一份, 扫描直接报错
         var dir = Path.Combine(Path.GetTempPath(), "aix-sub-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "apps"));

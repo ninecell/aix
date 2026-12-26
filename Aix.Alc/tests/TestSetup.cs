@@ -1,8 +1,7 @@
 using System.Runtime.Loader;
 using Xunit;
 
-// 这些测试共享进程级的状态(Metadata 名册/Assemblies 现役表/AppContext 全局数据),
-// 没法隔离, 关掉 xunit 的并行, 串行跑
+// 上下文登记表和 AppContext 数据由进程共享，测试串行运行。
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Alc.Tests;

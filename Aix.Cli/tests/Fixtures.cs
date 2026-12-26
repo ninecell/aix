@@ -40,6 +40,16 @@ public static class Fixtures
         }
     }
 
+    // 模拟接手启动信息后长期运行的命令。动作本身不跨 await 保存启动信息。
+    [Command("startup")]
+    internal sealed class Startup(CommandContext ctx) : Command(ctx)
+    {
+        internal static Func<CommandContext, Task<int>>? Start { get; set; }
+
+        [Action(Default = true)]
+        public Task<int> Run() => Start?.Invoke(CommandContext) ?? Task.FromResult(Error);
+    }
+
     [Command("bare")]
     public sealed class CmdBare(CommandContext ctx) : Command(ctx)
     {

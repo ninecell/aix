@@ -23,8 +23,8 @@ internal sealed class NodeCommandScope : IDisposable
             return hosting;
 
         if (_temporary is not null) throw new InvalidOperationException("Command scope already in use");
-        _temporary = ContextRegistry.CreateTemporary(command.Path, _snapshot.Get(command.AsmName));
-        return _temporary.LoadFromAssemblyName(new AssemblyName(command.AsmName));
+        _temporary = _snapshot.Get(command.AsmName).CreateContext(command.Path);
+        return _temporary.Require(command.AsmName);
     }
 
     public void Dispose() => _temporary?.Dispose();

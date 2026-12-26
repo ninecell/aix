@@ -4,7 +4,7 @@ using Aix.Core;
 namespace Aix.Service.Runtime;
 
 // 描述和装载内容来自同一次发布，创建或重启不能分别查两张版本可能不同的表。
-internal sealed record ServiceDefinition(ServiceDescriptor Descriptor, AssemblyPlan Assemblies);
+internal sealed record ServiceDefinition(ServiceDescriptor Descriptor, AssemblyPlan Plan);
 
 internal static class ServiceRegistry
 {

@@ -8,7 +8,7 @@ namespace Aix.Cli;
 /// aix 工具的启动 logo:打到控制台的字符画。支持彩色的终端上笔画(空白以外的字符)从左到右渐变着色,
 /// 每次随机挑一套渐变;笔画之间的空隙保持终端默认色。
 /// </summary>
-public static partial class Logo
+internal static partial class Logo
 {
     private const string Plain =
         """

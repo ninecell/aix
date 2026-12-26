@@ -37,6 +37,7 @@ public class AdminConsole : Service
                 Error = $"Cannot listen on admin port {config.AdminPort}: {e.Message}"
             });
         }
+
         _server = server;
         return Task.FromResult(new InitResponse(true));
     }
@@ -60,7 +61,10 @@ public class AdminConsole : Service
         return null;
     }
 
-    private Task StopServer() => _server?.Stop() ?? Task.CompletedTask;
+    private Task StopServer()
+    {
+        return _server?.Stop() ?? Task.CompletedTask;
+    }
 
     private static async Task<HttpResponse> Execute(HttpRequest request)
     {
@@ -85,8 +89,8 @@ public class AdminConsole : Service
         if (args is not { Length: > 0 } || args.Contains(null))
             return HttpResponse.Error(HttpStatusCode.BadRequest, "invalid command arguments");
 
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
         int code;
         try
         {

@@ -82,8 +82,8 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
         var (cmd, action) = found.Value;
         // 末段落到动作 = 问这一条动作的用法,给动作自己的页;否则给整条命令的页
         WriteLine(action is null
-            ? Usage.Build(cmd, Aix.ProgramName)
-            : Usage.Build(cmd, action, Aix.ProgramName));
+            ? Usage.Build(cmd, Aix.ProgramName, CommandContext.Commands)
+            : Usage.Build(cmd, action, Aix.ProgramName, CommandContext.Commands));
         return Task.FromResult(0);
     }
 

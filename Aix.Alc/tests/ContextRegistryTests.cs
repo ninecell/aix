@@ -16,8 +16,8 @@ public sealed class ContextRegistryTests
         var plan = AssemblyPlan.FromFiles([Samples.A, B]);
         using var one = ContextRegistry.CreateService("agent:1", 7, 1, plan);
         using var two = ContextRegistry.CreateService("agent:2", 8, 1, plan);
-        var a = one.Require(Samples.A);
-        var b = two.Require(Samples.A);
+        var a = one.Require("SampleA");
+        var b = two.Require("SampleA");
         Assert.NotSame(a, b);
         Assert.NotSame(Beta(a), Beta(b));
         Assert.Same(one.LoadContext, AssemblyLoadContext.GetLoadContext(Beta(a)));
@@ -33,9 +33,9 @@ public sealed class ContextRegistryTests
     public void 显式共享返回同一实例_释放借用前不退役提供方()
     {
         using var host = ContextRegistry.CreateShared("host", AssemblyPlan.FromFiles([B]));
-        var shared = host.Require(B);
+        var shared = host.Require("SampleB");
         using var service = ContextRegistry.CreateService("agent", 1, 1, AssemblyPlan.FromFiles([Samples.A], shared));
-        Assert.Same(shared, Beta(service.Require(Samples.A)));
+        Assert.Same(shared, Beta(service.Require("SampleA")));
         Assert.Null(service.Get("SampleB"));
         Assert.Contains(ContextRegistry.GetInfo(service.Id)!.Assemblies,
             a => a.Name == "SampleB" && a.SourceId == host.Id);
@@ -61,8 +61,8 @@ public sealed class ContextRegistryTests
             using var next = ContextRegistry.CreateService("same", 1, 2, AssemblyPlan.FromFiles([path]));
             File.Delete(path);
             Assert.NotEqual(old.Id, next.Id);
-            Assert.Equal("gamma", Gamma(old.Require(path)));
-            Assert.Equal("gamma-v2", Gamma(next.Require(path)));
+            Assert.Equal("gamma", Gamma(old.RequireFile(path)));
+            Assert.Equal("gamma-v2", Gamma(next.RequireFile(path)));
             Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([Samples.C, Samples.Cv2]));
         }
         finally { dir.Delete(true); }
@@ -78,22 +78,24 @@ public sealed class ContextRegistryTests
             var dependency = Path.Combine(dir.FullName, "SampleC.dll");
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
-            var registry = AssemblyRegistry.FromFiles([root, dependency]);
+            var registry = Assemblies.FromFiles([root, dependency]);
             var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = ContextRegistry.CreateService("login", 1, 1, plan);
-            var caller = old.Require(root);
+            var caller = old.Require("Caller");
 
             File.Copy(Samples.Cv2, dependency, true);
             Assert.Null(old.Get("SampleC"));
             Assert.True(plan.IsPrivate("SampleC"));
-            var candidate = registry.Prepare([dependency]);
+            var candidate = registry.Update([dependency]);
             Assert.Same(registry.Get("Caller"), candidate.Get("Caller"));
             Assert.NotSame(registry.Get("SampleC"), candidate.Get("SampleC"));
+            Assert.Same(registry.Get("SampleC"), Assert.Single(registry.Dependencies("Caller")));
+            Assert.Same(candidate.Get("SampleC"), Assert.Single(candidate.Dependencies("Caller")));
             File.Delete(root);
             File.Delete(dependency);
             using var next = ContextRegistry.CreateService("login", 1, 2,
                 AssemblyPlan.FromSnapshot(candidate, [root]));
-            Assert.Equal("gamma-v2", Call(next.Require(root)));
+            Assert.Equal("gamma-v2", Call(next.Require("Caller")));
             Assert.Null(old.Get("SampleC"));
             Assert.Equal("gamma", Call(caller));
             Assert.NotSame(next.Get("SampleC"), old.Get("SampleC"));
@@ -112,11 +114,11 @@ public sealed class ContextRegistryTests
         {
             var root = Path.Combine(dir.FullName, "Caller.dll");
             WriteCaller(root);
-            var first = AssemblyRegistry.FromFiles([root, Samples.C]);
+            var first = Assemblies.FromFiles([root, Samples.C]);
             using var source = ContextRegistry.CreateShared("contract", AssemblyPlan.FromSnapshot(first, [Samples.C]));
-            var shared = source.Require(Samples.C);
+            var shared = source.Require("SampleC");
             var plan = AssemblyPlan.FromSnapshot(first, [root], shared);
-            var next = first.Prepare([Samples.Cv2]);
+            var next = first.Update([Samples.Cv2]);
             Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(next, [root], shared));
             using var old = ContextRegistry.CreateTemporary("old", plan);
             Assert.Same(shared, old.LoadFromAssemblyName(shared.GetName()));
@@ -128,7 +130,7 @@ public sealed class ContextRegistryTests
     private static void WriteCaller(string path)
     {
         using var source = ContextRegistry.CreateTemporary("emit", AssemblyPlan.FromFiles([Samples.C]));
-        var gamma = source.Require(Samples.C).GetType("SampleC.Gamma", true)!;
+        var gamma = source.Require("SampleC").GetType("SampleC.Gamma", true)!;
         var builder = new PersistedAssemblyBuilder(new AssemblyName("Caller"), typeof(object).Assembly);
         var type = builder.DefineDynamicModule("Caller").DefineType("Caller", TypeAttributes.Public);
         var method = type.DefineMethod("Call", MethodAttributes.Public | MethodAttributes.Static, typeof(string), Type.EmptyTypes);
@@ -144,12 +146,12 @@ public sealed class ContextRegistryTests
     public void 访问期间允许读取_最后一个访问结束才卸载()
     {
         using var context = ContextRegistry.CreateTemporary("test", AssemblyPlan.FromFiles([Samples.C]));
-        var assembly = context.Require(Samples.C);
+        var assembly = context.Require("SampleC");
         using var access = ContextRegistry.Acquire(context.Id);
         context.Dispose();
         Assert.Same(assembly, access.Get("SampleC"));
         Assert.Equal(1, ContextRegistry.GetInfo(context.Id)!.ActiveAccesses);
-        Assert.Throws<ObjectDisposedException>(() => context.Require(Samples.C));
+        Assert.Throws<ObjectDisposedException>(() => context.Require("SampleC"));
         access.Dispose();
         access.Dispose();
         Assert.Throws<ObjectDisposedException>(() => access.Get("SampleC"));
@@ -177,7 +179,7 @@ public sealed class ContextRegistryTests
     private static (ContextInfo, WeakReference[]) Retire()
     {
         using var context = ContextRegistry.CreateTemporary("test", AssemblyPlan.FromFiles([Samples.A, B]));
-        var a = context.Require(Samples.A);
+        var a = context.Require("SampleA");
         var b = Beta(a);
         return (ContextRegistry.GetInfo(context.Id)!, [new(context.LoadContext), new(a), new(b)]);
     }
@@ -201,10 +203,10 @@ public sealed class ContextRegistryTests
     private static (AssemblyPlan, long, WeakReference[]) RetireShared()
     {
         using var host = ContextRegistry.CreateShared("host", AssemblyPlan.FromFiles([B]));
-        var shared = host.Require(B);
+        var shared = host.Require("SampleB");
         var plan = AssemblyPlan.FromFiles([Samples.A], shared);
         using var service = ContextRegistry.CreateService("agent", 10, 1, plan);
-        var root = service.Require(Samples.A);
+        var root = service.Require("SampleA");
         var refs = new[] { new WeakReference(host.LoadContext), new WeakReference(shared) };
         host.Dispose();
         Assert.Same(shared, Beta(root));
@@ -217,9 +219,10 @@ public sealed class ContextRegistryTests
         var all = AssemblyPlan.FromFiles([Samples.A, B, Samples.C]);
         using var one = ContextRegistry.CreateService("agent", 7, 1, all.ForEntry("SampleA"));
         using var two = ContextRegistry.CreateService("chat", 8, 1, all.ForEntry("SampleC"));
-        Assert.Equal("gamma", Gamma(two.Require(Samples.C)));
-        Assert.NotNull(Beta(one.Require(Samples.A)));
-        Assert.Throws<FileLoadException>(() => one.Require(Samples.C));
+        Assert.Equal("gamma", Gamma(two.Require("SampleC")));
+        Assert.NotNull(Beta(one.Require("SampleA")));
+        Assert.Throws<FileLoadException>(() => one.Require("SampleC"));
+        Assert.Throws<FileLoadException>(() => one.RequireFile(Samples.C));
         Assert.Throws<FileLoadException>(() => one.LoadFromAssemblyName(new AssemblyName("SampleC")));
         Assert.Throws<FileLoadException>(() => two.LoadFromAssemblyName(typeof(ContextRegistryTests).Assembly.GetName()));
     }
@@ -227,26 +230,21 @@ public sealed class ContextRegistryTests
     [Fact]
     public void 清单列出的共享依赖只绑定原实例_不能再作为私有入口()
     {
-        Metadata.Clear();
-        try
-        {
-            Metadata.Scan([Path.GetDirectoryName(Samples.A)!]);
-            using var host = ContextRegistry.CreateShared("contracts", B);
-            var shared = host.Require(B);
-            var plan = AssemblyPlan.FromRoots([Samples.A, B], shared);
-            using var child = ContextRegistry.CreateTemporary("job", plan.ForEntry("SampleA"));
-            Assert.Same(shared, Beta(child.Require(Samples.A)));
-            Assert.Null(child.Get("SampleB"));
-            Assert.Throws<FileLoadException>(() => plan.ForEntry("SampleB"));
-        }
-        finally { Metadata.Clear(); }
+        var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
+        using var host = ContextRegistry.CreateShared("contracts", AssemblyPlan.FromSnapshot(assemblies, [B]));
+        var shared = host.Require("SampleB");
+        var plan = AssemblyPlan.FromSnapshot(assemblies, [Samples.A, B], shared);
+        using var child = ContextRegistry.CreateTemporary("job", plan.ForEntry("SampleA"));
+        Assert.Same(shared, Beta(child.Require("SampleA")));
+        Assert.Null(child.Get("SampleB"));
+        Assert.Throws<FileLoadException>(() => plan.ForEntry("SampleB"));
     }
 
     [Fact]
     public async Task 并发加载同一入口只绑定一次()
     {
         using var context = ContextRegistry.CreateService("parallel", 2, 1, AssemblyPlan.FromFiles([Samples.C]));
-        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => context.Require(Samples.C))));
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => context.Require("SampleC"))));
         Assert.All(results, a => Assert.Same(results[0], a));
         Assert.Single(context.LoadContext.Assemblies);
     }

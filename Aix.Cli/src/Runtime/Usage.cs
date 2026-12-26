@@ -8,11 +8,13 @@ namespace Aix.Cli.Runtime;
 // 程序名(Usage 行与 Options 节头里 command path 前面那个词)由调用方给:本类库不认死是哪个程序
 internal static class Usage
 {
-    public static string Build(CommandInfo cmd, string program)
+    public static string Build(CommandInfo cmd, string program,
+        IReadOnlyDictionary<string, CommandInfo>? commands = null)
     {
+        var path = PathForUsage(cmd, commands);
         var def = cmd.Actions.FirstOrDefault(a => a.Default);
         var named = cmd.Actions.Where(a => !a.Default).ToArray();
-        var lines = CommandSyntax(cmd, program, def, named);
+        var lines = CommandSyntax(cmd, $"Usage: {program} {path}", def, named);
 
         if (cmd.Desc != "") lines.Add(cmd.Desc);
         // 默认动作没有动作词；混合节点单列说明，独占叶节点则沿用命令摘要的位置。
@@ -50,7 +52,7 @@ internal static class Usage
             lines.Add(null);
             lines.Add(cmd.Actions.Count == 1
                 ? "Options:"
-                : $"Options for '{program} {ActionPath(cmd, a)}':");
+                : $"Options for '{program} {ActionPath(path, a)}':");
             lines.AddRange(OptionLines(a));
         }
 
@@ -59,9 +61,11 @@ internal static class Usage
 
     // 一条动作的用法页:help <command> <action> 的产出(如 aix help server start)。整页只说这一个动作:
     // Usage 行直接落到动作,选项节不带 "for ..." 前缀
-    public static string Build(CommandInfo cmd, ActionInfo action, string program)
+    public static string Build(CommandInfo cmd, ActionInfo action, string program,
+        IReadOnlyDictionary<string, CommandInfo>? commands = null)
     {
-        var lines = new List<string?> { $"Usage: {program} {ActionPath(cmd, action)} {TailSyntax(action.Raw)}" };
+        var path = PathForUsage(cmd, commands);
+        var lines = new List<string?> { $"Usage: {program} {ActionPath(path, action)} {TailSyntax(action.Raw)}" };
         if (action.Desc != "") lines.Add(action.Desc);
 
         if (action.Args.Count <= 0) return string.Join(Environment.NewLine, lines);
@@ -72,20 +76,19 @@ internal static class Usage
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static string ActionPath(CommandInfo cmd, ActionInfo action) =>
-        action.Default ? PathForUsage(cmd) : $"{PathForUsage(cmd)} {action.Name}";
+    private static string ActionPath(string path, ActionInfo action) =>
+        action.Default ? path : $"{path} {action.Name}";
 
-    private static string PathForUsage(CommandInfo cmd)
+    private static string PathForUsage(CommandInfo cmd, IReadOnlyDictionary<string, CommandInfo>? commands)
     {
         var space = cmd.Path.IndexOf(' ');
-        if (space < 0 || Cmd.Commands.Get(cmd.Path[..space]) is not { ForwardChildren: true } root)
+        if (space < 0 || commands?.GetValueOrDefault(cmd.Path[..space]) is not { ForwardChildren: true } root)
             return cmd.Path;
         return $"{root.Name} --node=<node>{cmd.Path[space..]}";
     }
 
-    private static List<string?> CommandSyntax(CommandInfo cmd, string program, ActionInfo? def, ActionInfo[] named)
+    private static List<string?> CommandSyntax(CommandInfo cmd, string prefix, ActionInfo? def, ActionInfo[] named)
     {
-        var prefix = $"Usage: {program} {PathForUsage(cmd)}";
         var lines = new List<string?>();
         if (def is not null) lines.Add($"{prefix} {TailSyntax(def.Raw)}");
         // 子命令可能还有下一级、动作或原样尾参；不能用本层的动作语法描述它。

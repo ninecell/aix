@@ -42,17 +42,25 @@ public sealed class AssemblyContext : IDisposable
     }
 
     public long Id => Info.Id;
-    public ContextKind Kind => Info.Kind;
+    internal ContextKind Kind => Info.Kind;
     internal AssemblyLoadContext LoadContext => _loader ?? throw new ObjectDisposedException(nameof(AssemblyContext));
 
-    public Assembly Require(string file)
+    // 按程序集简单名加载。重复调用返回这个环境已经使用的实例。
+    public Assembly Require(string name)
+    {
+        using var access = Acquire();
+        var plan = _plan!;
+        return plan.LoadExplicit(LoadContext, plan.RequireName(name));
+    }
+
+    internal Assembly RequireFile(string file)
     {
         using var access = Acquire();
         var plan = _plan!;
         return plan.LoadExplicit(LoadContext, plan.RequireFile(file));
     }
 
-    public Assembly LoadFromAssemblyName(AssemblyName name)
+    internal Assembly LoadFromAssemblyName(AssemblyName name)
     {
         using var access = Acquire();
         return _plan!.LoadExplicit(LoadContext, name);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Xunit;
 
 namespace Aix.Cmd.Tests;
@@ -50,5 +51,22 @@ public class CommandContextTests
         if (ctx.Commands is IDictionary<string, CommandInfo> dictionary)
             Assert.Throws<NotSupportedException>(() => dictionary.Remove("Server"));
         Assert.Same(root, ctx.Commands["server"]);
+    }
+
+    [Fact]
+    public void 启动信息_只交给本次调用一次()
+    {
+        var assemblies = new object();
+        var catalog = new CommandCatalog(Guid.NewGuid(), ImmutableDictionary<string, CommandInfo>.Empty);
+        var ctx = new CommandContext([], assemblies, catalog);
+
+        Assert.Throws<InvalidOperationException>(() => ctx.TakeStartup<string>());
+        var startup = ctx.TakeStartup<object>();
+        Assert.Same(assemblies, startup.Assemblies);
+        Assert.Same(catalog, startup.Commands);
+        Assert.Same(catalog.Roots, ctx.Commands);
+        Assert.Throws<InvalidOperationException>(() => ctx.TakeStartup<object>());
+        Assert.Throws<InvalidOperationException>(() => ctx.StartupAssemblies<object>());
+        Assert.Throws<InvalidOperationException>(() => new CommandContext([]).TakeStartup<object>());
     }
 }

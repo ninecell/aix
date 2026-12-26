@@ -1,4 +1,3 @@
-using Aix.Alc;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -84,7 +83,6 @@ public class BuildPathTests
         {
             Environment.SetEnvironmentVariable("PATH", path);
             Console.SetError(error);
-            Metadata.Clear();
             Assert.Equal(exitCode, await Aix.Main(["build"]));
             Assert.Equal(diagnostic is null ? "" : diagnostic + Environment.NewLine, error.ToString());
         }
@@ -107,7 +105,6 @@ public class BuildPathTests
         finally
         {
             Environment.CurrentDirectory = previousDir;
-            Metadata.Clear();
             source.Delete(true);
         }
     }

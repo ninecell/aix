@@ -4,31 +4,25 @@ using System.Reflection;
 namespace Aix.Alc;
 
 // 只读程序集的类型声明，不执行代码。扫描成功后由返回的快照负责释放元数据上下文。
-public static class TypeScanner
+internal static class TypeScanner
 {
-    // 省略 files 时扫描整份名册，传入空集合则不扫描任何文件。
-    // 默认遇错即停；传入 problems 时跳过读不出的文件，由调用方汇总报告。
-    public static TypeSnapshot Scan(IEnumerable<string>? files = null, List<string>? problems = null)
-    {
-        return ScanFiles(AssemblyRegistry.Current, files, problems, true);
-    }
+    // 独立检查文件时，显式给出的路径可以不属于任何集合。
+    internal static TypeSnapshot ScanFiles(IEnumerable<string> files, List<string>? problems = null) =>
+        ScanCore(new Assemblies([]), files, problems, true);
 
-    // 固定这次扫描用的名册，之后查询基类和注解时也从同一份名册解析依赖。
-    public static TypeSnapshot ScanSnapshot(AssemblyRegistry registry, IEnumerable<string>? files = null,
-        List<string>? problems = null)
-    {
-        return ScanFiles(registry, files, problems, false);
-    }
+    // 指定集合后，只从该版本读取入口和依赖，不从磁盘补回已移除的文件。
+    internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems = null) =>
+        ScanCore(assemblies, files, problems, false);
 
-    private static TypeSnapshot ScanFiles(AssemblyRegistry registry, IEnumerable<string>? files,
+    private static TypeSnapshot ScanCore(Assemblies assemblies, IEnumerable<string>? files,
         List<string>? problems, bool allowUnregistered)
     {
-        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(assemblies);
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var targets = files is null
-            ? registry.Entries.Values.Select(m => m.Dll).ToArray()
+            ? assemblies.Select(m => m.Dll).ToArray()
             : files.Select(Path.GetFullPath).Distinct(comparer).ToArray();
-        var resolver = new AssemblyResolver(registry, allowUnregistered ? targets : null, comparer);
+        var resolver = new AssemblyResolver(assemblies, allowUnregistered ? targets : null, comparer);
         var context = new MetadataLoadContext(resolver);
         try
         {
@@ -65,24 +59,28 @@ public static class TypeScanner
     // 已登记的依赖按程序集内部名称查找，文件名不一定与它相同。
     internal sealed class AssemblyResolver : MetadataAssemblyResolver, IDisposable
     {
-        private AssemblyRegistry? _registry;
-        private AssemblyRegistry Registry => _registry ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+        private Assemblies? _assemblies;
+        private Assemblies Snapshot => _assemblies ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
         private readonly bool _allowUnregistered;
         private readonly PathAssemblyResolver _fallback;
         private readonly Dictionary<Metadata, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
         internal ConcurrentDictionary<Assembly, string> Sources { get; } = new(ReferenceEqualityComparer.Instance);
 
-        internal AssemblyResolver(AssemblyRegistry registry, string[]? files, StringComparer comparer)
+        internal AssemblyResolver(Assemblies assemblies, string[]? files, StringComparer comparer)
         {
-            _registry = registry;
+            _assemblies = assemblies;
             _allowUnregistered = files is not null;
-            var paths = Defaults.FrameworkAssemblies().Concat(files ?? []).Where(file => registry.GetByFile(file) is null);
+            // 启动器名单还包含应用依赖。按版本扫描时，不能从名单里找回已删除的业务文件。
+            var defaults = Defaults.FrameworkAssemblies();
+            var paths = files is null
+                ? defaults.Where(path => AssemblyPlan.IsDefault(Path.GetFileNameWithoutExtension(path)))
+                : defaults.Concat(files);
             _fallback = new PathAssemblyResolver(paths.Distinct(comparer));
         }
 
         public override Assembly? Resolve(MetadataLoadContext context, AssemblyName assemblyName)
         {
-            if (assemblyName.Name is { } name && Registry.Get(name) is { } meta)
+            if (assemblyName.Name is { } name && Snapshot.Get(name) is { } meta)
                 return Load(context, meta);
 
             var assembly = _fallback.Resolve(context, assemblyName);
@@ -92,7 +90,7 @@ public static class TypeScanner
 
         internal Assembly Load(MetadataLoadContext context, string file)
         {
-            if (Registry.GetByFile(file) is { } meta) return Load(context, meta);
+            if (Snapshot.GetByFile(file) is { } meta) return Load(context, meta);
             if (!_allowUnregistered) throw new FileLoadException($"Assembly not registered: {file}");
 
             var assembly = context.LoadFromAssemblyPath(file);
@@ -103,7 +101,7 @@ public static class TypeScanner
         // 外部可能还留着扫描出来的 Type，不能让它经由解析器保留整张登记表。
         public void Dispose()
         {
-            _registry = null;
+            _assemblies = null;
             _loaded.Clear();
             Sources.Clear();
         }

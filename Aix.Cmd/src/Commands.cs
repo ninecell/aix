@@ -19,9 +19,11 @@ public static class Commands
         return All.GetValueOrDefault(name);
     }
 
-    internal static void Publish(Dictionary<string, CommandInfo> roots, Guid version)
+    internal static CommandCatalog Publish(Dictionary<string, CommandInfo> roots, Guid version)
     {
         var commands = roots.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase);
-        Volatile.Write(ref _current, new CommandCatalog(version, commands));
+        var catalog = new CommandCatalog(version, commands);
+        Volatile.Write(ref _current, catalog);
+        return catalog;
     }
 }

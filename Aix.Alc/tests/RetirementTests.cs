@@ -19,7 +19,7 @@ public sealed class RetirementTests
     private static (long Id, WeakReference[] References) LoadDuringUnload()
     {
         using var context = ContextRegistry.CreateTemporary("late-cleanup", AssemblyPlan.FromFiles([Samples.A, Samples.B]));
-        var root = context.Require(Samples.A);
+        var root = context.Require("SampleA");
         var loader = context.LoadContext;
         var type = root.GetType("SampleA.Alpha", true)!;
         var instance = Activator.CreateInstance(type);
@@ -64,9 +64,9 @@ public sealed class RetirementTests
     private static (long Child, long Source, WeakReference[] References) FailOnLastAccess(Action laterCallback)
     {
         var source = ContextRegistry.CreateShared("retry", AssemblyPlan.FromFiles([Samples.B]));
-        var shared = source.Require(Samples.B);
+        var shared = source.Require("SampleB");
         var child = ContextRegistry.CreateTemporary("retry-child", AssemblyPlan.FromFiles([Samples.A], shared));
-        var root = child.Require(Samples.A);
+        var root = child.Require("SampleA");
         var loader = child.LoadContext;
         loader.Unloading += _ => throw new InvalidOperationException("unload callback failed");
         loader.Unloading += _ => laterCallback();
@@ -90,7 +90,7 @@ public sealed class RetirementTests
     private static (long Id, WeakReference[] References) UnloadDirectly(bool throws)
     {
         using var context = ContextRegistry.CreateTemporary("direct", AssemblyPlan.FromFiles([Samples.C]));
-        var assembly = context.Require(Samples.C);
+        var assembly = context.Require("SampleC");
         var loader = AssemblyLoadContext.GetLoadContext(assembly)!;
         if (throws)
         {
@@ -133,8 +133,8 @@ public sealed class RetirementTests
     private static (long Id, object Holder, WeakReference[] References) Retire(bool holdLoader)
     {
         using var context = ContextRegistry.CreateTemporary("held", AssemblyPlan.FromFiles([Samples.A, Samples.B]));
-        var root = context.Require(Samples.A);
-        var dependency = context.Require(Samples.B);
+        var root = context.Require("SampleA");
+        var dependency = context.Require("SampleB");
         var loader = context.LoadContext;
         return (context.Id, holdLoader ? loader : dependency, [new(loader, true), new(root, true), new(dependency, true)]);
     }
@@ -147,7 +147,7 @@ public sealed class RetirementTests
         var plan = AssemblyPlan.FromFiles([Samples.C]);
         using var source = ContextRegistry.CreateShared("identity", plan);
         using var child = ContextRegistry.CreateTemporary("identity-child",
-            shared ? AssemblyPlan.FromFiles([], source.Require(Samples.C)) : plan);
+            shared ? AssemblyPlan.FromFiles([], source.Require("SampleC")) : plan);
         var mismatch = new AssemblyName("SampleC, PublicKeyToken=1122334455667788");
         Assert.Throws<FileLoadException>(() => child.LoadFromAssemblyName(mismatch));
         var valid = child.LoadFromAssemblyName(new AssemblyName("SampleC"));
@@ -168,11 +168,11 @@ public sealed class RetirementTests
         Assert.Throws<InvalidOperationException>(() => ContextRegistry.PromoteShared(cancelled.Id));
         Assert.Equal(ContextState.Active, Info(active.Id).State);
 
-        var oldAssembly = active.Require(Samples.C);
+        var oldAssembly = active.Require("SampleC");
         var oldPlan = AssemblyPlan.FromFiles([], oldAssembly);
         using var old = ContextRegistry.CreateService("old", 1, 1, oldPlan);
         using var candidate = ContextRegistry.CreateSharedCandidate(active.Id, nextPlan, 2);
-        var nextAssembly = candidate.Require(Samples.Cv2);
+        var nextAssembly = candidate.Require("SampleC");
         using var next = ContextRegistry.CreateTemporary("next", AssemblyPlan.FromFiles([], nextAssembly));
         Assert.Equal(ContextState.Candidate, Info(candidate.Id).State);
         Assert.Equal(active.Id, Info(candidate.Id).ReplacesId);
