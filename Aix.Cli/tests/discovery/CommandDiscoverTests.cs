@@ -9,9 +9,9 @@ using Xunit;
 namespace Aix.Cli.Tests;
 
 // 合法夹具与执行测试共用，违约夹具只存在独立的 SampleBroken.dll；两者都分别走 metadata 与真实 Type。
-public class DiscoverTests
+public class CommandDiscoverTests
 {
-    private static Assembly TestAsm => typeof(DiscoverTests).Assembly;
+    private static Assembly TestAsm => typeof(CommandDiscoverTests).Assembly;
 
     private static string TestAsmName => TestAsm.GetName().Name!;
 
@@ -51,15 +51,15 @@ public class DiscoverTests
         string? path = null)
     {
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
-        return Scan(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
+        return Collect(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
     }
 
-    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Scan(
+    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Collect(
         IEnumerable<Type> types)
     {
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
-        Discover.Scan(types, commands, problems);
+        CommandDiscover.Collect(types, commands, problems);
         return (commands, problems);
     }
 
@@ -72,7 +72,7 @@ public class DiscoverTests
     // 合法夹具建好的根表(子命令住父节点的 Children 里,不在根表里)
     private static Dictionary<string, CommandInfo> Roots()
     {
-        return Discover.BuildTree(ScanMetadata().Commands);
+        return CommandDiscover.BuildTree(ScanMetadata().Commands);
     }
 
     // 整棵树摊平成行(根按名字序,子命令跟在父后面),每行 = 路径/类/程序集/描述/是否开放扩展/动作表:两份产出逐行比
@@ -178,7 +178,7 @@ public class DiscoverTests
         Assert.True(build.Default);
         Assert.False(build.Raw);
         Assert.Equal(["configuration", "noRestore", "property", "target"], build.Args.Select(a => a.Name));
-        Assert.Equal(build.Args, Assert.Single(Discover.Resolve(typeof(Builtin.Build))!.Actions).Args.ToArray());
+        Assert.Equal(build.Args, Assert.Single(CommandDiscover.Resolve(typeof(Builtin.Build))!.Actions).Args.ToArray());
     }
 
     private sealed class RawVarArgs
@@ -355,7 +355,7 @@ public class DiscoverTests
     private static void WithBrokenAssembly(Action<Assembly> check)
     {
         // 仅按需装进可卸载上下文，共用 Default 中的 Aix.Cmd，不污染后续 CLI 启动。
-        var context = new AssemblyLoadContext("DiscoverTests.SampleBroken", true);
+        var context = new AssemblyLoadContext("CommandDiscoverTests.SampleBroken", true);
         try
         {
             check(context.LoadFromAssemblyPath(BrokenSample.DllPath));
@@ -377,7 +377,7 @@ public class DiscoverTests
     {
         // exe 自己 dll 里的命令走真实 Type,部署目录里的命令走 metadata:两条路读同一个 dll,产出必须一样,
         // 不然同一个命令在树里就是两套形状
-        var (realCommands, realProblems) = Scan(assembly.GetTypes());
+        var (realCommands, realProblems) = Collect(assembly.GetTypes());
         var (metaCommands, metaProblems) = ScanMetadata(assembly.Location);
 
         Assert.Equal(metaProblems.OrderBy(p => p, StringComparer.Ordinal),
@@ -385,7 +385,7 @@ public class DiscoverTests
         Assert.Equal(metaCommands.Keys.OrderBy(k => k, StringComparer.Ordinal),
             realCommands.Keys.OrderBy(k => k, StringComparer.Ordinal));
         // CommandInfo 是引用语义(Equals 比的是身份三件,不比正文):两份产出摊平成行逐行比
-        Assert.Equal(Dump(Discover.BuildTree(metaCommands)), Dump(Discover.BuildTree(realCommands)));
+        Assert.Equal(Dump(CommandDiscover.BuildTree(metaCommands)), Dump(CommandDiscover.BuildTree(realCommands)));
     }
 
     [Fact]
@@ -397,7 +397,7 @@ public class DiscoverTests
         var commands = new Dictionary<string, CommandDeclaration> { [first.Classname] = first };
         var problems = new List<string>();
 
-        Discover.Scan([typeof(Fixtures.CmdFull)], commands, problems);
+        CommandDiscover.Collect([typeof(Fixtures.CmdFull)], commands, problems);
 
         var problem = Assert.Single(problems);
         Assert.Equal(
@@ -419,7 +419,7 @@ public class DiscoverTests
         var dependency = assembly.GetReferencedAssemblies().Single(a => a.Name == "Aix.Cmd");
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool("Aix.Cmd.dll")));
         var missing = Assert.Throws<FileNotFoundException>(() => mlc.LoadFromAssemblyName(dependency));
-        var (commands, problems) = Scan(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
+        var (commands, problems) = Collect(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
         Assert.Empty(commands);
 
         // 读取命令特性或解析基类需要 Aix.Cmd 的类型各报一行（包括没有标注特性的派生上下文）。
@@ -441,7 +441,7 @@ public class DiscoverTests
         Assert.Equal(a, b);
         Assert.Equal(a.GetHashCode(), b.GetHashCode());
 
-        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错,见 Discover.MergeRoots);名字、类名同理
+        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错,见 CommandDiscover.Merge);名字、类名同理
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.A", "", []) { AsmName = "other" });
         Assert.NotEqual(a, new CommandInfo("demo2", "Ns.A", "", []) { AsmName = "aix" });
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.B", "", []) { AsmName = "aix" });
@@ -462,7 +462,7 @@ public class DiscoverTests
         foreach (var (name, problem) in BrokenSample.Contracts)
         {
             var type = assembly.GetType(name, true)!;
-            var e = Assert.Throws<ContractException>(() => Discover.Resolve(type));
+            var e = Assert.Throws<ContractException>(() => CommandDiscover.Resolve(type));
             Assert.Equal(problem, e.Message);
         }
     }

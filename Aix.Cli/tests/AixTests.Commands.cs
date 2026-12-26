@@ -80,7 +80,7 @@ public partial class AixTests
     public async Task 新清单发布后_已有清单只能搭配原来的程序集执行()
     {
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
-        var commands = Discover.Publish(first);
+        var commands = CommandDiscover.Scan(first);
         var second = Assemblies.FromFiles([]);
         Commands.Publish(new(), second.Id);
 

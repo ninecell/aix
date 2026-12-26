@@ -25,8 +25,8 @@ public class BuildTreeTests
             ["Ns.A"] = Node("alpha", "Ns.A", "Ns.Root", new ActionInfo("Run", "", []))
         };
 
-        var first = Discover.BuildTree(nodes)["GROUP"];
-        var second = Discover.BuildTree(nodes)["group"];
+        var first = CommandDiscover.BuildTree(nodes)["GROUP"];
+        var second = CommandDiscover.BuildTree(nodes)["group"];
         Assert.NotSame(first, second);
         Assert.Equal(["A", "Z"], actions.Select(a => a.Name));
         actions.Clear();
@@ -46,7 +46,7 @@ public class BuildTreeTests
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         // 两个类都报出来、按类名排好:只报一个看不出跟谁撞了;顺序是程序定死的,全文逐字断言
         Assert.Equal("duplicate command 'demo' found in Ns.A and Ns.B", e.Message);
     }
@@ -58,7 +58,7 @@ public class BuildTreeTests
         {
             ["Ns.A"] = Node("demo", "Ns.A", "Ns.Missing")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Contains("'Ns.Missing' is not a scanned command", e.Message);
     }
 
@@ -70,7 +70,7 @@ public class BuildTreeTests
             ["Ns.A"] = Node("a", "Ns.A", "Ns.B", new ActionInfo("Run", "", [])),
             ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         // 环里的类名排好再报,全文逐字断言
         Assert.Equal("command parent cycle involving: Ns.A, Ns.B", e.Message);
     }
@@ -84,7 +84,7 @@ public class BuildTreeTests
             ["Ns.A"] = Node("x", "Ns.A", "Ns.Group"),
             ["Ns.B"] = Node("x", "Ns.B", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         // 两个类都报出来、按类名排好:挂在同一个开放扩展的父命令下的子命令常来自不同程序集,只报一个看不出是哪两份
         Assert.Equal("duplicate sub command 'x' under 'demo' found in Ns.A and Ns.B", e.Message);
     }
@@ -99,7 +99,7 @@ public class BuildTreeTests
             ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", [])),
             ["Ns.A"] = Node("demo", "Ns.A", null, new ActionInfo("Run", "", []))
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("duplicate command 'Demo' found in Ns.A and Ns.B", e.Message);
     }
 
@@ -113,7 +113,7 @@ public class BuildTreeTests
             ["Ns.B"] = Node("CASE-A", "Ns.B", "Ns.Group"),
             ["Ns.A"] = Node("case-a", "Ns.A", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("duplicate sub command 'CASE-A' under 'demo' found in Ns.A and Ns.B", e.Message);
     }
 
@@ -125,7 +125,7 @@ public class BuildTreeTests
             ["Ns.Group"] = Node("demo", "Ns.Group", null, new ActionInfo("Sys", "", [])),
             ["Ns.Sys"] = Node("sys", "Ns.Sys", "Ns.Group")
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("sub command 'sys' conflicts with action 'Sys' of command 'demo'", e.Message);
     }
 
@@ -138,7 +138,7 @@ public class BuildTreeTests
                 new ActionInfo("Forward", "", []) { Raw = true }),
             ["Ns.Run"] = Node("run", "Ns.Run", "Ns.Group", new ActionInfo("Go", "", []))
         };
-        var root = Discover.BuildTree(nodes)["demo"];
+        var root = CommandDiscover.BuildTree(nodes)["demo"];
         Assert.Equal("Run", root.Actions.Single(a => a.Default).Name);
         Assert.Equal("Forward", root.Actions.Single(a => a.Raw).Name);
         Assert.Equal("demo run", Assert.Single(root.Children).Path);
@@ -149,12 +149,12 @@ public class BuildTreeTests
     {
         var root = Node("root", "Root", null, new ActionInfo("List", "", [])) with { ForwardChildren = true };
         var nodes = new Dictionary<string, CommandDeclaration> { ["Root"] = root };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("command 'root' (Root) with ForwardChildren must have a default raw action", e.Message);
 
         nodes["Root"] = root with { Actions = [.. root.Actions, new ActionInfo("Run", "", []) { Default = true, Raw = true }] };
         nodes["Leaf"] = Node("leaf", "Leaf", "Root", new ActionInfo("Go", "", []));
-        var cmd = Discover.BuildTree(nodes)["root"];
+        var cmd = CommandDiscover.BuildTree(nodes)["root"];
         Assert.True(cmd.ForwardChildren);
         Assert.Equal("leaf", Assert.Single(cmd.Children).Name);
     }
@@ -168,7 +168,7 @@ public class BuildTreeTests
             ["Ns.Leaf"] = Node("leaf", "Ns.Leaf", "Ns.Group", new ActionInfo("Other", "", []),
                 new ActionInfo("Forward", "", []) { Default = true, Raw = true })
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("command 'demo leaf' (Ns.Leaf) with default raw action 'Forward' cannot have other actions or sub commands", e.Message);
     }
 
@@ -182,7 +182,7 @@ public class BuildTreeTests
         {
             Actions = [new ActionInfo("Forward", "", []) { Default = true, Raw = true }]
         };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Equal("command 'parent' (Ns.Parent) with default raw action 'Forward' cannot have other actions or sub commands", e.Message);
     }
 
@@ -193,7 +193,7 @@ public class BuildTreeTests
         {
             ["Ns.Leaf"] = Node("leaf", "Ns.Leaf", null, new ActionInfo("Forward", "", []) { Default = true, Raw = true })
         };
-        var leaf = Discover.BuildTree(nodes)["leaf"];
+        var leaf = CommandDiscover.BuildTree(nodes)["leaf"];
         Assert.True(leaf.IsSole);
         Assert.True(Assert.Single(leaf.Actions).Raw);
     }
@@ -202,7 +202,7 @@ public class BuildTreeTests
     public void 建树_既无动作又无子命令的空节点报错()
     {
         var nodes = new Dictionary<string, CommandDeclaration> { ["Ns.A"] = Node("demo", "Ns.A") };
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(nodes));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 
@@ -222,14 +222,14 @@ public class BuildTreeTests
     public void 建树_别的程序集往关了扩展的命令下挂子命令报错()
     {
         // 父命令写了 Extensible = false(如 help/version):别的程序集用 Parent 挂到它下面,扫描期就报,不悄悄丢掉
-        var e = Assert.Throws<Exception>(() => Discover.BuildTree(Attach(false, "ChildAsm")));
+        var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(Attach(false, "ChildAsm")));
         Assert.Contains("cannot be attached under 'parent'", e.Message);
     }
 
     [Fact]
     public void 建树_别的程序集往开放扩展的命令下挂子命令照常()
     {
-        var roots = Discover.BuildTree(Attach(true, "ChildAsm"));
+        var roots = CommandDiscover.BuildTree(Attach(true, "ChildAsm"));
         Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
     }
 
@@ -237,7 +237,7 @@ public class BuildTreeTests
     public void 建树_同一程序集往关了扩展的命令下挂子命令照常()
     {
         // Extensible 只管别的程序集:同一个程序集里的嵌套/Parent 不受限
-        var roots = Discover.BuildTree(Attach(false, "ParentAsm"));
+        var roots = CommandDiscover.BuildTree(Attach(false, "ParentAsm"));
         Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
     }
 }

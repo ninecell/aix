@@ -1,7 +1,7 @@
 ﻿namespace Aix.Cmd.Runtime;
 
 // 命令类违反契约(扫描期校验抛出):不是 Command 的子类、动作签名不合法、名字带空白等。
-// Discover.Scan 认它:一条命令记一条问题,接着看下一个类型;别的异常不是命令写错,是元数据读不出来,另有处置
+// 扫描时会汇总这些错误，不会因为一条命令有问题就跳过后面的类型。
 internal sealed class ContractException(string message) : Exception(message);
 
 // 用法错(命令行输入没对上动作的参数表):程序入口统一接住,打成一行错误加提示,退出码 2;

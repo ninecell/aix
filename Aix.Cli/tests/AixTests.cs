@@ -1146,8 +1146,8 @@ public partial class AixTests
     [Fact]
     public async Task 运行_部署目录业务dll里的违约命令_报问题不启动()
     {
-        // 问题不只有登记侧(Assemblies.Scan 的坏文件/多带一份)会查: 业务 dll 里的命令违反契约,
-        // 命令发现(Discover)同样记进问题单子——一次报全(一个问题一行), 有问题就不启动: version 也不执行, 按运行错退 1
+        // 即使本次只想执行 version，发现非法命令时也要停止启动并保留原命令清单。
+        var previous = Commands.All;
         var dir = Path.Combine(Path.GetTempPath(), "aix-brokencmd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -1157,6 +1157,7 @@ public partial class AixTests
             var (exitCode, stdout, stderr) = await RunIn(dir, "version");
             Assert.Equal((int)Command.Error, exitCode);
             Assert.Empty(stdout);
+            Assert.Same(previous, Commands.All);
 
             // 一条问题一行: 带 aix: 前缀、不带异常类型名, 句子与命令发现那边(Resolve 抛的)同一句
             var lines = stderr.Split(Environment.NewLine);

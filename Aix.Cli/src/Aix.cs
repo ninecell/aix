@@ -20,7 +20,9 @@ internal static class Aix
         CommandScope? scope = null;
         try
         {
-            scope = Start(args);
+            var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
+            var commands = CommandDiscover.Scan(assemblies);
+            scope = new CommandScope(args, assemblies, commands);
             return await scope.Execute();
         }
         catch (UsageException e)
@@ -50,13 +52,5 @@ internal static class Aix
                 Output.WriteError($"{ProgramName}: {line.TrimEnd('\r')}");
             return Command.Error;
         }
-    }
-
-    // 扫描放在同步方法里，避免调试版本的异步状态机一直留着启动时的程序集。
-    private static CommandScope Start(string[] args)
-    {
-        var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        var commands = Discover.Publish(assemblies);
-        return new CommandScope(args, assemblies, commands);
     }
 }

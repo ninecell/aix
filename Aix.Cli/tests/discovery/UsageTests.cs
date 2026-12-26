@@ -13,9 +13,9 @@ public class UsageTests
     {
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
-        Discover.Scan(typeof(Fixtures).Assembly.GetTypes(), commands, problems);
+        CommandDiscover.Collect(typeof(Fixtures).Assembly.GetTypes(), commands, problems);
         Assert.Empty(problems);
-        return Discover.BuildTree(commands).Values.SelectMany(SelfAndSubs)
+        return CommandDiscover.BuildTree(commands).Values.SelectMany(SelfAndSubs)
             .Single(c => c.Classname == type.FullName);
     }
 

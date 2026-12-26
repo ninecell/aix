@@ -3,7 +3,7 @@
 ## `aix check <root>` — 部署期检查器(等拍板排期)
 
 打包发版一致性的程序保障:把"什么该进哪里"的规则写成检查,deploy/发布流水线最后一步跑,不绿不发。
-机器是现成的——Discover 已经在用 MLC 不装载地读全部 dll 元数据。
+可复用 `CommandDiscover.Scan` 使用的 `Assemblies.ScanTypes()`，只读类型声明，不执行业务代码。
 
 - **同名查重**:树里程序集简单名必须唯一,撞了列出两份路径(MetadataLoadContext.dll 根+libs 两份这类当场暴露);
 - **引用闭合**:逐 dll 读引用表,被引用的名字要么在树上、要么在框架清单(TPA)里,缺谁列谁——

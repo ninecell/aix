@@ -4,8 +4,8 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Runtime;
 
-// [Command] 类的解析模块:识别一个类型是不是命令、读出命令信息(Resolve);建树在 Discover.Builder.cs
-internal static partial class Discover
+// 识别单个类型上的 [Command]，读取命令声明并检查它是否符合约定。
+internal static partial class CommandDiscover
 {
     // 识别一个类型:不是命令给 null;是命令就读注解、记父命令、校验,返回命令信息,由调用方收集
     public static CommandDeclaration? Resolve(Type type)

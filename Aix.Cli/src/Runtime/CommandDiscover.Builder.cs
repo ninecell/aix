@@ -4,7 +4,7 @@ using CommandDictionary = System.Collections.Generic.Dictionary<string, Aix.Cli.
 
 namespace Aix.Cli.Runtime;
 
-internal static partial class Discover
+internal static partial class CommandDiscover
 {
     // 声明只描述单个类型；建树用的索引都是本次调用私有的，失败后也能拿同一份声明重试。
     public static Dictionary<string, CommandInfo> BuildTree(CommandDictionary commands)
