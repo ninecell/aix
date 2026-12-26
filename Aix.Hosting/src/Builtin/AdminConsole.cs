@@ -13,11 +13,14 @@ namespace Aix.Hosting.Builtin;
 
 using Service = Service.Service;
 
+// 接收并执行发给当前节点的管理命令。
 [ServiceDescriptor("Aix.AdminConsole", Conf = typeof(NodeSection))]
 public class AdminConsole : Service
 {
+    // 已开始监听管理端口的服务器。
     private HttpServer? _server;
 
+    // 按节点配置启动管理端口监听，监听失败时返回具体原因。
     public override Task<InitResponse> Init(InitRequest request)
     {
         GetConfig(out NodeSection? config);
@@ -42,30 +45,35 @@ public class AdminConsole : Service
         return Task.FromResult(new InitResponse(true));
     }
 
-    // HTTP 只传命令词。只允许从启动时发现的 admin 子命令开始查找，不允许退回普通命令。
+    // 处理管理请求，返回命令的退出码、标准输出和错误输出。
+    // 注意：只允许执行 admin 下的子命令，不能转而执行普通命令。
     public async Task<HttpResponse> Admin(HttpRequest request)
     {
         return await Execute(request);
     }
 
+    // 停止监听管理端口并等待服务器关闭。
     public override async Task<StopResponse> Stop(StopRequest request)
     {
         await StopServer();
         return new StopResponse(true);
     }
 
-    // 直接退出不会先收到 Stop；正常停止后再次等待同一个关闭任务。
+    // 退出服务时确保管理端口已关闭。
+    // 说明：直接退出时可能没有收到停止请求，正常停服时则等待同一个关闭任务。
     public override async Task<Response?> Exit(ExitRequest request)
     {
         await StopServer();
         return null;
     }
 
+    // 等待管理服务器关闭，尚未启动时直接返回。
     private Task StopServer()
     {
         return _server?.Stop() ?? Task.CompletedTask;
     }
 
+    // 检查请求格式，在本次请求的加载上下文中执行管理命令。
     private static async Task<HttpResponse> Execute(HttpRequest request)
     {
         if (request.Path != "/")

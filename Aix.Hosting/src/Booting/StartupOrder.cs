@@ -3,17 +3,11 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Booting;
 
-// 把编排清单展开成启动顺序:
-//   1. 条目级 Depends 非空时,替换该服务 [Service(Depends)] 里声明的依赖(极少用)
-//   2. 沿 [Service(Depends)] 把没列出来的依赖也拉进清单
-//   3. 算累计权重:种子(条目级 Weight ?? [Service(Weight)],默认 1)+ 依赖它的服务的累计
-//   4. 按累计从大到小排,这就是启动顺序;同分保持发现序
-// 权重是启动顺序的唯一指标,依赖是形式上的声明(依赖图喂给权重算式):
-// 种子 ≥ 1 保证被依赖方的累计严格大于依赖方,所以按累计排,依赖天然在前。
-// 成环是数据错误,算权重时当场报
-// 只读本次服务发现的结果，不依赖全局登记表。
+// 补齐编排清单中的服务依赖，并按累计权重确定启动顺序。
 internal static class StartupOrder
 {
+    // 根据本次发现的服务生成新的启动清单，不修改原编排条目。
+    // 说明：累计权重越大，启动越早；权重相同时保留发现顺序。
     internal static List<ServiceEntry> Expand(
         IReadOnlyList<ServiceEntry> entries,
         IDictionary<string, ServiceDescriptor> registry)
@@ -23,10 +17,7 @@ internal static class StartupOrder
         var dependents = Dependents(deps);
         var acc = Weights(deps, registry, listed, dependents);
 
-        // 从大到小 = 启动顺序。OrderByDescending 稳定 + deps 只增不删(枚举即发现序),
-        // 同分自动保持发现序,不用另排一把
-        // 输出条目自带最终事实:Depends = 有效依赖,Weight = 累计权重,Amount = 实例数声明值的复写;
-        // 新建条目,不改编排器手里的对象
+        // 依赖表只添加不删除，稳定排序能让同权重的服务保持发现顺序。
         return
         [
             .. deps.Keys
@@ -38,9 +29,8 @@ internal static class StartupOrder
         ];
     }
 
-    // 启动顺序表:排好的清单打成一段对齐的文本,给日志用(整表一条日志,不会跟别的线程交错)。
-    // order 须来自 Expand 的结果:条目自带全部事实
-    // (Weight = 累计权重,排序裁决用的就是它;Depends = 有效依赖;Amount = 实例数),不回头读登记表
+    // 将启动顺序、累计权重、实例数和依赖排成一张日志表。
+    // 注意：请传入 Expand 返回的清单，原始编排条目可能缺少这些信息。
     internal static string Table(List<ServiceEntry> order)
     {
         var heads = new[] { "#", "Kind", "Weight", "Amount", "Depends" };
@@ -61,8 +51,7 @@ internal static class StartupOrder
         return Table(heads, rows);
     }
 
-    // 对齐文本表的渲染:表头 + 分隔线 + 行,列宽取各列最长。
-    // 启动表/停止表共用,各调用方只负责摆自己的行列
+    // 将表头和数据行排成按列对齐的文本表格。
     internal static string Table(string[] heads, IReadOnlyList<string[]> rows)
     {
         var widths = new int[heads.Length];
@@ -79,8 +68,7 @@ internal static class StartupOrder
         return string.Join("\n", lines);
     }
 
-    // 显式条目表:kind -> 清单里写的那个条目。
-    // 空清单(编排器写漏了,起了个 0 服务的假节点)和同一 kind 列两次(清单写重了)都在这门口报
+    // 按服务种类整理编排条目，清单为空或种类重复时抛出异常。
     private static Dictionary<string, ServiceEntry> Listed(IReadOnlyList<ServiceEntry> entries)
     {
         if (entries.Count == 0)
@@ -93,9 +81,9 @@ internal static class StartupOrder
         return listed;
     }
 
-    // 依赖展开:deps = kind -> 它参与排序时用的依赖。
-    // 条目级 Depends 非空时替换 [Service(Depends)] 的声明,没列出来的依赖沿声明拉进清单;
-    // 顺路对账:kind 不在登记表、依赖不在登记表、依赖了非单例,都在这报
+    // 找出每种服务实际使用的依赖，并补齐清单中未列出的服务。
+    // 说明：条目指定的依赖会替换服务声明中的依赖，空数组表示取消所有依赖。
+    // 注意：服务必须已登记，且只能依赖单例服务。
     private static Dictionary<string, string[]> Deps(
         Dictionary<string, ServiceEntry> listed,
         IDictionary<string, ServiceDescriptor> registry)
@@ -109,8 +97,7 @@ internal static class StartupOrder
             var (kind, by) = queue.Dequeue();
             if (deps.ContainsKey(kind)) continue;
 
-            // 登记表只收 manifest 里列出的程序集里的服务:依赖库被懒装进来只为它的代码,
-            // 里面的服务要用就得把程序集列进 manifest,提示里点出这条最常见的原因
+            // 仅作为依赖加载的业务程序集不会自动登记其中的服务，必须在节点清单中列出。
             if (!registry.TryGetValue(kind, out var meta))
                 throw new Exception(
                     $"service kind not registered: {kind} (referenced by {by}), " +
@@ -120,7 +107,7 @@ internal static class StartupOrder
                 ? entry.Depends
                 : meta.Depends;
 
-            // 重复依赖边 = 声明写重了:累计会把被依赖方吃两遍,门口报(同"同一 kind 列两次")
+            // 同一依赖写两次会让该服务的权重被重复计入。
             if (depends.Length != depends.Distinct().Count())
                 throw new Exception($"service {kind} has duplicate dependencies: {string.Join(", ", depends)}");
 
@@ -142,7 +129,7 @@ internal static class StartupOrder
         return deps;
     }
 
-    // 反向边:kind -> 依赖它的那些服务
+    // 列出直接依赖每种服务的其他服务。
     private static Dictionary<string, List<string>> Dependents(Dictionary<string, string[]> deps)
     {
         var dependents = deps.Keys.ToDictionary(kind => kind, _ => new List<string>());
@@ -152,12 +139,9 @@ internal static class StartupOrder
         return dependents;
     }
 
-    // 累计权重:种子 + 依赖它的服务的累计,每家只吃一次。
-    // 种子 = 条目级 Weight ?? [Service(Weight)] 声明,门口要求 ≥ 1:
-    // 被依赖方的累计 = 种子 + 依赖方的累计,严格大于任何一个依赖方,
-    // 所以"按累计从大到小排"本身就是合法的启动顺序,依赖天然在前,不需要第二套排序规则。
-    // 成环是数据错误(圈上的累计根本算不出来),递归里撞见"算到一半的"当场报。
-    // 递归深度上限 = 最长被依赖链,现实量级无虞,数千级长链才需要换迭代写法
+    // 计算每种服务的累计权重，发现循环依赖时抛出异常。
+    // 说明：累计权重等于自身权重加上所有直接依赖它的服务的累计权重。
+    // 说明：自身权重优先取编排条目中的值，未指定时使用服务声明值。
     private static Dictionary<string, long> Weights(
         Dictionary<string, string[]> deps,
         IDictionary<string, ServiceDescriptor> registry,
@@ -169,7 +153,7 @@ internal static class StartupOrder
 
         long Acc(string kind)
         {
-            // 撞见算到一半的 = 依赖成了圈;把走过的路径倒过来,正是"谁依赖谁"的方向
+            // 计算权重时沿依赖的反方向递归，报错时要反转路径才能显示实际依赖关系。
             if (onPath.Contains(kind))
             {
                 var cycle = onPath.Skip(onPath.IndexOf(kind)).Reverse().ToList();
@@ -183,8 +167,7 @@ internal static class StartupOrder
             var seed = listed.TryGetValue(kind, out var entry) && entry.Weight is { } w
                 ? w
                 : declared;
-            // 负数/零的权重会把自己排到依赖前面去,没有正当用途,门口拦下;
-            // 报错带上值的来处(条目覆盖还是特性声明),排错少绕一圈
+            // 自身权重必须为正，才能保证服务比所有依赖它的服务先启动。
             if (seed < 1)
                 throw new Exception(
                     $"service {kind} has {(seed == declared ? "declared" : "entry")} weight {seed}: weight must be at least 1");

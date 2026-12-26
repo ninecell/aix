@@ -6,7 +6,8 @@ namespace Aix.Alc;
 
 public partial record Metadata
 {
-    // 按绝对路径读取一个托管程序集。只解析文件内容，不执行代码，也不修改登记表。
+    // 从指定文件读取程序集的元数据和原始字节。
+    // 注意：只接受托管程序集的绝对路径，原生库和卫星资源程序集会分别抛出对应异常。
     internal static Metadata Read(string file)
     {
         file = Paths.Absolute(file);
@@ -20,7 +21,7 @@ public partial record Metadata
             var reader = pe.GetMetadataReader();
             var def = reader.GetAssemblyDefinition();
 
-            // 按程序集声明的语种识别卫星资源，不能只看文件名。
+            // 文件名未必以 .resources.dll 结尾，因此按声明的语种识别卫星资源程序集。
             var culture = reader.GetString(def.Culture);
             return culture.Length > 0
                 ? throw new SatelliteAssemblyException(file, culture)

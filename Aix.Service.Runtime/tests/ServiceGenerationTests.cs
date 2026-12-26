@@ -8,9 +8,11 @@ using Xunit;
 
 namespace Aix.Service.Runtime.Tests;
 
+// 串行执行共用服务登记表的测试，避免一个测试发布的定义覆盖另一个测试的定义。
 [CollectionDefinition("Service system", DisableParallelization = true)]
 public sealed class ServiceSystemCollection;
 
+// 观察真实服务更新前后的请求结果、实例身份和程序集回收情况。
 [Collection("Service system")]
 public sealed class ServiceGenerationTests
 {
@@ -19,6 +21,7 @@ public sealed class ServiceGenerationTests
     private const string Caller = "sample.caller";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
+    // 根据样例项目选择计数器版本，并让独立加载的服务共用框架契约。
     private static AssemblyPlan Plan(string project)
     {
         var config = new DirectoryInfo(AppContext.BaseDirectory).Name;
@@ -27,10 +30,12 @@ public sealed class ServiceGenerationTests
         return AssemblyPlan.FromSnapshot(assemblies, [file], typeof(IService).Assembly, typeof(Service).Assembly);
     }
 
+    // 查找指定服务和版本唯一处于使用状态的加载上下文。
     private static ContextInfo Active(string kind, long generation) => Assert.Single(
         ContextRegistry.FindByAssembly(AssemblyName), c => c.Owner == $"{kind}:main" &&
             c.Generation == generation && c.State == ContextState.Active);
 
+    // 更新计数器时保留原调用方和服务引用，通过累计值判断状态是否保留、请求由哪个版本执行。
     [Fact]
     public async Task 跨环境请求回信_取消保留原代_提交由新版处理排队请求_两次退役均可回收()
     {
@@ -66,6 +71,7 @@ public sealed class ServiceGenerationTests
             var change = counter.Request(new ReloadRequest(baseline, next, tx), Timeout);
             try
             {
+                // 让请求在准备完成后、提交前进入邮箱，避免把提交后才发出的请求误当作排队请求。
                 Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
                 var pending = Add(caller, "5", "signal");
                 await queued.Task.WaitAsync(Timeout);
@@ -73,18 +79,21 @@ public sealed class ServiceGenerationTests
                 Assert.Same(first, ServiceRegistry.GetDefinition(Counter)?.Plan);
                 tx.Commit();
                 Assert.True((await change)?.Ok);
+                // 若新版接手并保留原值，结果应为 7 + 5 × 2，而不是旧版算出的 12。
                 Assert.Equal("17", await pending);
             }
             finally { tx.Rollback(); }
 
             Assert.Same(counter, factory.GetReference(counter.Identity));
             Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
+            // 已取消的候选版本占用了序号 2，但不应改变实例编号。
             var current = Active(Counter, 3);
             Assert.Equal(original.InstanceId, current.InstanceId);
             AssertPrivateMessages(source.Id, current.Id);
             await AssertUnloaded(original.Id);
             Assert.Equal("19", await Add(caller, "1"));
 
+            // 用不存在的服务类触发准备失败，确认当前版本还能继续累加。
             var invalid = next with { Descriptor = descriptor with { ClassName = "Sample.Missing" } };
             var failed = new Transaction();
             var attempt = counter.Request(new ReloadRequest(next, invalid, failed), Timeout);
@@ -94,12 +103,12 @@ public sealed class ServiceGenerationTests
             Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             Assert.Equal("21", await Add(caller, "1"));
 
-            // 新版发出旧调用方不认识的回信。调用失败不意味着对方没有执行。
+            // 新版已经把总数改为 -1。旧调用方虽无法解码响应，下一次累加仍应从 -1 开始。
             var bad = await Assert.ThrowsAsync<CallException>(() => Add(caller, "-11"));
             Assert.Equal(CallException.BadReply, bad.Code);
             Assert.Equal("1", await Add(caller, "1"));
 
-            // 同一程序集里的两个服务重建时仍各用自己的定义，只有计数器换成了第二版。
+            // 两个服务来自同一程序集，重建后却应各自使用已发布的版本，只有计数器的增量翻倍。
             await system.Root.StopAsync(caller.Pid);
             await system.Root.StopAsync(counter.Pid);
             counter = Assert.IsType<ServiceReference>(factory.New(counter.Identity));
@@ -118,6 +127,7 @@ public sealed class ServiceGenerationTests
         Assert.Null(factory.GetReference(counter.Identity));
     }
 
+    // 故意让旧版清理失败，分别观察更新结果、失败记录及重试后的回收状态。
     [Fact]
     public async Task 已提交后旧代卸载失败_新代仍生效_旧代可查可重试()
     {
@@ -154,6 +164,8 @@ public sealed class ServiceGenerationTests
         }
     }
 
+    // 让指定上下文在卸载时抛出异常。
+    // 说明：禁止内联，避免局部引用在后续回收检查中仍然存活。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void FailUnload(long id)
     {
@@ -162,6 +174,7 @@ public sealed class ServiceGenerationTests
         loader.Unloading += _ => throw new InvalidOperationException("cleanup failed");
     }
 
+    // 在新版准备好但尚未提交时取消更新，返回候选上下文编号以检查回收结果。
     private static async Task<long> Cancel(ServiceReference target, ServiceDefinition baseline, ServiceDefinition next)
     {
         var tx = new Transaction();
@@ -182,9 +195,12 @@ public sealed class ServiceGenerationTests
         return id;
     }
 
+    // 通过调用服务触发一次计数请求，只取返回的总数文本。
     private static async Task<string?> Add(ServiceReference caller, params string[] args) =>
         (await caller.Request(new AdminRequest { Args = args }, Timeout))?.Output;
 
+    // 比较双方实际加载的请求和响应类型，排除意外共享消息类而绕过编解码的情况。
+    // 说明：禁止内联，避免类型引用延续到后续回收检查。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AssertPrivateMessages(long caller, long target)
     {
@@ -199,6 +215,7 @@ public sealed class ServiceGenerationTests
         Assert.NotSame(source.GetType("Sample.Total", true), destination.GetType("Sample.Total", true));
     }
 
+    // 等待指定上下文被实际回收，不能仅凭已发出卸载请求就判定成功。
     private static async Task AssertUnloaded(long id)
     {
         for (var i = 0; i < 20; i++)

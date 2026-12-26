@@ -4,16 +4,18 @@ using System.Diagnostics.CodeAnalysis;
 namespace Aix.Conf;
 
 /// <summary>
-/// <c>${VAR}</c> 的取值来源：装载配置时，字符串里的 <c>${VAR}</c> 从这里取值。
-/// 常见来源都备好了：环境变量（<see cref="FromEnvironment"/>）、
-/// 命令行 <c>--var NAME=VALUE</c>（<see cref="FromArgs"/>）、现成字典（<see cref="FromDictionary"/>）；
-/// 多个来源可以用 <see cref="Chain"/> 串成一条链，排前面的优先取，变量名不分大小写。
+/// 为配置字符串中的 <c>${VAR}</c> 提供变量值，变量名不区分大小写。
+/// 可以从环境变量（<see cref="FromEnvironment"/>）、命令行参数（<see cref="FromArgs"/>）
+/// 或字典（<see cref="FromDictionary"/>）取值，也可以用 <see cref="Chain"/> 指定多个来源的查找顺序。
 /// </summary>
 public sealed class Variables
 {
+    // 保存创建此变量源时取得的值。
     private readonly Dictionary<string, string> _values;
+    // 当前来源没有该变量时，继续查找的下一个来源。
     private readonly Variables? _next;
 
+    // 用一组变量和可选的后备来源创建变量源。
     private Variables(Dictionary<string, string> values, Variables? next)
     {
         _values = values;
@@ -23,7 +25,7 @@ public sealed class Variables
     /// <summary>空变量源：任何变量都取不到。</summary>
     public static Variables Empty { get; } = new([], null);
 
-    /// <summary>从当前进程环境变量构建。</summary>
+    /// <summary>复制当前进程的环境变量，之后的环境变化不会影响已取得的值。</summary>
     public static Variables FromEnvironment()
     {
         var env = Environment.GetEnvironmentVariables();
@@ -33,7 +35,8 @@ public sealed class Variables
     }
 
     /// <summary>
-    /// 从命令行参数解析 <c>--var NAME=VALUE</c> 对，其余参数忽略。
+    /// 从命令行提取 <c>--var NAME=VALUE</c> 指定的变量，忽略其他参数。
+    /// 以第一个等号分隔变量名和值，同名变量以后一次为准。
     /// </summary>
     /// <param name="args">完整命令行参数列表。</param>
     public static Variables FromArgs(IReadOnlyList<string> args)
@@ -53,15 +56,15 @@ public sealed class Variables
         return new Variables(values, null);
     }
 
-    /// <summary>从程序内字典构建。</summary>
+    /// <summary>复制字典中的变量，之后修改原字典不会影响查找结果。</summary>
     public static Variables FromDictionary(IReadOnlyDictionary<string, string> values)
     {
         return new Variables(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
     }
 
     /// <summary>
-    /// 按序组合多个源：查找时先声明者优先，全部未命中返回 false。null 项跳过；
-    /// 源本身是链时展平接入（<c>Chain(Chain(a, b), c)</c> 等价于 <c>Chain(a, b, c)</c>）。
+    /// 按传入顺序组合变量源，优先使用第一个定义了该变量的来源，跳过 null。
+    /// 嵌套组合保留原有顺序，例如 <c>Chain(Chain(a, b), c)</c> 等价于 <c>Chain(a, b, c)</c>。
     /// </summary>
     /// <param name="sources">按优先级降序排列的变量源。</param>
     public static Variables Chain(params ReadOnlySpan<Variables> sources)
@@ -98,6 +101,7 @@ public sealed class Variables
         return false;
     }
 
+    // 把新的后备来源接在现有查找顺序之后，返回新组合，不改动原来的变量源。
     private Variables WithTail(Variables tail)
     {
         return _next is null

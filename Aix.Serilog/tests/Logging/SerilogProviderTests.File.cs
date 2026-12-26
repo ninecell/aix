@@ -4,7 +4,6 @@ using Xunit;
 
 namespace Aix.Serilog.Tests.Logging;
 
-// Serilog 文件输出的行为：滚动切分、启动时文件写不进去
 public sealed partial class SerilogProviderTests
 {
     [Fact]
@@ -13,7 +12,7 @@ public sealed partial class SerilogProviderTests
         const int count = 1500;
         string padding = new('x', 1000);
 
-        // 每条约 1 KB，共约 1.5 MB，超过 1 MB 上限
+        // 这些日志约占 1.5 兆字节，足以触发大小限制。
         LoggerFactory.Dispose();
         UseSerilog(FileOnly(maxSizeMB: 1));
         try
@@ -37,7 +36,7 @@ public sealed partial class SerilogProviderTests
         const int count = 1500;
         string padding = new('x', 1000);
 
-        // 每条约 1 KB，共约 1.5 MB；不配上限时全部进当天同一个文件
+        // 使用与设置大小上限时相同的数据量，排除日志太少而没有换文件的情况。
         LoggerFactory.Dispose();
         UseSerilog(FileOnly());
         try
@@ -58,7 +57,7 @@ public sealed partial class SerilogProviderTests
     [Fact]
     public void 创建_文件写不进去时直接抛出()
     {
-        // 同名文件挡住，日志目录建不出来
+        // 用普通文件占用目录路径，保证创建日志目录时失败。
         var blocker = Path.Combine(_dir.FullName, "blocker");
         File.WriteAllText(blocker, "");
         var options = TestOptions.Default with

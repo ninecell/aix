@@ -5,10 +5,11 @@ using System.Text;
 
 namespace Aix.Conf;
 
-/// <summary>把配置段渲染成 toml 样本——Section.Sample() 的实现在这。不改动传入的配置段实例。</summary>
+/// <summary>把配置段的默认值和属性说明写成 TOML 样本，不修改传入的实例。</summary>
 internal static class Templates
 {
-    // 默认值取属性声明时的初始值，新实例才有；没有无参构造、或无参构造自己抛了，退回当前实例
+    // 用新实例的默认值生成样本。没有公共无参构造函数或构造时抛出异常，则改用传入实例的值。
+    // 说明：Section 是引用类型，成功创建的实例不会是 null。
     internal static string Build(Section section)
     {
         Section defaults;
@@ -18,11 +19,11 @@ internal static class Templates
         }
         catch (MissingMethodException)
         {
-            defaults = section; // 没有无参构造
+            defaults = section;
         }
         catch (TargetInvocationException)
         {
-            defaults = section; // 无参构造自己抛了：实例已在手，退回用实例值
+            defaults = section;
         }
 
         var sb = new StringBuilder();
@@ -30,7 +31,8 @@ internal static class Templates
         return sb.ToString();
     }
 
-    // 写一个表：标量键值先写完，再写子表（toml 的规矩：[a] 的直属键必须排在 [a.b] 之前）
+    // 写出当前表及其子表。
+    // 注意：[a] 的直属键要写在 [a.b] 之前，否则会被解析成子表里的键。
     private static void AppendBody(StringBuilder sb, object container, string path)
     {
         sb.AppendLine($"[{path}]");
@@ -38,7 +40,7 @@ internal static class Templates
         List<(string key, object value, ItemAttribute? item)> tables = [];
         foreach (var (key, value, item) in Section.Entries(container))
         {
-            if (value is null) continue; // toml 没有 null，没默认值的键不进样本
+            if (value is null) continue; // TOML 不支持 null。
             if (FormatValue(value) is { } inline)
             {
                 AppendComment(sb, item);
@@ -46,7 +48,7 @@ internal static class Templates
                 continue;
             }
 
-            // 装不进一行的：对象和字典降级成子表，元素复杂的数组整个跳过；Item 跟着走，子表头上方也要出注释
+            // 对象和字典可以改写成子表，无法逐项表示的数组则要整项跳过，避免样本缺少部分元素。
             if (value is not IList) tables.Add((key, value, item));
         }
 
@@ -54,13 +56,13 @@ internal static class Templates
         {
             sb.AppendLine();
             AppendComment(sb, item);
-            // path 逐段在拼的时候就走完 TomlKey：键带点只会被引号包住，不会被误当层级
+            // 只给当前键加引号，避免把键里的点误当作层级分隔符。
             AppendBody(sb, value, $"{path}.{TomlKey(key)}");
         }
     }
 
-    // 说明注释，标量键与子表头共用：Desc 值可以多行，逐行加 # 前缀（空行只出一个 #），
-    // 否则第二行起裸进 toml 就不是注释了；先归一 \r\n，raw string 在 CRLF 源文件里会原样带进 \r
+    // 为配置项或子表写入说明和必填标记，每行都加上 #，空行也不例外。
+    // 说明：多行字符串可能保留源文件的回车符，先统一换行，避免输出多余的回车。
     private static void AppendComment(StringBuilder sb, ItemAttribute? item)
     {
         if (item is null) return;
@@ -69,7 +71,7 @@ internal static class Templates
             sb.AppendLine(line.Length == 0 ? "#" : $"# {line}");
     }
 
-    // 值装得下一行就给出 toml 写法，装不下返回 null 交给子表逻辑
+    // 把值格式化为一行 TOML 文本。不能写成单行值时返回 null。
     private static string? FormatValue(object value)
     {
         return value switch
@@ -84,24 +86,26 @@ internal static class Templates
             TimeOnly t => Quote(t.ToString("O", CultureInfo.InvariantCulture)),
             TimeSpan t => Quote(t.ToString("c", CultureInfo.InvariantCulture)),
             Guid g => Quote(g.ToString()),
-            IFormattable n => n.ToString(null, CultureInfo.InvariantCulture), // 各种数值
+            IFormattable n => n.ToString(null, CultureInfo.InvariantCulture),
             IList list => InlineArray(list),
             _ => null
         };
     }
 
+    // 把列表写成行内数组。任一元素无法表示时返回 null。
     private static string? InlineArray(IList list)
     {
         var elements = new string?[list.Count];
         for (var i = 0; i < list.Count; i++)
         {
-            var element = list[i]; // 收进局部：判空的 null 状态才能带到下一次使用
+            var element = list[i];
             elements[i] = element is null ? null : FormatValue(element);
         }
 
         return elements.Any(i => i is null) ? null : $"[{string.Join(", ", elements)}]";
     }
 
+    // 给不能直接写入 TOML 的键名加引号，例如空键名或含点的键名。
     private static string TomlKey(string key)
     {
         return key.Length > 0 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
@@ -109,7 +113,7 @@ internal static class Templates
             : Quote(key);
     }
 
-    // toml 基本字符串：反斜杠和引号要转义；换行等控制字符直接写进去是非法 toml，须走 \n 或 \uXXXX
+    // 把文本写成带双引号的 TOML 字符串，转义反斜杠、双引号和控制字符。
     private static string Quote(string s)
     {
         var sb = new StringBuilder(s.Length + 2).Append('"');

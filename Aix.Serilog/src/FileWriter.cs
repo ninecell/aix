@@ -6,49 +6,61 @@ using Serilog.Parsing;
 namespace Aix.Serilog;
 
 /// <summary>
-/// 文件输出的最后一环：把日志交给 Serilog 的文件写入器写进文件，并负责文件写不进去时的处理——
-/// 记下丢了多少条、在标准错误输出上报告、每隔一秒重开一次文件；恢复后先补写一条"丢了多少条"的说明，再接着写。
-/// 每条日志写完都立刻交给操作系统，不在进程里攒着，所以进程崩溃时已经写出的日志不会丢。
-/// 只由文件输出的写入线程调用（<see cref="Start"/> 在写入线程启动之前调用），所以内部状态不加锁。
+/// 把日志写入文件，并在写入失败时记录和报告丢失的日志条数。
+/// 说明：每条日志写完即交给操作系统。文件恢复可写后，先补写丢失说明，不会重写已丢失的日志。
+/// 注意：在线程启动前调用 <see cref="Start"/>，之后只由文件写入线程使用，不支持并发写入。
 /// </summary>
 internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisposable
 {
-    // 文件打不开时 Serilog 自己要隔 30 分钟才重试；这里改成扔掉旧写入器重建，最多隔 1 秒，磁盘腾出空间后很快恢复。
-    // 也不能每条日志都重试：开文件比写一行慢得多，写入线程被拖慢后队列会满，所有写日志的调用都得跟着等
+    // 文件写入失败后，再次尝试打开文件的最短间隔。
+    // 说明：每条日志都尝试重开文件会拖慢写入，导致队列积满。
     private static readonly TimeSpan ReopenDelay = TimeSpan.FromSeconds(1);
 
+    // 启动记录和丢失说明使用的日志类别。
     private const string Category = "Aix.Logging";
-    // 说明里的起止时间与行首时间（LoggerFactory.DefaultTemplate）同一写法：年.月日.时分.秒加三位小数（毫秒）
+    // 丢失说明中起止时间的格式，与默认日志行首的时间格式一致。
     private const string TimeFormat = "yyyy.MMdd.HHmm.ssfff";
 
     private static readonly MessageTemplateParser Parser = new();
+    // 记录进程开始写日志的消息模板。
     private static readonly MessageTemplate StartedTemplate = Parser.Parse("Logging started in process {ProcessId}");
 
+    // 记录丢失条数、起止时间和失败原因的消息模板。
     private static readonly MessageTemplate LostTemplate = Parser.Parse(
         "{LostCount} log events could not be written to the log file between {FirstLostAt} and {LastLostAt}: {Error}");
 
     private readonly string _path;
+    // 创建文件写入器的方法，首次打开和故障恢复时都会调用。
     private readonly Func<ILogEventSink> _openFile;
+    // 提供重试和统计日志丢失时间所用的时钟。
     private readonly TimeProvider _time;
+    // 文件写入失败时报告错误的输出流。
     private readonly TextWriter _errors;
 
+    // 当前使用的文件写入器，尚未打开或已关闭时为 null。
     private ILogEventSink? _file;
+    // 下次允许尝试打开文件的时间。
     private DateTimeOffset _reopenAt;
 
-    // 当前这次写入的失败原因：写入时抛出的异常，或 Serilog 文件写入器经失败通知报上来的原因
+    // 本次写入失败的原因，来自写入异常或 Serilog 的失败通知。
     private string? _failure;
+    // 本次写入失败时的原始异常，用于说明启动失败的原因。
     private Exception? _failureException;
 
+    // 尚未写入丢失说明的日志条数。
     private long _lostCount;
+    // 本次故障中第一条丢失日志的时间。
     private DateTimeOffset _firstLostAt;
+    // 本次故障中最后一条丢失日志的时间。
     private DateTimeOffset _lastLostAt;
+    // 最近一次文件写入失败的原因，重新打开文件后仍需写入丢失说明。
     private string _lastFailure = "";
 
     /// <summary>创建文件输出；此时还不打开文件。</summary>
     /// <param name="path">日志文件路径，只用于报告。</param>
-    /// <param name="openFile">新建 Serilog 文件写入器；出故障后会扔掉旧的、重新调用它。</param>
-    /// <param name="time">时钟，用来控制重开间隔、给补写的说明打时间。</param>
-    /// <param name="errors">报告写入故障的地方，通常是标准错误输出。</param>
+    /// <param name="openFile">创建文件写入器的方法，写入失败后重试时会再次调用。</param>
+    /// <param name="time">用于计算重试时间和记录补写时间的时钟。</param>
+    /// <param name="errors">接收故障和恢复消息的输出流，通常为标准错误输出。</param>
     public FileWriter(string path, Func<ILogEventSink> openFile, TimeProvider time, TextWriter errors)
     {
         _path = path;
@@ -58,10 +70,10 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
     }
 
     /// <summary>
-    /// 写入第一行"进程开始写日志"，顺带确认文件写得进去；写不进去直接抛出，
-    /// 让进程在启动时就失败，而不是带着丢日志的状态跑下去。
+    /// 写入启动记录，确认日志文件可写。
+    /// 注意：写入失败时立即抛出异常，避免启动后才发现无法记录日志。
     /// </summary>
-    /// <exception cref="IOException">文件写不进去。</exception>
+    /// <exception cref="IOException">无法写入启动记录。</exception>
     public void Start()
     {
         var started = CreateEvent(LogEventLevel.Information, StartedTemplate,
@@ -70,7 +82,8 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
             throw new IOException($"Cannot write log file \"{_path}\": {_lastFailure}", _failureException);
     }
 
-    /// <summary>写一条日志。文件写不进去时把它记为丢失，不抛异常。</summary>
+    /// <summary>写入一条日志，文件写入失败时将这条日志计为丢失。
+    /// 注意：与文件读写无关的异常仍会抛出。</summary>
     /// <param name="logEvent">要写的日志。</param>
     public void Emit(LogEvent logEvent)
     {
@@ -83,7 +96,8 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         if (!TryWrite(logEvent)) CountLost(logEvent);
     }
 
-    /// <summary>关闭文件。还有没补写说明的丢失时，先不等重开间隔再试一次，仍写不进去就报告到标准错误输出。</summary>
+    /// <summary>关闭日志文件。
+    /// 说明：关闭前立即尝试补写尚未记录的丢失说明，失败时向错误输出报告丢失条数。</summary>
     public void Dispose()
     {
         if (_lostCount > 0)
@@ -97,11 +111,12 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         CloseFile();
     }
 
+    // 记录 Serilog 报告的日志写入失败原因。
     void ILoggingFailureListener.OnLoggingFailed(
         object sender, LoggingFailureKind kind, string message, IReadOnlyCollection<LogEvent>? events,
         Exception? exception)
     {
-        // 不带日志的通知不代表丢了日志（文件被别的进程占用而改写下一个序号的文件、清理旧文件失败），不算写入失败
+        // 切换文件或清理旧文件失败也会触发通知，但没有关联日志时不代表日志丢失。
         if (events is { Count: > 0 })
         {
             _failure = exception?.Message ?? message;
@@ -109,6 +124,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         }
     }
 
+    // 尝试写入一条日志，文件故障或尚未到重试时间时返回 false。
     private bool TryWrite(LogEvent logEvent)
     {
         if (_file is null)
@@ -126,7 +142,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // 只有读写文件的异常算文件故障；其它异常是这条日志自身的问题，原样抛给后台队列，由它报告到标准错误输出
+            // 其他异常可能只影响当前日志，应交给后台队列报告，避免误关文件。
             _failure = e.Message;
             _failureException = e;
         }
@@ -137,6 +153,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         return false;
     }
 
+    // 尝试补写丢失说明，写入成功后清零计数并返回 true。
     private bool TryWriteLostNotice()
     {
         var notice = CreateEvent(LogEventLevel.Warning, LostTemplate,
@@ -153,6 +170,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         return true;
     }
 
+    // 累计丢失条数和起止时间，只在首次丢失时报告故障。
     private void CountLost(LogEvent logEvent)
     {
         if (_lostCount == 0)
@@ -166,6 +184,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         _lastLostAt = logEvent.Timestamp;
     }
 
+    // 关闭当前文件并设置下次允许重开的时间。
     private void CloseFile()
     {
         try
@@ -174,16 +193,17 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // 关闭时会把没写出去的内容再写一次，碰到的还是同一个故障；文件句柄照样会释放
+            // 关闭时刷新缓冲区可能再次遇到同一故障，不应因此中断后续重试。
         }
 
         _file = null;
         _reopenAt = _time.GetUtcNow() + ReopenDelay;
     }
 
+    // 返回一条用于记录启动或日志丢失情况的日志事件。
     private LogEvent CreateEvent(LogEventLevel level, MessageTemplate template, params LogEventProperty[] properties)
     {
-        // 这几行不经过 ILogger，类别名要自己带上，格式才和其它行一致
+        // 这些记录不经过 ILogger，需要显式指定类别才能与其他日志使用相同的格式。
         var all = new List<LogEventProperty>(properties.Length + 1) { new("SourceContext", new ScalarValue(Category)) };
         all.AddRange(properties);
         return new LogEvent(_time.GetLocalNow(), level, null, template, all);

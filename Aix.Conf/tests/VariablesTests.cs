@@ -2,6 +2,7 @@ using Xunit;
 
 namespace Aix.Conf.Tests;
 
+// 验证命令行变量的解析规则，以及多个来源提供同名变量时的查找顺序。
 public class VariablesTests
 {
     [Fact]
@@ -26,6 +27,7 @@ public class VariablesTests
     [Fact]
     public void FromArgs_解析var对并忽略其他参数()
     {
+        // 变量 B 的值本身含有等号，只有第一个等号分隔名称和值。
         var vars = Variables.FromArgs([
             "--bootstrap", "nodes/game/bootstrap.csx", "--var", "A=1", "--mode", "run", "--var", "B=x=y"
         ]);

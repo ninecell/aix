@@ -10,7 +10,7 @@ public sealed class FileWriterTests
     private static readonly MessageTemplateParser Parser = new();
     private static readonly DateTimeOffset T0 = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>模拟磁盘：Full 为 true 时写入抛"磁盘满"；每次打开都得到一个新文件，写成功的日志记在 Written 里。</summary>
+    /// <summary>模拟可切换到磁盘已满状态的文件存储，记录打开次数和成功写入的日志。</summary>
     private sealed class FakeDisk
     {
         public bool Full;
@@ -34,7 +34,7 @@ public sealed class FileWriterTests
         }
     }
 
-    /// <summary>模拟 Serilog 文件写入器打不开文件时的做法：不抛异常，而是经失败通知把这条日志报上来。</summary>
+    /// <summary>模拟文件无法打开时的失败通知，不直接抛出异常。</summary>
     private sealed class UnopenableFile : ILogEventSink, ISetLoggingFailureListener
     {
         private ILoggingFailureListener? _listener;
@@ -46,6 +46,7 @@ public sealed class FileWriterTests
 
         public void Emit(LogEvent logEvent)
         {
+            // FileWriter 会在首次写入前注册监听器，两次通知都使用该监听器。
             _listener!.OnLoggingFailed(this, LoggingFailureKind.Temporary, "file is locked, trying the next one", null,
                 null);
             _listener!.OnLoggingFailed(this, LoggingFailureKind.Permanent,
@@ -53,6 +54,7 @@ public sealed class FileWriterTests
         }
     }
 
+    // 提供可手动调整的时钟，测试重试间隔时不必实际等待。
     private sealed class ManualTime : TimeProvider
     {
         public DateTimeOffset Now = T0;
@@ -63,6 +65,7 @@ public sealed class FileWriterTests
         }
     }
 
+    // 返回时间为 T0 加指定秒数的测试日志。
     private static LogEvent Event(string text, int second = 0)
     {
         return new LogEvent(T0.AddSeconds(second), LogEventLevel.Information, null, Parser.Parse(text), []);

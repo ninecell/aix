@@ -3,9 +3,11 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Booting;
 
+// 查找并检查节点的编排器类型。
 internal static class OrchestratorFinder
 {
-    // 内置程序集只贡献服务，编排器必须出自节点清单。
+    // 从指定的程序集中找出唯一可实例化的编排器。
+    // 注意：编排器必须是封闭类型，并提供公共无参构造函数。
     internal static Type Find(TypeSnapshot types, IReadOnlySet<string> candidates)
     {
         var contract = types.Resolve<IOrchestrator>();

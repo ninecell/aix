@@ -4,11 +4,13 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Runtime;
 
-// [Action] 方法的发现模块:命令类的动作表(Resolve)在这
+// 从命令类中查找动作并检查动作声明。
 internal static class Actions
 {
+    // 读取命令类直接声明的公共实例动作，按方法名排序并返回动作说明。
     internal static List<ActionInfo> Resolve(Type type, string name)
     {
+        // ActionAttribute 具有固定的类型全名，可用于跨加载上下文匹配。
         var actionFullname = typeof(ActionAttribute).FullName!;
         var actions = new List<ActionInfo>();
         foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
@@ -20,6 +22,7 @@ internal static class Actions
             var desc = (string?)attr.ConstructorArguments[0].Value ?? "";
             var def = false;
             var raw = false;
+            // Default 和 Raw 是不可空的布尔属性，显式指定时一定有值。
             foreach (var arg in attr.NamedArguments)
                 switch (arg.MemberName)
                 {
@@ -31,14 +34,14 @@ internal static class Actions
                         break;
                 }
 
-            // 泛型方法没有命令行形态:执行侧调用时定不了泛型参数,Invoke 直接炸,扫描期就拦
+            // 命令行不能指定方法的类型参数，泛型方法无法直接调用。
             if (m.IsGenericMethodDefinition)
                 throw new ContractException($"{type.FullName}.{m.Name}: action must be a non-generic method");
 
             if (!Params.IsIntOrTaskInt(m.ReturnType))
                 throw new ContractException($"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
-            // GetParameters 只列固定参数，看不到 string[] 之后的 __arglist。
+            // GetParameters 只返回固定参数，需另查调用约定才能排除 string[] 后的 __arglist。
             if (raw && ((m.CallingConvention & CallingConventions.VarArgs) != 0
                         || m.GetParameters() is not [{ ParameterType.FullName: "System.String[]" }]))
                 throw new ContractException(
@@ -55,6 +58,7 @@ internal static class Actions
         return actions;
     }
 
+    // 检查每个命令最多有一个默认动作，且具名动作的名称不重复。
     private static void CheckNames(string name, Type type, List<ActionInfo> actions)
     {
         var defaults = actions.Where(a => a.Default).Select(a => a.Name).ToList();

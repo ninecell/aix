@@ -2,11 +2,14 @@ using Aix.Cmd;
 
 namespace SampleHot;
 
+// 提供带选项对象的外部命令，验证构造时机、参数顺序和默认值。
 [Command("option-probe")]
 public sealed class OptionProbe(CommandContext ctx) : Command(ctx)
 {
     public enum Mode { Fast, Slow }
 
+    // 记录选项对象的创建并汇总绑定结果。
+    // 说明：构造时输出一行标记，以便发现显示帮助或输入无效时误调用构造函数的情况。
     [Options]
     public sealed class Settings
     {
@@ -19,6 +22,7 @@ public sealed class OptionProbe(CommandContext ctx) : Command(ctx)
         public string Summary { get; }
     }
 
+    // 提供带默认边界值的结构体选项，验证省略参数时使用构造函数默认值。
     [Options]
     public readonly record struct Range(int start = 3, int end = 8);
 

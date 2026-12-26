@@ -1,7 +1,7 @@
 namespace Aix.Conf;
 
 /// <summary>
-///     装载配置时的附加设置。装载还需要什么开关都加在这里，不再往 Load 上加参数。
+///     为 <see cref="Config" /> 指定加载配置时使用的变量来源。
 /// </summary>
 public sealed class LoadOptions
 {

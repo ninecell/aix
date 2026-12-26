@@ -10,15 +10,18 @@ namespace Aix.Hosting.Tests;
 
 using Orchestration = Aix.Hosting.Orchestration.Orchestration;
 
+// 检查节点能否在指定的程序集范围内找出唯一可实例化的编排器。
 public sealed class OrchestratorFinderTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-orchestrator-");
 
     public void Dispose() => _dir.Delete(true);
 
+    // 用于区分可正常实例化的编排器和各类无效声明。
     private enum Shape { Normal, Abstract, Generic, PrivateConstructor, Interface }
 
-    // 每个样例独立写成文件，测试直接走元数据扫描，不把样例装进执行环境。
+    // 生成一个包含服务和指定编排器声明的示例程序集，返回文件路径。
+    // 说明：每个样例单独写入文件，方便验证扫描类型时无需加载程序集执行代码。
     private string Sample(string kind, Shape shape = Shape.Normal)
     {
         var name = $"Sample{Guid.NewGuid():N}";
@@ -28,6 +31,7 @@ public sealed class OrchestratorFinderTests : IDisposable
 
         var service = module.DefineType("Sample.Agent", TypeAttributes.Public, typeof(Aix.Service.Service));
         service.DefineDefaultConstructor(MethodAttributes.Public);
+        // 服务声明特性提供只接收服务名称的公共构造函数。
         var ctor = typeof(ServiceDescriptorAttribute).GetConstructor([typeof(string)])!;
         service.SetCustomAttribute(new CustomAttributeBuilder(ctor, [kind]));
         service.CreateType();
@@ -36,6 +40,7 @@ public sealed class OrchestratorFinderTests : IDisposable
         return file;
     }
 
+    // 根据测试场景生成正常实现、接口或不满足实例化条件的编排器类型。
     private static void DefineOrchestrator(ModuleBuilder module, string name, Shape shape)
     {
         if (shape == Shape.Interface)
@@ -58,6 +63,8 @@ public sealed class OrchestratorFinderTests : IDisposable
         type.CreateType();
     }
 
+    // 在指定文件中查找唯一的编排器，返回其完整类型名。
+    // 说明：测试生成的具体编排器都带有完整类型名。
     private static string Find(params string[] files)
     {
         using var types = TypeScanner.ScanFiles(files);

@@ -1,10 +1,9 @@
 namespace Aix.Logging;
 
 /// <summary>
-/// 日志级别，也是 [logging.level] 配置段的取值（写名字，不分大小写：trace/debug/info/warn/error/fatal/none）。
-/// 短名方法只有中间四档（Debug/Info/Warn/Error），Trace/Fatal 只作为级别值存在：留给配置调级别用。
-/// 数字顺序与 Microsoft.Extensions.Logging.LogLevel 逐个对齐（Info=Information=2、Fatal=Critical=5、None=6），
-/// 两个枚举之间直接强转互译，不查表。
+/// 指定日志的严重程度，也用于设置要记录的最低级别。
+/// 说明：[logging.level] 中的级别名不区分大小写。Trace 和 Fatal 没有同名的日志扩展方法。
+/// 注意：各项数值须与 Microsoft.Extensions.Logging.LogLevel 一致，两个枚举之间直接转换。
 /// </summary>
 public enum Level
 {
@@ -17,15 +16,16 @@ public enum Level
     /// <summary>常规运行信息（默认级别）。</summary>
     Info = 2,
 
-    /// <summary>可疑但不影响运行。</summary>
+    /// <summary>需要留意但不影响正常运行的情况。</summary>
     Warn = 3,
 
-    /// <summary>出错，当前操作失败。</summary>
+    /// <summary>导致当前操作失败的错误。</summary>
     Error = 4,
 
-    /// <summary>致命，整个进程/节点要完。</summary>
+    /// <summary>可能导致进程无法继续运行的严重错误。</summary>
     Fatal = 5,
 
-    /// <summary>关闭。不能用作默认级别（等于全关，配置里写或运行时设都会直接报错）；用于单个类别 = 整类静音。</summary>
+    /// <summary>关闭指定类别的日志。
+    /// 注意：不能将 None 设为默认级别，配置或运行时设置都会抛出异常。</summary>
     None = 6
 }

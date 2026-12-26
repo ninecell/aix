@@ -1,82 +1,80 @@
 ﻿namespace Aix.Cmd;
 
-// 将一个类标记为命令类:命令名必填,get-only 堵死命名参数二次赋值。
-// 类里的 [Action] 方法即命令的动作；除 Raw 动作外，选项来自方法参数或单个 [Options] 对象。
-// 子命令两条来路(可以并存):
-//   嵌套——子命令类声明在父命令类的身体里(同一个 dll 内);
-//   Parent——显式指认父命令类,跨 dll 把命令挂到别的 dll 声明的树下(父命令得开放扩展,见 Extensible)。
-// 示例:
+// 将类声明为命令，并指定命令名。
+// 说明：用 [Action] 标记动作方法。选项来自方法参数或一个 [Options] 对象，也可以用 Raw 接收原始参数。
+// 子命令可以嵌套在父命令类中，也可以用 Parent 指定父命令。跨程序集指定时，父命令必须允许扩展。
+// 示例：
 // [Command("user", Desc = "user operations")]
-// public sealed class User(Context ctx) : Command(ctx)
+// public sealed class User(CommandContext ctx) : Command(ctx)
 // {
 //     [Action("踢人下线")]
 //     public Task<int> Kickoff([Desc("user id")] int userid) => ...;
-//
 //     [Action(Default = true)]
-//     public int Run() => 0;   // 默认动作:裸 aix user 时执行
+//     public int Run() => 0;   // 输入 aix user 时执行。
 // }
-//
-// // 分组节点:不带动作就永不实例化,连构造函数都不用写
+// 没有动作的命令只用于对子命令分组，可以声明为静态类。
 // [Command("admin", Desc = "server admin")]
 // public static class Admin
 // {
 //     [Command("sys", Desc = "system information")]
-//     public sealed class Sys(Context ctx) : Command(ctx) { ... }
+//     public sealed class Sys(CommandContext ctx) : Command(ctx) { ... }
 // }
-//
-// // 业务 dll 里的命令挂到上面那棵 admin 树下(admin 没关扩展,默认开放)
+// 也可以从其他程序集为 admin 添加子命令。
 // [Command("player", Parent = typeof(Admin))]
-// public sealed class Player(Context ctx) : Command(ctx) { ... }
+// public sealed class Player(CommandContext ctx) : Command(ctx) { ... }
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class CommandAttribute(string name) : Attribute
 {
-    // command name;get-only:只能走构造参数,堵死命名参数二次赋值
+    // 命令行中使用的命令名，只能通过构造函数指定。
     public string Name { get; } = name;
 
-    // command desc
+    // 帮助页显示的命令说明。
     public string Desc { get; set; } = "";
 
-    // 父命令类型:跨 dll 挂子树用;同一个 dll 内直接嵌套声明,不用写这个。
-    // 两条来路都给且不是同一个类 = 两个事实源打架,扫描期报错
+    // 指定父命令的类型。
+    // 注意：若外层类中也有命令，Parent 必须指向最近的外层命令，否则扫描会报错。
     public Type? Parent { get; set; }
 
-    // 是否允许别的 dll 用 Parent 往它下面挂子命令;同一个 dll 里的嵌套/Parent 不受限。
-    // 只管直接挂在它下面的,不往下继承:它的子命令要关,得各自再写。
-    // 默认开放;不想被挂靠的命令(如 help/version)写 Extensible = false,别的 dll 往下挂时扫描期报错
+    // 是否允许其他程序集为此命令添加直接子命令。
+    // 说明：默认允许。此设置不影响同一程序集中的子命令，也不会由子命令继承。
     public bool Extensible { get; set; } = DefaultExtensible;
 
-    // 本地只执行本层的具名动作，子命令交给默认 Raw 动作转发，接收方再按原参数执行。
+    // 是否将子命令及其参数原样交给默认动作转发。
+    // 注意：必须声明默认 Raw 动作。本命令的具名动作仍在本地执行。
     public bool ForwardChildren { get; set; }
 
-    // Extensible 的默认值:扫描侧读的是元数据,没写这个命名参数时元数据里没有它,按这个值算
+    // 未指定 Extensible 时是否允许跨程序集扩展。
+    // 说明：未显式指定的命名参数不会写入元数据，扫描时也使用此默认值。
     public const bool DefaultExtensible = true;
 }
 
-// 每个命令最多声明一个默认动作，由命令路径直接选中；只有非默认动作按方法名点选（忽略大小写）。
+// 将方法声明为命令动作。
+// 说明：每个命令最多有一个默认动作。其他动作按方法名调用，不区分大小写。
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class ActionAttribute(string desc = "") : Attribute
 {
+    // 帮助页显示的动作说明。
     public string Desc { get; } = desc;
 
-    // 标记是否该方法是 command 的默认 action
+    // 是否在省略动作名时执行此动作。
     public bool Default { get; set; }
 
-    // 原样接收动作之后的所有词，不按选项绑定。方法必须恰有一个 string[] 参数。
-    // 除非命令明确声明 ForwardChildren，默认 Raw 动作不能与其它动作或子命令并存。
+    // 是否原样接收剩余参数，不按选项绑定。
+    // 注意：方法必须且只能接收一个 string[] 参数。除非启用 ForwardChildren，默认 Raw 动作不能与其他动作或子命令并存。
     public bool Raw { get; set; }
 }
 
-// 当某个 Action 的参数个数很多时，可以使用一个 struct/class 来封装参数
-// 此时，该 struct/class 需要用 [Options] 来做标注
+// 将类或结构体声明为一组选项，用构造函数的参数定义各选项。
+// 注意：该类型只能有一个公共实例构造函数，且必须带参数。选项对象必须是动作的唯一参数。
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 public sealed class OptionsAttribute : Attribute
 {
 }
 
-// 给动作或选项构造函数的参数添加说明;选项的名字取参数名(首字母大写的转成小写),类型/默认值来自参数声明自身
+// 为动作方法或选项构造函数的参数添加帮助说明。
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class DescAttribute(string value) : Attribute
 {
-    // 参数描述,会出现在 action 的帮助文档中
+    // 帮助页显示的选项说明。
     public string Value { get; } = value;
 }

@@ -2,11 +2,12 @@ using SampleB;
 
 namespace SampleA;
 
-// 样例: 引用 SampleB 的程序集。UseBeta 被调用时才会解析 SampleB, 测试靠它触发路由
+// 通过引用 SampleB 验证程序集依赖的解析和装载。
 public class Alpha
 {
+    // 调用 Beta.Name，首次调用时会加载 SampleB。
     public string UseBeta() => $"alpha-{new Beta().Name()}";
 
-    // 暴露"本程序集视角解析到的 SampleB 实例": 热更测试靠它钉住新 A 绑的是名册里哪一份 B
+    // 返回当前 SampleA 实际引用的 SampleB 程序集。
     public System.Reflection.Assembly BetaAssembly() => typeof(Beta).Assembly;
 }

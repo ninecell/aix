@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Logging;
 
-// 一条待渲染日志的完整输入，作为值类型参数在渲染内部传递，避免多参数签名与额外堆分配
+// 提供格式化一条日志所需的类别、级别、消息、异常和时间。
 internal readonly record struct LogEntry<TState>(
     string Category,
     LogLevel Level,
@@ -13,16 +13,16 @@ internal readonly record struct LogEntry<TState>(
     Func<TState, Exception?, string> Formatter,
     DateTimeOffset Timestamp);
 
-// 预解析输出模板：构造时把模板串切成字面段和字段段（见 OutputTemplate.Parse.cs），写日志时按段拼。
-// 规则对齐 Serilog 4.4.0 的输出模板：
-//   {Timestamp:格式}、{Level:格式}、{SourceContext}、{Message} / {Message:l}、{Exception}、{NewLine}、{MessageTemplate}，
-//   其余名字取日志的事件属性（缺失时不输出且不补齐对齐空格，值为 null 时输出 "null"）。
-// 轻量内置实现与 Serilog 的边界差异：{Message} 直接走 MEL formatter（字符串参数不加引号，不解析 @/$ 解构前缀），
-// 且不支持 Serilog 专有字段（UtcTimestamp、Properties、TraceId、SpanId）。
+// 按指定格式把一条日志转换成控制台输出文本。
+// 说明：支持 {Timestamp}、{Level}、{SourceContext}、{Message}、{Exception}、{NewLine} 和 {MessageTemplate}。
+// 其他字段按名称查找日志属性，不单独处理 Serilog 的 UtcTimestamp、Properties、TraceId 和 SpanId。
+// 注意：{Message} 使用日志自身的格式化方法，不给字符串参数加引号，也不解析 @ 和 $ 前缀。
 internal sealed partial class OutputTemplate
 {
+    // 按输出顺序保存的文本和字段。
     private readonly Token[] _tokens;
 
+    // 用解析出的文本和字段创建模板，记录模板使用的消息占位符。
     private OutputTemplate(Token[] tokens)
     {
         _tokens = tokens;
@@ -30,12 +30,13 @@ internal sealed partial class OutputTemplate
         HasMessageTemplate = tokens.Any(t => t.Kind == TokenKind.MessageTemplate);
     }
 
-    /// <summary>模板里是否包含真正的 {Message} 占位符（排除双大括号转义与写坏的占位符）。</summary>
+    /// <summary>模板是否包含有效的 {Message} 占位符，转义后的文本不算。</summary>
     public bool HasMessage { get; }
 
-    /// <summary>模板里是否包含真正的 {MessageTemplate} 占位符。</summary>
+    /// <summary>模板是否包含有效的 {MessageTemplate} 占位符。</summary>
     public bool HasMessageTemplate { get; }
 
+    // 返回按模板格式化后的日志文本，不在末尾自动补换行。
     public string Render<TState>(in LogEntry<TState> entry)
     {
         var pairs = entry.State as IReadOnlyList<KeyValuePair<string, object?>>;
@@ -51,7 +52,8 @@ internal sealed partial class OutputTemplate
         return builder.ToString();
     }
 
-    // 返回值表示该字段是否参与对齐：缺失的事件属性 / 缺失的 MessageTemplate 跳过对齐（与 Serilog 一致）
+    // 追加一段文本或字段值，返回是否需要按指定宽度对齐。
+    // 说明：缺少属性或原始消息模板时不补空格。
     private static bool Append<TState>(
         StringBuilder builder,
         Token token,
@@ -92,6 +94,8 @@ internal sealed partial class OutputTemplate
         }
     }
 
+    // 追加指定属性的值，找不到属性时返回 false。
+    // 说明：值为 null 的属性会输出字符串 "null"，仍参与对齐。
     private static bool AppendProperty(
         StringBuilder builder,
         IReadOnlyList<KeyValuePair<string, object?>>? pairs,
@@ -119,10 +123,11 @@ internal sealed partial class OutputTemplate
         return true;
     }
 
+    // 追加异常信息和换行符，没有异常时不输出。
     private static void AppendException(StringBuilder builder, Exception? exception)
     {
         if (exception is null) return;
-        // 自定义 Exception.ToString() 抛错时兜底，避免一条日志把业务调用方打挂
+        // 自定义异常的 ToString() 也可能抛错，仍需保留原异常的类型。
         try
         {
             builder.Append(exception);
@@ -135,7 +140,7 @@ internal sealed partial class OutputTemplate
         builder.Append(Environment.NewLine);
     }
 
-    // 字符串属性只认 u（全大写）和 w（全小写），其余格式串不改变文本
+    // 返回按指定大小写转换的文本，u 转大写，w 转小写，其他格式保留原文。
     private static string FormatString(string text, string? format)
     {
         return format switch
@@ -146,7 +151,7 @@ internal sealed partial class OutputTemplate
         };
     }
 
-    // 按 .NET 格式串渲染；格式串写坏了（FormatException）退回不带格式，别让一条日志把写日志的调用方打挂
+    // 返回按指定格式转换的文本，格式无效时改用默认格式。
     private static string FormatFormattable(IFormattable value, string? format)
     {
         try
@@ -159,7 +164,7 @@ internal sealed partial class OutputTemplate
         }
     }
 
-    // 对齐：宽度为正靠右（左边补空格），为负靠左（右边补空格）；已经够宽的不动
+    // 用空格补齐字段宽度，正数右对齐，负数左对齐，超过宽度时不截断。
     private static void Align(StringBuilder builder, int start, int width)
     {
         var length = builder.Length - start;
@@ -169,6 +174,7 @@ internal sealed partial class OutputTemplate
             builder.Append(' ', -width - length);
     }
 
+    // 查找指定属性并返回是否找到，同名属性取最后一个值。
     private static bool TryFindProperty(
         IReadOnlyList<KeyValuePair<string, object?>>? pairs,
         string name,
@@ -186,6 +192,7 @@ internal sealed partial class OutputTemplate
         return false;
     }
 
+    // 区分普通文本、内置字段和日志属性。
     private enum TokenKind
     {
         Literal,
@@ -199,6 +206,6 @@ internal sealed partial class OutputTemplate
         Property
     }
 
-    // Text：字面段的原文，或字段名；Format：冒号后面的格式串；Alignment：逗号后面的对齐宽度，0 表示没写
+    // 表示模板中的一段文本或一个字段，包含原文或字段名、格式和对齐宽度。
     private readonly record struct Token(TokenKind Kind, string Text, string? Format, int Alignment);
 }

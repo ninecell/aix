@@ -9,6 +9,7 @@ public sealed class ConsoleLoggerTests : LogTestBase
 {
     private static readonly DateTimeOffset FixedTimestamp = new(2026, 12, 14, 9, 30, 5, 123, TimeSpan.Zero);
 
+    // 按指定模板写日志，返回捕获的标准输出。
     private static string WriteWithTemplate(string template, Action<ILogger> write)
     {
         var options = new TestOptions
@@ -25,6 +26,7 @@ public sealed class ConsoleLoggerTests : LogTestBase
         });
     }
 
+    // 返回用固定时间戳格式化的日志文本，便于逐字比较。
     private static string RenderAt(
         string template,
         string message,
@@ -74,7 +76,7 @@ public sealed class ConsoleLoggerTests : LogTestBase
     [Fact]
     public void 默认模板_固定时间戳按年月日时分秒加三位小数渲染()
     {
-        // 特意挑下午三点四十五：格式串里误写成小写 hh 会按 12 小时制渲染成 03，MM、mm 写反会在月日那格渲染出 45
+        // 选用 15:45，便于发现误用 12 小时制或混淆月份和分钟的错误。
         var entry = new LogEntry<IReadOnlyList<KeyValuePair<string, object?>>>(
             "Game.Lobby",
             LogLevel.Information,
@@ -83,7 +85,6 @@ public sealed class ConsoleLoggerTests : LogTestBase
             (_, _) => "hello default",
             new DateTimeOffset(2026, 12, 14, 15, 45, 6, 789, TimeSpan.Zero));
 
-        // 末段是秒和毫秒连写：06 秒 789 毫秒 → 06789
         Assert.Equal(
             "2026.1214.1545.06789 [INF] Game.Lobby: hello default" + Environment.NewLine,
             OutputTemplate.Parse(LoggerFactory.DefaultTemplate).Render(in entry));
@@ -145,14 +146,14 @@ public sealed class ConsoleLoggerTests : LogTestBase
             "ok AbC 0.256 7",
             [new("Name", "AbC"), new("Ratio", 0.256), new("Id", 7)]);
 
-        // {Timestamp:HH,mm} 的逗号在冒号后面，是格式串的一部分，不是对齐宽度；{Id,6:D4} 才是对齐宽度加格式
+        // 冒号后的逗号属于时间格式，只有冒号前的逗号才用来指定对齐宽度。
         Assert.Equal("09,30|ABC|abc|AbC|0.3|  0007 ok AbC 0.256 7\n", output.Replace("\r\n", "\n"));
     }
 
     [Fact]
     public void 日期格式串写坏了_退回不带格式的时间_不让一条日志打挂调用方()
     {
-        // 单字符 Q 不是合法的标准日期格式说明符，DateTimeOffset.ToString 会抛 FormatException，渲染层需兜底
+        // 单个 Q 不是有效的日期格式，能让 DateTimeOffset.ToString 抛出 FormatException。
         var output = RenderAt("{Timestamp:Q} {Message:l}{NewLine}", "ok");
 
         Assert.Equal("12/14/2026 09:30:05 +00:00 ok\n", output.Replace("\r\n", "\n"));

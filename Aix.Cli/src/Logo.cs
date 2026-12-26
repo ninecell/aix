@@ -5,11 +5,12 @@ using Aix.Cmd;
 namespace Aix.Cli;
 
 /// <summary>
-/// aix 工具的启动 logo:打到控制台的字符画。支持彩色的终端上笔画(空白以外的字符)从左到右渐变着色,
-/// 每次随机挑一套渐变;笔画之间的空隙保持终端默认色。
+/// 生成 aix 启动时显示的字符画。
+/// 说明：支持彩色输出时随机选择一种从左到右的渐变，空白处保持终端默认色。
 /// </summary>
 internal static partial class Logo
 {
+    // 未添加颜色的启动字符画。
     private const string Plain =
         """
         ┌──────┐┌─────────┐  ┌──┐
@@ -20,8 +21,8 @@ internal static partial class Logo
         └─┘  └────────┘└─┘    └─┘
         """;
 
-    // 可选的几套渐变:每套是一串 256 色编号,从左到右、由暗到亮排;打印时随机挑一套,
-    // 把字符画的各列平均分给这一套的几种颜色。注释里是首尾两种颜色的值。
+    // 启动字符画可用的渐变配色。
+    // 说明：每组按从左到右的顺序记录终端 256 色表中的编号，行末标明起止颜色。
     private static readonly int[][] Gradients =
     [
         [30, 37, 44, 51, 87, 123], // 青色 #008787 → #87FFFF
@@ -32,23 +33,23 @@ internal static partial class Logo
         [129, 165, 201, 207, 213] // 粉紫 #AF00FF → #FF87FF
     ];
 
+    // 将终端显示样式恢复为默认值的控制序列。
     private const string Reset = "\e[0m";
 
     /// <summary>
-    /// 把 logo 打到控制台。stdout 被重定向时不输出(管道/文件/命令替换拿走的是数据,
-    /// 字符画混进去就脏了);环境能显示彩色时,笔画按随机挑的一套渐变从左到右着色,笔画之间的空隙保持终端默认色;
-    /// 不能显示彩色时(设置了 NO_COLOR 环境变量)原样输出。
+    /// 生成适合当前终端的启动字符画，标准输出重定向时返回 null。
+    /// 说明：设置 NO_COLOR 或终端不支持彩色输出时返回纯文本。
     /// </summary>
     public static string? Render()
     {
-        // 重定向时不打:logo 是给人看的装饰,重定向出去的 stdout 是给脚本读的数据
+        // 重定向的输出可能由脚本读取，不能混入装饰性文字。
         if (Console.IsOutputRedirected) return null;
 
         PrepareConsole();
         return CanColor() ? Colorize(Plain, PickColors()) : Plain;
     }
 
-    // 随机挑一套渐变,按字符画最宽那一行的列数铺开
+    // 随机选择一组渐变色，并按字符画的最大行宽分配各色的起始列。
     private static (int Column, string Color)[] PickColors()
     {
         var gradient = Gradients[Random.Shared.Next(Gradients.Length)];
@@ -56,7 +57,8 @@ internal static partial class Logo
         return Spread(gradient, width);
     }
 
-    // 把 width 列平均分给 gradient 里的几种颜色:第 k 种颜色(k 和列都从 0 数)从第 k × width ÷ 颜色数 列开始(整数除法)
+    // 将指定列宽均分给各个颜色，返回每种颜色的起始列和控制序列。
+    // 说明：列号从零开始，分界位置向下取整。
     internal static (int Column, string Color)[] Spread(int[] gradient, int width)
     {
         var colors = new (int Column, string Color)[gradient.Length];
@@ -66,15 +68,15 @@ internal static partial class Logo
     }
 
     /// <summary>
-    /// 给文本里的笔画(空白以外的字符)加颜色序列,颜色看笔画所在的列:
-    /// 同色的连续笔画共用一个开序列,换颜色时直接写新颜色的开序列,碰到空白或文本结束时补一个复位序列。
+    /// 按列为字符画中的非空白字符着色。
+    /// 说明：连续同色字符共用一个颜色序列，遇到空白或文本结束时恢复默认样式。
     /// </summary>
-    /// <param name="art">字符画,换行可以是 \n 或 \r\n。</param>
-    /// <param name="colors">每种颜色从哪一列开始用(从 0 数)和它的开序列,按起始列从小到大排。</param>
+    /// <param name="art">字符画，支持 \n 和 \r\n 换行。</param>
+    /// <param name="colors">按起始列升序排列的颜色控制序列，列号从零开始。</param>
     internal static string Colorize(string art, (int Column, string Color)[] colors)
     {
         var sb = new StringBuilder();
-        string? current = null; // 正在生效的颜色序列,null 表示终端默认色
+        string? current = null; // 用 null 表示终端默认色，避免为相邻空白重复写入复位序列。
         var column = 0;
         foreach (var ch in art)
         {
@@ -94,8 +96,7 @@ internal static partial class Logo
         return sb.ToString();
     }
 
-    // 这一列的笔画用哪种颜色:起始列不超过它的最后一种;
-    // 第一种颜色的起始列之前的笔画不着色,保持终端默认色
+    // 查找指定列的颜色控制序列，第一种颜色的起始列之前返回 null。
     private static string? ColorAt((int Column, string Color)[] colors, int column)
     {
         string? color = null;
@@ -108,13 +109,14 @@ internal static partial class Logo
         return color;
     }
 
-    // 256 色表第 index 号颜色的前景色开序列。16-255 号是固定颜色(值是 xterm 定的,主流终端默认都沿用),
-    // 0-15 号跟着终端的配色方案变,不用;也不用 24 位真彩序列,老一些的终端和 tmux/screen 支持得不全
+    // 生成指定 256 色表索引对应的前景色控制序列。
+    // 说明：渐变使用 16 至 255 号颜色，避开随终端主题变化的前 16 色，也不要求终端支持真彩色。
     internal static string Color256(int index)
     {
         return $"\e[38;5;{index}m";
     }
 
+    // 根据输出目标、系统和环境变量判断是否启用彩色输出。
     private static bool CanColor()
     {
         return !Console.IsOutputRedirected
@@ -123,11 +125,9 @@ internal static partial class Logo
                    || (Environment.GetEnvironmentVariable("TERM") is { } term && term != "dumb"));
     }
 
-    // Windows 控制台在打印前要办两件事,都只在真实控制台下才有效(输出重定向时一律跳过:
-    // 设输出编码会抛异常,VT 开关对管道无意义)。
-    // 1) 输出编码切到 UTF-8:中文系统默认 GBK,里面没有 ▄▒░ 这些字形,直接写会变成一串 ?;
-    // 2) 打开 ANSI 解释开关:旧控制台默认不认颜色序列,Windows Terminal 与 Linux/macOS 不需要。
-    // 副作用:第 1 步等同对当前窗口执行 chcp 65001,进程退出后该窗口保持 UTF-8 代码页。
+    // 为 Windows 控制台设置输出编码并尝试启用颜色控制序列。
+    // 说明：使用 Unicode 编码可避免当前代码页无法表示字符画中的线条。重定向时不改控制台设置。
+    // 注意：更改输出编码会切换当前控制台的代码页，进程退出后也可能保留该设置。
     private static void PrepareConsole()
     {
         if (Console.IsOutputRedirected || !OperatingSystem.IsWindows()) return;
@@ -138,15 +138,17 @@ internal static partial class Logo
             SetConsoleMode(handle, mode | 0x0004); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
     }
 
-    // LibraryImport 在编译期生成封送代码(SYSLIB1054)。
-    // Win32 的 BOOL 返回值是 4 字节,LibraryImport 对 bool 不做默认假设,必须显式标注封送方式。
+    // 获取指定标准流的 Windows 句柄。
     [LibraryImport("kernel32.dll")]
     private static partial nint GetStdHandle(int nStdHandle);
 
+    // 读取 Windows 控制台的当前模式。
+    // 注意：系统函数返回四字节布尔值，读取和设置模式时都要显式指定封送方式。
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetConsoleMode(nint handle, out uint mode);
 
+    // 设置 Windows 控制台的模式。
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetConsoleMode(nint handle, uint mode);

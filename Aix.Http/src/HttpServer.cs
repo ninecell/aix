@@ -5,20 +5,28 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Http;
 
-// HTTP 请求交给所属服务处理，监听循环只负责网络收发。
+// 接收 HTTP（Hypertext Transfer Protocol）请求，转给指定服务处理并写回响应。
 public partial class HttpServer
 {
+    // 读取请求、等待服务回信和写回响应各自的超时时间。
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    // 指定监听地址、并发处理数量和请求正文上限。
     private readonly ServerOption _options;
 
+    // 保护监听器启动和关闭操作的锁。
     private readonly Lock _lifetime = new();
+    // 负责在指定地址接收请求的监听器。
     private readonly HttpListener _listener = new();
     private readonly ILogger _logger;
 
+    // 通知各监听循环停止接收请求，并中断正在处理的连接。
     private readonly CancellationTokenSource _stopping = new();
+    // 记录首次停止操作，供后续调用等待同一次关闭。
     private Task? _shutdown;
+    // 所有监听循环都退出后完成的任务。
     private Task? _workers;
 
+    // 按指定选项创建服务器，调用 Start 后才开始监听。
     public HttpServer(ServerOption options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -29,8 +37,8 @@ public partial class HttpServer
         _logger = LoggerFactory.Create($"HttpServer<{options.Port}>");
     }
 
-    // owner: 该 HttpServer 所属服务
-    // 所有网络消息将会发送给该服务处理
+    // 开始监听并把有效请求交给 owner 处理。
+    // 注意：同一实例只能启动一次，停止后不能重启。
     public void Start(IServiceReference owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
@@ -62,6 +70,7 @@ public partial class HttpServer
         }
     }
 
+    // 停止监听并返回关闭任务，重复调用返回同一个任务。
     public Task Stop()
     {
         lock (_lifetime)
@@ -70,6 +79,7 @@ public partial class HttpServer
         }
     }
 
+    // 中断连接并等待监听循环退出，不等待服务完成已收到的请求。
     private async Task Shutdown()
     {
         using (_stopping)
@@ -80,6 +90,7 @@ public partial class HttpServer
         }
     }
 
+    // 关闭监听器，失败时记录错误以便继续清理。
     private void CloseListener()
     {
         try

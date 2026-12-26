@@ -2,6 +2,7 @@ using Xunit;
 
 namespace Aix.Cmd.Tests;
 
+// 验证修改原始集合或尝试替换只读列表元素都不会改变命令树。
 public class CommandInfoTests
 {
     [Fact]

@@ -5,20 +5,18 @@ using Aix.Service.Messaging;
 
 namespace Aix.Service.Runtime;
 
-// runtime request handler binding
+// 为当前版本的服务查找并调用业务请求的处理方法。
 
 internal sealed partial class ServiceRuntime
 {
-    // Request -> Method 对照表，用来支持根据 Request 类型来分发请求到具体函数
-    // key: typeof(request), value: method of service instance
+    // 按请求的实际类型保存当前版本的处理方法和结果读取方式。
     private readonly Dictionary<Type, Handler> _handlers;
 
 
-    // 扫描规矩,违反任何一条,启动/换手当场炸:
-    //   1. public 实例方法(含继承来的),恰好一个参数
-    //   2. 参数是具体消息类型(非抽象/非泛型基类/非 Request 本身),Request 子类,非生命周期
-    //   3. 形状二选一:Request<T> → Task<T>(配对回信);裸 Request → 裸 Task(Send 消息)
-    //   4. 一个消息类型恰好一个方法
+    // 为服务的业务请求建立处理方法表，并检查方法签名是否有效。
+    // 说明：只检查接收一个 IRequest 参数的公共实例方法，包括继承的方法，但不包括生命周期方法。
+    // 注意：参数须为具体的非泛型请求类型，每种类型只能对应一个方法。
+    // 注意：请求声明了响应类型 T 时，处理方法必须返回 Task<T>，否则必须返回 Task。
     private static Dictionary<Type, Handler> BuildHandlers(Type service)
     {
         var table = new Dictionary<Type, Handler>();
@@ -29,9 +27,9 @@ internal sealed partial class ServiceRuntime
             if (ps.Length != 1) continue;
             var firstParam = ps[0].ParameterType;
 
-            // 管理端的 HttpRequest 直接实现 IRequest<HttpResponse>，不继承业务 Request。
+            // 有些请求直接实现 IRequest<T>，不能只检查是否继承 Request。
             if (!typeof(IRequest).IsAssignableFrom(firstParam)) continue;
-            // 参数是 LifecycleRequest 的方法: 过滤掉，由 runtime 接管调用
+            // 生命周期请求由 Actor 单独处理，不按业务方法的签名校验。
             if (typeof(ILifecycleRequest).IsAssignableFrom(firstParam)) continue;
 
             var isRequest = firstParam.IsAbstract || firstParam.IsGenericType ||
@@ -41,10 +39,8 @@ internal sealed partial class ServiceRuntime
                     $"invalid handler method: {service.Name}.{method.Name}: {firstParam.Name} must be specific Request class");
 
             Handler handler;
-            // 获取 Request 泛型上申明的 Response 类型
             var responseType = ResponseType(firstParam);
 
-            // 声明了回信:返回必须严格 Task<T>
             if (responseType is not null)
             {
                 var expected = typeof(Task<>).MakeGenericType(responseType);
@@ -53,7 +49,6 @@ internal sealed partial class ServiceRuntime
                         $"invalid handler method: {service.Name}.{method.Name}: must return Task<{responseType.Name}>");
                 handler = new Handler(method, method.ReturnType.GetProperty("Result")!);
             }
-            // 没声明回信 = Send 消息:返回必须裸 Task
             else
             {
                 if (method.ReturnType != typeof(Task))
@@ -62,8 +57,7 @@ internal sealed partial class ServiceRuntime
                 handler = new Handler(method, null);
             }
 
-            // 每个 Request 对象，只能被一个方法消费
-            // 否则会导致消息不知道该投递给哪个方法的问题
+            // 同一请求类型如果匹配多个方法，就无法唯一确定要调用哪一个。
             if (!table.TryAdd(firstParam, handler))
                 throw new Exception(
                     $"invalid handler method:{service.FullName}: each 'Request' class can only be used by one method: {firstParam.Name}");
@@ -72,7 +66,7 @@ internal sealed partial class ServiceRuntime
         return table;
     }
 
-    // 沿基类链找 Request<T>:AdminRequest : Request<AdminResponse> → AdminResponse;没有则 null
+    // 读取 Request<T> 基类或 IRequest<T> 接口声明的响应类型，未声明时返回 null。
     private static Type? ResponseType(Type messageType)
     {
         for (var t = messageType.BaseType; t is not null; t = t.BaseType)
@@ -83,7 +77,7 @@ internal sealed partial class ServiceRuntime
             ?.GetGenericArguments()[0];
     }
 
-    // 调用 handler 方法
+    // 按请求的实际类型调用服务方法，并在任务完成后读取响应。
     internal async Task<IResponse?> Invoke(IRequest request, bool expectsReply)
     {
         var requestType = request.GetType();
@@ -91,20 +85,19 @@ internal sealed partial class ServiceRuntime
             throw new Exception($"no handler found for {requestType}");
 
         var responseType = handler.Result;
-        // Send 消息(未声明回信)却有人在等回复:调用点与声明对不上,先炸,
-        // 经 Dispatch 现有 Fail 路径回给对方,别让它傻等到超时
+        // 调用方正在等待响应时，不能执行只支持 Send 的方法，否则只会等到超时。
         if (responseType is null && expectsReply)
             throw new Exception($"{request.GetType().Name} only support 'Send()' method.");
 
         object raw;
         try
         {
-            // 调用 _service 实例上的 method 方法
+            // 处理方法按约定返回非空任务，返回类型已在建表时检查。
             raw = handler.Method.Invoke(Service, [request])!;
         }
         catch (TargetInvocationException e)
         {
-            // 拆掉反射包装,业务异常原样交给上层 catch → Fail
+            // 反射调用会包装原始异常。重新抛出内部异常以保留业务调用栈和错误类型。
             ExceptionDispatchInfo.Capture(e.InnerException!).Throw();
             throw;
         }
@@ -114,6 +107,7 @@ internal sealed partial class ServiceRuntime
         return (IResponse?)handler.Result?.GetValue(task);
     }
 
-    // 一条表目:方法本体 + 缓存好的 Task<T>.Result 属性(派发是热路径,别每条消息再 GetProperty)
+    // 保存处理方法和读取异步结果的属性，避免每次请求都重新查找。
+    // 说明：只支持 Send 的方法没有结果属性。
     private sealed record Handler(MethodInfo Method, PropertyInfo? Result);
 }

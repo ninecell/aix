@@ -6,13 +6,16 @@ using Xunit;
 
 namespace Aix.Http.Tests;
 
+// 通过本机连接验证请求转交、响应内容、错误处理和停服行为。
 public sealed class HttpServerTests
 {
+    // 用测试提供的处理函数模拟接收请求并回信的服务。
     private sealed class Target(Func<HttpRequest, Task<HttpResponse>> handle) : IServiceReference
     {
         public IServiceIdentity Identity => throw new NotSupportedException();
         public void Send(IRequest request) => throw new NotSupportedException();
 
+        // 把请求交给测试函数，并核对请求和回信的类型。
         public async Task<T> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse
         {
             IResponse response = await handle(Assert.IsType<HttpRequest>(request));
@@ -20,6 +23,7 @@ public sealed class HttpServerTests
         }
     }
 
+    // 向系统申请一个临时端口，避免测试依赖固定端口。
     private static int FreePort()
     {
         using var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -27,6 +31,7 @@ public sealed class HttpServerTests
         return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 
+    // 用单个监听循环运行测试，结束后等待服务器关闭。
     private static async Task Run(Func<HttpRequest, Task<HttpResponse>> handle, Func<HttpClient, Task> test,
         int maxBodySize = 65536)
     {
@@ -47,6 +52,7 @@ public sealed class HttpServerTests
         }
     }
 
+    // 让服务收到请求后暂不回信，停服仍应在三秒内完成，客户端不能收到成功响应。
     [Fact]
     public async Task 停服_不等待仍未回信的服务_重复关闭可等待同一任务()
     {
@@ -84,6 +90,7 @@ public sealed class HttpServerTests
         }
     }
 
+    // 用多字节字符区分字节数和字符数，确保客户端能按声明的长度读回完整文本。
     [Fact]
     public Task 文本_中文按字节数写回_保留自定义头()
     {
@@ -100,6 +107,7 @@ public sealed class HttpServerTests
             });
     }
 
+    // 连续发送两次请求后，第一次的二进制正文和同名查询参数仍应完整保留。
     [Fact]
     public Task 原始请求转给指定服务_请求体不被下一次请求覆盖()
     {
@@ -131,6 +139,7 @@ public sealed class HttpServerTests
         }, maxBodySize: 4);
     }
 
+    // 服务拒绝请求时，客户端应直接收到 405、允许的方法列表和原始错误对象。
     [Fact]
     public Task 错误响应_不二次序列化_允许的方法由业务决定()
     {
@@ -144,6 +153,7 @@ public sealed class HttpServerTests
         });
     }
 
+    // 即使服务提供了正文，这些响应也不应发送正文；HEAD 仍应声明对应的字节数。
     [Theory]
     [InlineData("HEAD", HttpStatusCode.OK)]
     [InlineData("GET", HttpStatusCode.NoContent)]
@@ -161,6 +171,7 @@ public sealed class HttpServerTests
         });
     }
 
+    // 用多出一个字节的请求验证边界：无论是否分块，都应在转交服务前拒绝。
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -181,6 +192,7 @@ public sealed class HttpServerTests
         }, maxBodySize: 4);
     }
 
+    // 客户端应能通过 504 和 500 区分超时与其他失败，但不能看到内部异常消息。
     [Theory]
     [InlineData(false, HttpStatusCode.InternalServerError)]
     [InlineData(true, HttpStatusCode.GatewayTimeout)]

@@ -6,8 +6,10 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证环境登记、共享借用和独立装载，并检查退役后的回收结果。
 public sealed class ContextRegistryTests
 {
+    // 与 SampleA 放在同一目录下的 SampleB 文件路径。
     private static string B => Path.Combine(Path.GetDirectoryName(Samples.A)!, "SampleB.dll");
 
     [Fact]
@@ -126,7 +128,7 @@ public sealed class ContextRegistryTests
         finally { dir.Delete(true); }
     }
 
-    // 生成普通的静态引用：Caller.Call() => new SampleC.Gamma().Name()。
+    // 生成一个调用 SampleC.Gamma.Name 的程序集，用来验证首次调用时加载的是哪一版依赖。
     private static void WriteCaller(string path)
     {
         using var source = ContextRegistry.CreateTemporary("emit", AssemblyPlan.FromFiles([Samples.C]));
@@ -175,6 +177,7 @@ public sealed class ContextRegistryTests
         Assert.Equal(ContextState.Active, snapshot.State);
     }
 
+    // 释放私有环境，返回释放前的诊断信息和用于检查回收的弱引用。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (ContextInfo, WeakReference[]) Retire()
     {
@@ -199,6 +202,7 @@ public sealed class ContextRegistryTests
         Assert.Throws<InvalidOperationException>(() => ContextRegistry.CreateTemporary("stale", plan));
     }
 
+    // 释放共享环境及借用方，保留装载计划以检查它是否阻止回收。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (AssemblyPlan, long, WeakReference[]) RetireShared()
     {
@@ -249,12 +253,14 @@ public sealed class ContextRegistryTests
         Assert.Single(context.LoadContext.Assemblies);
     }
 
+    // 返回 SampleA 实际使用的 SampleB 程序集。
     private static Assembly Beta(Assembly a)
     {
         var type = a.GetType("SampleA.Alpha", true)!;
         return (Assembly)type.GetMethod("BetaAssembly")!.Invoke(Activator.CreateInstance(type), null)!;
     }
 
+    // 调用 Gamma.Name，通过返回值区分 SampleC 的两个版本。
     private static string Gamma(Assembly c)
     {
         var type = c.GetType("SampleC.Gamma", true)!;

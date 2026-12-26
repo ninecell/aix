@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
+// 检查单例重载能否保留服务引用、拒绝过期请求，并在连续更新时沿用已生效的依赖。
 [Collection(nameof(BootNode))]
 public sealed class ReloaderTests(BootNode node) : IDisposable
 {
@@ -35,6 +36,7 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         Assert.Equal(before.Id, Active(Kind).Id);
         Assert.Same(original, Serve.GetReference(id));
 
+        // 两次准备都基于同一版本，先应用其中一个后，另一个就不应再覆盖已生效的版本。
         var (stale, _) = Prepare();
         var (candidate, expected) = Prepare();
         await candidate.Apply();
@@ -52,9 +54,11 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         Assert.Same(startup, node.Assemblies.Get("SampleBoot"));
     }
 
+    // 查找指定示例单例当前使用的唯一活动加载上下文。
     private static ContextInfo Active(string kind) =>
         Assert.Single(BootNode.RunningSamples(), c => c.Owner == $"{kind}:main");
 
+    // 检查准备阶段能否拒绝不支持的服务、改动过的依赖关系和无关文件。
     private void RejectInvalidCandidates()
     {
         Assert.Throws<NotSupportedException>(() => Reloader.Prepare("sample.Cleanup", []));
@@ -70,7 +74,8 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         File.Delete(Prices);
     }
 
-    // 每次准备完就删除文件。两次分别更新一个库，第二次必须继续使用第一次更新后的价格。
+    // 先更新价格库，再单独更新汇率库，检查第二次更新后价格是否仍为新版。
+    // 说明：每次准备后立即删除文件，确保应用更新时不再依赖这些文件。
     private async Task CheckUpdates(IServiceReference agent)
     {
         async Task<string?> Read() => (await agent.Request(new AdminRequest(), TimeSpan.FromSeconds(5)))?.Output;
@@ -87,19 +92,22 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         Assert.Equal("P2/R2", await Read());
     }
 
-    // 构造与启动程序集同名、入口类名不同的新版服务，新增两个私有依赖。
+    // 生成新版示例服务和两个私有依赖库，返回重载请求及新程序集的模块标识。
+    // 说明：新旧程序集同名但入口类型不同，可选择让新类型在初始化时抛出异常。
     private (Reloader Reload, Guid Mvid) Prepare(int amount = 1, bool fail = false, string[]? depends = null)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("SampleBoot"), typeof(object).Assembly);
         var type = assembly.DefineDynamicModule("SampleBoot").DefineType("SampleBoot.NewAgent", TypeAttributes.Public, typeof(Serve));
         type.DefineDefaultConstructor(MethodAttributes.Public);
         var attr = typeof(ServiceDescriptorAttribute);
+        // 服务声明提供接收名称的构造函数，实例数和依赖列表都是可写属性。
         type.SetCustomAttribute(new CustomAttributeBuilder(attr.GetConstructor([typeof(string)])!, [Kind],
             [attr.GetProperty(nameof(ServiceDescriptorAttribute.Amount))!, attr.GetProperty(nameof(ServiceDescriptorAttribute.Depends))!],
             [amount, depends ?? new[] { "sample.Counter" }]));
         if (fail)
         {
             var il = type.DefineTypeInitializer().GetILGenerator();
+            // InvalidOperationException 提供公共无参构造函数，用来模拟类型初始化失败。
             il.Emit(OpCodes.Newobj, typeof(InvalidOperationException).GetConstructor(Type.EmptyTypes)!);
             il.Emit(OpCodes.Throw);
         }
@@ -116,6 +124,7 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         finally { foreach (var file in files) File.Delete(file); }
     }
 
+    // 生成一个返回固定版本标记的依赖库，并返回读取该标记的方法。
     private static MethodInfo WriteLibrary(string file, string value)
     {
         var name = Path.GetFileNameWithoutExtension(file);
@@ -130,13 +139,14 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         return method;
     }
 
-    // 返回 new AdminResponse(true) { Output = Prices.Read() + "/" + Rates.Read() }。
+    // 生成管理请求处理方法，让测试能从响应中同时读出价格库和汇率库的版本。
     private static void WriteHandler(TypeBuilder type, MethodInfo prices, MethodInfo rates)
     {
         var method = type.DefineMethod("Read", MethodAttributes.Public, typeof(Task<AdminResponse>), [typeof(AdminRequest)]);
         var il = method.GetILGenerator();
         il.Emit(OpCodes.Ldc_I4_1);
         il.Emit(OpCodes.Ldnull);
+        // 下列反射调用使用已知的响应构造函数、可写的 Output 属性、字符串拼接和任务创建方法。
         il.Emit(OpCodes.Newobj, typeof(AdminResponse).GetConstructor([typeof(bool), typeof(string)])!);
         il.Emit(OpCodes.Dup);
         il.Emit(OpCodes.Call, prices);

@@ -4,35 +4,35 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Logging;
 
+// 按类别提供日志记录器，统一管理日志输出、级别和模板统计。
 public static class LoggerFactory
 {
     // 配置文件里日志配置的段名，即 [logging]。
     public const string ConfigName = "logging";
 
-    // 默认行格式：没配 template 时的输出模板。LoggerFactory.Config 之前的出厂默认控制台输出也用它，
-    // 所以配置前后的日志行格式连续。
-    // 行首时间写成 年.月日.时分.秒加三位小数（毫秒），如 2026.1215.1430.05123（2026 年 12 月 15 日 14:30:05.123）。
-    // 格式串大小写有别：MM 是月、mm 是分，HH 是 24 小时制、hh 是 12 小时制，fff 是毫秒。
+    // 未指定输出格式时使用的日志模板，配置前的控制台也使用它。
+    // 说明：时间按年、月日、时分、秒和毫秒分组，末尾三位是毫秒。
     public const string DefaultTemplate =
         "{Timestamp:yyyy.MMdd.HHmm.ssfff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}";
 
-    // Config 与 Dispose 都在这把锁里换管道；换管道本身用 Interlocked.Exchange，读的一侧不用锁
+    // 防止配置和释放同时切换日志输出。
     private static readonly Lock Gate = new();
+    // 按区分大小写的类别名缓存日志记录器。
     private static readonly ConcurrentDictionary<string, GatedLogger> Loggers = new(StringComparer.Ordinal);
 
-    // 出厂自带默认控制台管道（Info 及以上、同步写到标准输出）
+    // 当前生效的日志管道，初始时把 Info 及以上级别的日志同步写到标准输出。
     private static LogPipeline _pipeline = LogPipeline.CreateDefault();
 
-    // Config 成功过一次就置位，直到 Dispose 才允许再 Config
+    // 是否已成功应用配置，释放后才允许重新配置。
     private static bool _configured;
 
+    // 返回当前生效的日志管道。
     internal static LogPipeline Pipeline => Volatile.Read(ref _pipeline);
 
-    // 按配置切换到正式日志管道；没 Dispose 之前只能调一次，再调直接抛错。
-    // 配置不合法（如默认级别写成 none、模板为空或缺少 {Message}）或底层输出初始化失败时直接抛错，
-    // 原有管道保持不变。
-    // 没传 provider 时用内置控制台实现（按 template 渲染，但不写文件：配了 file.path 直接报错）。
-    // 传入的 provider 由工厂负责释放：配置失败时立即释放，成功后随管道释放。
+    // 应用日志配置并切换输出。
+    // 说明：未指定 provider 时使用内置控制台，此时不能配置文件路径。
+    // 注意：配置成功后必须先调用 Dispose 才能再次配置。配置无效或初始化失败时抛出异常，原有输出不变。
+    // 注意：传入的 provider 由工厂释放；配置失败时立即释放，成功时随管道一起释放。
     public static void Config(ILoggerOptions options, ILoggerProvider? provider = null)
     {
         LogPipeline old;
@@ -43,7 +43,7 @@ public static class LoggerFactory
                 if (_configured)
                     throw new InvalidOperationException("LoggerFactory.Config called more than once");
 
-                // 新管道建好之前不碰现有管道：建失败直接抛出
+                // 先建好新管道，避免初始化失败影响现有输出。
                 var next = new LogPipeline(options, provider);
                 old = Interlocked.Exchange(ref _pipeline, next);
                 _configured = true;
@@ -58,15 +58,14 @@ public static class LoggerFactory
         old.Dispose();
     }
 
-    // 用类型短名作为日志类别。
+    // 返回以类型短名为类别的日志记录器。
     public static ILogger Create<T>()
     {
         return Create(typeof(T).Name);
     }
 
-    // 按名字拿一个 logger；同一个名字每次拿到的是同一个对象，拿一次存成字段重复用。
-    // 名字本身区分大小写（Game.Lobby 和 game.lobby 是两个 logger），只有按名字匹配级别时不分大小写。
-    // 类别名，如 Game.Lobby；[logging.level] 和运行时调级别都按它匹配，带上实例号就能按实例调。
+    // 返回指定类别的日志记录器，同名调用返回同一个实例。
+    // 注意：类别名区分大小写，但匹配日志级别时不区分大小写。
     // ReSharper disable once MemberCanBePrivate.Global
     public static ILogger Create(string name)
     {
@@ -74,29 +73,30 @@ public static class LoggerFactory
         return Loggers.GetOrAdd(name, static category => new GatedLogger(category));
     }
 
-    // 调全局默认级别，改完下一次日志调用就生效。不能传 None（那等于全关），传了直接抛错。
+    // 设置默认日志级别，从下一次日志调用起生效。
+    // 注意：只允许 Trace 到 Fatal，传入 None 或无效值会抛出异常。
     public static void SetLevel(Level level)
     {
         Pipeline.Levels.SetDefaultLevel(level);
     }
 
-    // 给一个类别名加一条或改一条级别条目，按点号前缀作用、最长的赢——和 [logging.level] 同一套规则。
-    // 名字带实例号（如 Game.Room.room-5）就是按实例调，只影响这一个实例。
+    // 设置指定类别及其子类别的最低日志级别。
+    // 说明：按点号分段匹配，最长的前缀优先。相同前缀下，运行时设置优先于配置。
     public static void SetLevel(string name, Level level)
     {
         RequireName(name);
         Pipeline.Levels.SetLevel(name, level);
     }
 
-    /// <summary>删掉一条运行时加的条目，回落到配置文件里写的级别；配置也没配就回落默认。</summary>
-    /// <param name="name">当初用 <see cref="SetLevel(string, Level)" /> 改过的名字。</param>
+    /// <summary>清除指定类别的运行时级别设置，重新按其余规则匹配。</summary>
+    /// <param name="name">通过 <see cref="SetLevel(string, Level)" /> 设置过级别的类别名。</param>
     public static void ClearLevel(string name)
     {
         RequireName(name);
         Pipeline.Levels.ClearLevel(name);
     }
 
-    /// <summary>查一个名字当前生效的级别（配置与运行时改动算完后的结果）。</summary>
+    /// <summary>返回指定类别当前生效的最低日志级别。</summary>
     /// <param name="name">类别名，或带实例号的全名。</param>
     public static Level GetLevel(string name)
     {
@@ -105,15 +105,15 @@ public static class LoggerFactory
     }
 
     /// <summary>
-    ///     各消息模板从当前管道启用以来写了多少条日志，多的排前面——按量优化日志（删哪条、调哪个级别）看它。
-    ///     凡是走这条日志管道、按模板写的都计数（短名方法、直写 Log 的模板重载）；级别没开被拦下的不计。
+    ///     返回当前日志管道中各消息模板的使用次数，按次数从多到少排列。
+    ///     说明：只统计通过级别检查且包含消息模板的日志，切换管道后重新计数。
     /// </summary>
     public static IReadOnlyList<(string Template, long Count)> TemplateStats()
     {
         return Pipeline.Templates.Snapshot();
     }
 
-    /// <summary>关闭当前输出管道并退回默认控制台状态，进程退出前最后调用。</summary>
+    /// <summary>释放当前日志管道并恢复默认控制台输出，之后可以重新配置。</summary>
     public static void Dispose()
     {
         LogPipeline old;
@@ -126,6 +126,7 @@ public static class LoggerFactory
         old.Dispose();
     }
 
+    // 检查类别名，未提供名称或名称只含空白时抛出异常。
     private static void RequireName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))

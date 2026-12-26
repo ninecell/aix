@@ -7,9 +7,11 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证运行时和只读元数据扫描都拒绝自定义常量，且不把 [Optional] 当作默认值。
 public class OptionsDefaultTests
 {
     private abstract class ConstantBaseAttribute : CustomConstantAttribute { }
+    // 在读取常量值时抛出异常，验证扫描只检查特性声明，不执行取值代码。
     private sealed class ThrowingConstantAttribute : ConstantBaseAttribute
     {
         public override object Value => throw new InvalidOperationException("constant getter ran");

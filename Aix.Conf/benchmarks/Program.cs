@@ -3,14 +3,14 @@ using System.Diagnostics;
 namespace Aix.Conf.Benchmarks;
 
 /// <summary>
-/// Config 性能基准：数据就是 tests/ 里的真实节点配置文件 server.toml。
-/// 一个 Stopwatch 括住整段循环再除以次数的老式测法，先预热再计时，看量级数字够用；
-/// 每次操作的内存分配用 GC.GetAllocatedBytesForCurrentThread 前后差值除出来。
+/// 用 tests/server.toml 估算加载文件、读取和更新配置的平均耗时与内存分配量。
+/// 先预热再计时，结果适合比较数量级。
 /// 跑法：dotnet run -c Release --project Aix.Conf/Aix.Conf.Benchmarks.csproj
 /// 结果随机器环境一起记录在同目录 results.md。
 /// </summary>
 public static class Program
 {
+    // 输出运行环境和各项基准结果。读写基准共用已加载的配置，单独测量文件加载。
     public static void Main()
     {
         var tomlPath = Path.Combine(AppContext.BaseDirectory, "server.toml");
@@ -33,6 +33,7 @@ public static class Program
         Measure("Load 文件", 10_000, () => Config.Load(tomlPath));
     }
 
+    // 对整段循环计时，按执行次数计算单次平均耗时和当前线程的平均分配字节数。
     private static void Measure(string name, int iterations, Action action)
     {
         for (var i = 0; i < 1_000; i++) action();
@@ -45,6 +46,7 @@ public static class Program
         Console.WriteLine($"{name,-12} {nsPerOp,12:0.##} {bytes / (double)iterations,10:0.#}");
     }
 
+    // 读取 Windows 注册表中的处理器型号，其他系统返回提示文字。
     private static string CpuName()
     {
         if (!OperatingSystem.IsWindows()) return "(非 Windows，读取 CPU 型号未实现)";

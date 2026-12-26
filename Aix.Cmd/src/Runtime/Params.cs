@@ -3,10 +3,10 @@ using System.Reflection;
 
 namespace Aix.Cmd.Runtime;
 
-// [Action] 方法的解析模块:参数表(Resolve)与返回形状(IsIntOrTaskInt)都在这
+// 检查动作的参数和返回类型，并生成命令行选项说明。
 internal static class Params
 {
-    // 参数类型(CLR 全名) → 用法页 Type 一栏的展示名
+    // 将参数类型全名映射为帮助页显示的类型名。
     private static readonly Dictionary<string, string> Mapping = new()
     {
         ["System.String"] = "string",
@@ -17,13 +17,15 @@ internal static class Params
         ["System.Boolean"] = "bool"
     };
 
-    // 只读元数据,不构造注解或选项对象。扫描与执行用同一规则选构造函数。
+    // 查找并校验动作所用的选项构造函数，未使用 [Options] 时返回 null。
+    // 说明：扫描和执行使用相同的选择规则，检查时不创建特性或选项对象。
     internal static ConstructorInfo? OptionsConstructor(MethodInfo method)
     {
         var parameters = method.GetParameters();
         var p = Array.Find(parameters, p => HasOptions(p.ParameterType));
         if (p is null) return null;
 
+        // 动作来自命令类声明的方法，因此存在声明类型。
         var action = $"{method.DeclaringType!.FullName}.{method.Name}";
         if ((method.CallingConvention & CallingConventions.VarArgs) != 0)
             throw new ContractException($"{action}: action must not use varargs");
@@ -37,6 +39,7 @@ internal static class Params
         return ValidateOptionsConstructor(action, p.ParameterType);
     }
 
+    // 检查选项类型及其唯一的公共实例构造函数，返回可用于绑定的构造函数。
     private static ConstructorInfo ValidateOptionsConstructor(string action, Type t)
     {
         var scope = $"{action}: [Options] type '{t.FullName ?? t.Name}'";
@@ -65,7 +68,8 @@ internal static class Params
         return ctor;
     }
 
-    // 即使只问 HasDefaultValue,运行时也可能执行 CustomConstantAttribute.Value;MLC 不会。
+    // 拒绝使用自定义常量特性提供的参数默认值。
+    // 注意：运行时仅查询 HasDefaultValue 就可能执行 CustomConstantAttribute.Value，而只读元数据扫描不会。
     private static void RejectCustomConstant(ParameterInfo p, string scope)
     {
         foreach (var attr in p.GetCustomAttributesData())
@@ -75,17 +79,18 @@ internal static class Params
                         $"{scope}: parameter '{p.Name}' must not use a custom constant default");
     }
 
+    // 判断参数类型是否标有 [Options]。
     private static bool HasOptions(Type t)
     {
-        // ref/in/out T 的注解在 T 上,但不能把 T& 当 T 绑定。
+        // 引用参数的特性在元素类型上，识别后仍需拒绝按引用传递的选项对象。
         if (t.IsByRef) t = t.GetElementType()!;
         if (t.HasElementType || t.IsGenericParameter || t.IsFunctionPointer || t.IsEnum ||
             (t.FullName is { } name && Mapping.ContainsKey(name))) return false;
         return t.GetCustomAttributesData().Any(a => a.AttributeType.FullName == typeof(OptionsAttribute).FullName);
     }
 
-    // 选项来自标记类型的构造参数或动作方法的平铺参数;默认值/必填由参数本身表达。
-    // 数组与标量同规:也是一个选项,值走重复键;没有"缺一个值"的形态,没给就是空数组,天然可选
+    // 从动作参数或选项构造函数参数生成按名称排序的选项说明。
+    // 说明：未声明默认值的标量必填。数组可以重复指定，省略时优先使用声明的默认值，否则使用空数组。
     internal static List<ArgInfo> Resolve(Type type, MethodInfo m)
     {
         var parameters = OptionsConstructor(m)?.GetParameters() ?? m.GetParameters();
@@ -100,21 +105,19 @@ internal static class Params
                 select new ArgInfo(OptionName(p), desc, alias, required, def, isArray))
             .ToList();
 
-        // 参数按名字排好:将来无论谁显示,顺序都是定的
+        // 固定帮助页的选项顺序，使其不受参数声明顺序影响。
         args.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return args;
     }
 
-    // 参数必须有名字:命令行的键就是参数名,没名字的参数给不出选项。
-    // 同名参数(仅大小写不同)也报错:选项表不分大小写,x 与 X 会抢同一个键。
-    // 重名报的是参数的原写法:选项名首字母已转小写,拿选项名报就成了 'x' and 'x'
+    // 检查每个选项都有名称，且忽略大小写后名称仍唯一。
+    // 说明：错误信息保留参数名的原始大小写，以便区分 x 和 X。
     private static void CheckNames(Type type, MethodInfo m, ParameterInfo[] parameters)
     {
         var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
-            // 没名字就印不出名字,只能报它是第几个参数
             if (string.IsNullOrEmpty(p.Name))
                 throw new ContractException($"{type.FullName}.{m.Name}: action parameter #{i + 1} must be named");
             if (!seen.TryAdd(p.Name, p.Name))
@@ -123,16 +126,16 @@ internal static class Params
         }
     }
 
-    // 选项名 = 参数名,首字母大写的转成小写:参数名按 C# 命名走(record 括号里的参数就是属性,大写开头),
-    // 命令行选项统一小写开头。执行时按参数名不分大小写认键,所以这里只管印出来的写法(扫描结果、帮助页、报错)
+    // 将参数名的首字母转为小写，得到帮助页和错误信息中的选项名。
+    // 说明：绑定时仍按原参数名匹配，不区分大小写。
     internal static string OptionName(ParameterInfo p)
     {
-        // 扫描时 CheckNames 已查过:走到这里的参数都有名字
+        // CheckNames 已排除没有名称的参数。
         var name = p.Name!;
         return char.IsUpper(name[0]) ? char.ToLowerInvariant(name[0]) + name[1..] : name;
     }
 
-    // 参数描述:读参数上的 [Desc] 注解,没挂就是空串
+    // 读取参数的 [Desc] 说明，未指定时返回空字符串。
     private static string GetDesc(ParameterInfo p)
     {
         var attr = p.GetCustomAttributesData()
@@ -140,25 +143,25 @@ internal static class Params
         return attr is null ? "" : (string)attr.ConstructorArguments[0].Value!;
     }
 
-    // 默认值的字符串形式,给用法页看:bool 给 true/false,枚举换回名字,其余 InvariantCulture 转字符串。
-    // MLC 下只能读 RawDefaultValue,DefaultValue 会直接抛;没有默认值/默认值为 null 都给 ""
+    // 将参数默认值转换为帮助页显示的文本。
+    // 注意：只读元数据上下文不支持 DefaultValue，须读取 RawDefaultValue。
     private static string GetDefault(ParameterInfo p)
     {
-        // 数组没有默认值一栏(显式 = null 除外,那种执行器照参数默认值绑 null):没给就是空数组
+        // 数组、未指定的默认值和 null 都不显示默认值。
         if (p.ParameterType.IsArray) return "";
         if (!p.HasDefaultValue || p.RawDefaultValue is not { } v) return "";
         return v switch
         {
             bool b => b ? "true" : "false",
-            // 枚举常量在 MLC 下按底子类型给值,换回名字给用法页看;
-            // flags 组合/未命名值换不回名字,退回数字
+            // 元数据中的枚举常量是数值；没有对应名称的组合值保留数字形式。
             _ when p.ParameterType.IsEnum =>
                 p.ParameterType.GetEnumName(v) ?? Convert.ToString(v, CultureInfo.InvariantCulture) ?? "",
             _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""
         };
     }
 
-    // 返回形状只认 int 与 Task<int>(退出码);metadata 世界没有 typeof 可比,仍按全名字符串
+    // 判断动作是否以 int 或 Task<int> 返回退出码。
+    // 说明：只读元数据中的类型与运行时类型不能直接比较，改用全名匹配。
     internal static bool IsIntOrTaskInt(Type t)
     {
         return t.FullName == "System.Int32"
@@ -167,21 +170,20 @@ internal static class Params
                    && t.GetGenericArguments()[0].FullName == "System.Int32");
     }
 
-    // 参数的 Type 一栏:CLR 全名换展示名(string/int/...),枚举直接列合法值(值的敲入大小写不敏感);
-    // 数组是"元素展示名[]"。都不认得 = 扫描错。FullName 为 null(开放泛型参数 T)落不进任何展示名,
-    // 一并走扫描错
+    // 生成帮助页中的选项类型名称，不支持的类型在扫描时报告。
+    // 说明：枚举列出可选名称，数组在元素类型名后加 []。
     private static string GetDisplayName(Type type, MethodInfo m, ParameterInfo p)
     {
         var t = p.ParameterType;
         if (!t.IsArray) return ElementName(t) ?? throw Unsupported(type, m, p);
 
-        // 数组只认一维且元素可展示:多维/交错(元素还是数组)没有对应的命令行形态,走扫描错
+        // 重复选项只能表示一维数组，不能表示多维或交错数组。
         return t.GetArrayRank() == 1 && t.GetElementType() is { } elem && ElementName(elem) is { } shown
             ? shown + "[]"
             : throw Unsupported(type, m, p);
     }
 
-    // 标量或数组元素的展示名;不认得给 null
+    // 获取标量或数组元素的显示名称，不支持时返回 null。
     private static string? ElementName(Type t)
     {
         var typeName = t.FullName;
@@ -190,7 +192,8 @@ internal static class Params
         return null;
     }
 
-    // 报错报参数自己的类型:交错数组(int[][])的元素是数组,报元素类型会让人以为那个一维数组不认
+    // 为不支持的参数类型创建命令声明错误。
+    // 说明：报告完整类型，避免把不支持的 int[][] 误报为不支持 int[]。
     private static ContractException Unsupported(Type type, MethodInfo m, ParameterInfo p)
     {
         return new ContractException(

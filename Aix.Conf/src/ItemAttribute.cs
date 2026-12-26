@@ -1,20 +1,19 @@
 namespace Aix.Conf;
 
 /// <summary>
-///     配置项说明：挂在段类型的属性上，写这一项的含义和是否必填。Desc 可以多行，
-///     样本里逐行渲染成 # 注释。
-///     <see cref="Section.Sample" /> 用 <see cref="Desc" /> 生成样本里的注释；
-///     <see cref="Section.Validate" /> 用 <see cref="Required" /> 做必填校验。
+///     在配置属性上标明用途和是否必填。
+///     <see cref="Section.Sample" /> 会把 <see cref="Desc" /> 的每一行写成注释，
+///     <see cref="Section.Validate" /> 则根据 <see cref="Required" /> 检查必填项。
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
 public class ItemAttribute(string desc) : Attribute
 {
-    /// <summary>这一项的说明文字，进 toml 样本的注释行。</summary>
+    ///     <summary>写入配置样本的说明文字，可以有多行。</summary>
     public string Desc { get; init; } = desc;
 
     /// <summary>
-    ///     是否必填：字符串须非空白、其余引用类型须非 null；值类型没有"缺"的概念，标了也不查
-    ///     （范围类检查如 id &gt; 0 在子类的 Validate override 里自己写）。
+    ///     指定校验时是否要求该项有值。设为 true 时，不允许 null、空字符串或纯空白字符串。
+    ///     注意：0 和 false 都算有值。需要限制取值范围时，请在子类中重写 Validate。
     /// </summary>
     public bool Required { get; init; }
 }

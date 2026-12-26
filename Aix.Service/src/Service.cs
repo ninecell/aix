@@ -4,15 +4,21 @@ using Aix.Core;
 
 namespace Aix.Service;
 
-// service base class
+// 为服务提供身份、运行上下文、配置访问和生命周期方法。
+// 说明：Actor 按顺序将请求交给服务对象。热更新可替换该对象，保留原有地址和邮箱。
 public abstract partial class Service : IService
 {
+    // 所有服务共用的实例工厂。
     private static IServiceFactory? _factory;
 
+    // 取得已设置的服务工厂，尚未设置时抛出异常。
     private static IServiceFactory Factory => _factory ?? throw new Exception("Service factory is not initialized.");
+    // 当前实例的身份，由 Setup 在构造或迁移完成后设置。
     public IServiceIdentity Identity { get; private set; } = null!;
+    // 当前实例的运行上下文，由 Setup 设置，构造期间尚不可用。
     public IServiceContext Context { get; private set; } = null!;
 
+    // 设置用于创建和查找服务的工厂，只允许设置一次。
     internal static void SetFactory(IServiceFactory factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -20,10 +26,9 @@ public abstract partial class Service : IService
             throw new Exception("Service factory is already initialized.");
     }
 
-    // 获取本服务的配置对象(如果需要配置的话)
-    // 返回值: bool 服务是否需要配置
-    // config: 实际的配置对象，可能为空
-    // 当 bool = true, config = null 则表示需要配置但没配
+    // 从 main 配置空间读取服务声明的配置节。
+    // 说明：返回值表示是否声明了配置类型。返回 true 但 config 为 null，表示找不到对应配置。
+    // 注意：T 必须与声明的配置类型完全一致。
     protected bool GetConfig<T>(out T? config) where T : Section, new()
     {
         var declared = GetType().GetCustomAttribute<ServiceDescriptorAttribute>()?.Conf;

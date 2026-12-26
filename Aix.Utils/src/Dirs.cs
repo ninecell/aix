@@ -1,8 +1,10 @@
 ﻿namespace Aix.Utils;
 
+// 查找父目录，或列出目录中的文件和子目录。
 public static class Dirs
 {
-    // 递归扫部署目录:进不去的目录(权限)跳过而不是整个扫描报废;不限属性,隐藏的 dll 也算数
+    // 递归查找文件和目录时使用的选项。
+    // 说明：包含隐藏项，跳过无权访问的目录，以免中断整个查找。
     private static readonly EnumerationOptions Recurse = new()
     {
         RecurseSubdirectories = true,
@@ -10,7 +12,7 @@ public static class Dirs
         AttributesToSkip = FileAttributes.None
     };
 
-    // 只看顶层,不往子目录走(recursive 不为 true 时用)
+    // 只查找当前目录下的文件或子目录，同样包含隐藏项并跳过无权访问的项。
     private static readonly EnumerationOptions NoRecurse = new()
     {
         RecurseSubdirectories = false,
@@ -18,10 +20,11 @@ public static class Dirs
         AttributesToSkip = FileAttributes.None
     };
 
-    // 路径大小写口径:Windows 不分大小写,其余平台按区分处理(部署在 Linux;macOS 默认不区分,没有专门处理)
+    // 决定返回的路径集合如何去重：Windows 忽略大小写，其他平台区分大小写。
     private static readonly bool CaseSensitive = !OperatingSystem.IsWindows();
 
 
+    // 返回路径的上一级目录；根目录没有上一级，返回 null。
     public static string? Parent(string? dir)
     {
         return dir is null
@@ -29,7 +32,8 @@ public static class Dirs
             : Path.GetDirectoryName(dir);
     }
 
-    // 扫描目录
+    // 返回匹配文件名模式的文件完整路径，默认只查当前目录。
+    // 说明：extension 是搜索模式，例如 *.dll。传入 null 时匹配所有文件。
     public static HashSet<string> Files(string dir, string? extension = "*", bool? recursive = false)
     {
         var comparer = CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -41,11 +45,13 @@ public static class Dirs
             .ToHashSet(comparer);
     }
 
+    // 返回匹配 *.dll 的文件完整路径，默认只查当前目录。
     public static HashSet<string> AssemblyFiles(string dir, bool? recursive = false)
     {
         return Files(dir, "*.dll", recursive);
     }
 
+    // 返回子目录的完整路径，默认只列出直接子目录。
     public static HashSet<string> Directories(string dir, bool? recursive = false)
     {
         var comparer = CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;

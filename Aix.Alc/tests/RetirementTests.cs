@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证装载环境停止使用后的卸载、失败重试和回收状态。
 public sealed class RetirementTests
 {
     [Fact]
@@ -15,6 +16,7 @@ public sealed class RetirementTests
         AssertCollected(id, references);
     }
 
+    // 在卸载回调中首次调用 SampleB，验证此时仍能解析依赖，但不能新增借用。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, WeakReference[] References) LoadDuringUnload()
     {
@@ -60,6 +62,7 @@ public sealed class RetirementTests
         Assert.Equal(ContextState.Unloaded, Info(source).State);
     }
 
+    // 让最后一次归还凭证触发卸载失败，返回两个环境的编号及用于检查回收的弱引用。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Child, long Source, WeakReference[] References) FailOnLastAccess(Action laterCallback)
     {
@@ -86,6 +89,7 @@ public sealed class RetirementTests
         AssertCollected(id, references);
     }
 
+    // 直接卸载底层加载器，再由环境确认退役结果。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, WeakReference[] References) UnloadDirectly(bool throws)
     {
@@ -117,6 +121,7 @@ public sealed class RetirementTests
         Assert.Contains(Info(id).Assemblies, a => a.Name == "SampleB");
     }
 
+    // 在外部仍持有加载器或程序集时检查退役状态，返回后再检查回收。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, WeakReference[] References) HoldAfterRetirement(bool holdLoader)
     {
@@ -129,6 +134,7 @@ public sealed class RetirementTests
         return (id, references);
     }
 
+    // 释放环境，并按参数保留加载器或私有依赖的强引用。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, object Holder, WeakReference[] References) Retire(bool holdLoader)
     {
@@ -206,8 +212,10 @@ public sealed class RetirementTests
         Assert.Equal(ContextState.Active, Info(next.Id).State);
     }
 
+    // 按编号取得环境记录，记录不存在时测试失败。
     private static ContextInfo Info(long id) => Assert.IsType<ContextInfo>(ContextRegistry.GetInfo(id));
 
+    // 检查加载器和程序集是否已回收，以及登记表是否反映了回收结果。
     private static void AssertCollected(long id, WeakReference[] references)
     {
         for (var i = 0; i < 15 && references.Any(r => r.IsAlive); i++) Collect();
@@ -215,6 +223,7 @@ public sealed class RetirementTests
         Assert.Equal(ContextState.Unloaded, Info(id).State);
     }
 
+    // 触发垃圾回收，等待终结器执行后再次回收。
     private static void Collect()
     {
         GC.Collect();

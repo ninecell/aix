@@ -1,7 +1,8 @@
-// 各检查工具共用同一份规则定义，避免编号和诊断文字各写一遍。
+// 定义各检查工具共用的热更规则，统一规则编号和诊断文字。
 
 namespace Aix.Hot;
 
+// 标明热更规则的严重程度，区分明确禁止和需要核实的情况。
 public enum Severity
 {
     // 已确定违反热更约束，禁止使用。
@@ -11,7 +12,8 @@ public enum Severity
     Attention
 }
 
-// 同一条规则在不同阶段能核实的条件不同，例如打包和装载前都要核对产物。
+// 指定规则要求在哪些阶段检查，可组合多个阶段。
+// 注意：指定阶段不代表相应检查已经实现或执行。
 [Flags]
 public enum Stage
 {
@@ -25,17 +27,17 @@ public enum Stage
     PostReload = 1 << 6  // 确认退役版本的清理和回收
 }
 
-// 代码热更约束规则
+// 描述一条热更约束、违反它的后果和处理建议。
 public readonly record struct Rule(
-    // 规则编号，唯一
+    // 唯一标识规则，也用作诊断编号。
     string Id,
     // 规则名称
     string Title,
-    // 命中时提示开发者如何处理
+    // 命中规则时给出的处理建议。
     string Message,
-    // 这种写法对热更的具体影响
+    // 违反约束可能对热更造成的影响。
     string Impact,
     // 严重程度
     Severity Severity,
-    // 要求检查的阶段，不代表对应检查已实现或执行过
+    // 规则要求检查的阶段。
     Stage Stages);

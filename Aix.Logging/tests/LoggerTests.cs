@@ -48,6 +48,7 @@ public sealed class LoggerTests : LogTestBase
     [Fact]
     public void Create传null_直接抛出()
     {
+        // 故意绕过编译器的非空检查，验证运行时仍会拒绝空类别名。
         Assert.Throws<ArgumentNullException>(() => LoggerFactory.Create(null!));
     }
 }

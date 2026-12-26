@@ -3,12 +3,14 @@ using Aix.Hosting.Configs;
 
 namespace Aix.Hosting;
 
-// 节点(server)信息模块
+// 读取当前节点的配置并设置启动模式。
 
 public static class Node
 {
+    // 主配置空间中的节点配置。
     private static NodeSection Current => Config.Space(ConfigSpaces.Main).Get<NodeSection>();
 
+    // 校验当前节点配置，出错时一并报告所有问题。
     internal static void Check()
     {
         var ok = Current.Validate(out var messages);
@@ -21,33 +23,37 @@ public static class Node
             );
     }
 
+    // 返回当前节点的名称。
     public static string Name()
     {
         return Current.Name;
     }
 
+    // 返回用于选择应用程序集的节点类型。
     public static string Type()
     {
         return Current.Type;
     }
 
-    // 获取启动模式
+    // 返回当前节点的启动模式。
     public static string Mode()
     {
         return Current.Mode;
     }
 
+    // 更新主配置空间中的节点启动模式。
     public static void SetMode(string mode)
     {
         Config.Space(ConfigSpaces.Main).Set($"{Current.SectionName}.mode", mode);
     }
 
-    // 获取本节点的 manifest 文件路径
+    // 返回节点配置中指定的程序集清单路径。
     public static string Manifest()
     {
         return Current.Manifest;
     }
 
+    // 返回当前节点的管理端口。
     public static int AdminPort()
     {
         return Current.AdminPort;

@@ -1,13 +1,13 @@
-// 仅凭字段类型或初始化代码看不出业务意图。
-// 这些规则指出需要解释或验证的地方。
+// 列出换版前需要明确的状态、资源和操作处理方式。
+// 说明：仅凭字段类型或初始化代码无法推断这些约定。
 
 namespace Aix.Hot;
 
 public static partial class Rules
 {
-    // 声明-01：实例字段和属性可能是运行状态、配置或可重算的索引。
-    // 全迁会覆盖新配置，全丢会漏掉待写数据。
-    // 说明每项是延续、重读、重建还是丢弃；缓存重建后再放开查询。
+    // 声明-01：明确换版时哪些实例数据要迁移、重读、重建或丢弃。
+    // 注意：全量迁移可能覆盖新配置，全部丢弃又可能漏掉待写数据。
+    // 说明：需要重建的索引或缓存应在恢复查询前准备好。
     internal static readonly Rule StateLifetime = new(
         "AIX_HOT_STATE_LIFETIME",
         "Unclear state lifetime",
@@ -16,8 +16,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile);
 
-    // 声明-01：静态字段属于各版类型，readonly 不会冻结内部数据，volatile 也不会让两版共享一个标志。
-    // 区分每版可重建的缓存与跨版连续的序号。停止旧循环时要通知它真正读取的那份状态。
+    // 声明-01：区分每版可重建的静态缓存和跨版必须连续的值。
+    // 注意：readonly 不会冻结内部数据，volatile 也不会让两版共享标志。停止旧任务要通知它读取的那份状态。
     internal static readonly Rule StaticState = new(
         "AIX_HOT_STATIC_STATE",
         "Version-specific static state",
@@ -26,8 +26,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile);
 
-    // 声明-02：带参构造所需的值未必能从旧对象取回，补空构造也不能恢复运行环境。
-    // 明确参数来源和构造后的注入顺序，等子对象、配置和上下文准备好再使用新实例。
+    // 声明-02：明确新实例的构造参数来源和依赖注入顺序。
+    // 注意：空构造不能恢复运行环境，子对象、配置和上下文就绪后才能使用新实例。
     internal static readonly Rule InstanceRestoration = new(
         "AIX_HOT_INSTANCE_RESTORATION",
         "Instance requires restoration",
@@ -36,8 +36,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile | Stage.PreReload | Stage.Reload);
 
-    // 声明-02：重跑整个 Init 可能重复发奖或登记，完全跳过又可能漏掉每版需要的绑定。
-    // 区分首次启动、每实例恢复和每版登记，明确准备失败时如何撤销已完成的登记。
+    // 声明-02：区分只执行一次的启动操作、每个实例的恢复操作和每版都要做的登记。
+    // 注意：重复初始化可能重复发奖，完全跳过又可能漏掉绑定。准备失败时应能撤销已完成的登记。
     internal static readonly Rule InitializationScope = new(
         "AIX_HOT_INITIALIZATION_SCOPE",
         "Initialization has multiple lifetimes",
@@ -46,8 +46,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile | Stage.PreReload);
 
-    // 声明-03：成员改名、单位改变、枚举重编号或缺省含义改变时，类型相同也可能读错旧值。
-    // 说明新版接受哪些旧格式，如何转换嵌套成员、补缺值以及处理被删除的值。
+    // 声明-03：明确如何转换旧数据，包括嵌套成员、缺失值和已删除的值。
+    // 注意：成员改名、单位变化、枚举重编号或默认含义改变后，类型相同也可能读错旧值。
     internal static readonly Rule StateConversion = new(
         "AIX_HOT_STATE_CONVERSION",
         "State needs a conversion policy",
@@ -56,8 +56,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Build | Stage.PreReload);
 
-    // 声明-04：装备和背包可能引用同一物品，拆成两份后扣耐久只会改一边；等值的两件物品也不能误合并。
-    // 明确哪些引用必须保持同一身份、哪些允许复制，跨模块引用可按稳定标识重连。
+    // 声明-04：明确迁移时哪些引用必须指向同一对象，哪些允许复制。
+    // 注意：拆开共享对象会让更新只对一方可见，值相同的独立对象也不能误合并。跨模块可按稳定标识重连。
     internal static readonly Rule ReferenceIdentity = new(
         "AIX_HOT_REFERENCE_IDENTITY",
         "Shared or distinct object identity",
@@ -66,8 +66,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile | Stage.Reload);
 
-    // 声明-05：连接能否短断、定时器错过到期点是否补做，不能从句柄类型推断。
-    // 为资源和周期工作明确所有者、进度、可接受的中断以及取消后如何恢复。
+    // 声明-05：明确谁负责资源和周期任务、要保留哪些进度，以及中断后如何恢复。
+    // 说明：连接能否短暂中断、定时器错过到期时间是否补做，都不能从句柄类型推断。
     internal static readonly Rule ContinuityPolicy = new(
         "AIX_HOT_CONTINUITY_POLICY",
         "Resource continuity requirements",
@@ -76,8 +76,8 @@ public static partial class Rules
         Severity.Attention,
         Stage.Compile | Stage.Runtime | Stage.PreReload);
 
-    // 声明-05：外部写入超时只说明没收到结果，旧版可能已经完成写入。
-    // 明确如何查询结果、按业务编号去重或补偿，不能安全重试时避开未完成操作换版。
+    // 声明-05：约定外部操作结果未知时如何查询、去重或补偿。
+    // 注意：超时不代表写入失败。若不能安全重试，应等未完成的操作结束后再换版。
     internal static readonly Rule ExternalOperationPolicy = new(
         "AIX_HOT_EXTERNAL_OPERATION_POLICY",
         "External operation needs a recovery policy",

@@ -2,6 +2,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证 build 只按 PATH 查找 dotnet，跳过不可用文件，并在全部失败时报告首个启动错误。
 public class BuildPathTests
 {
     private const string NotFound = "aix: cannot find dotnet on PATH; install the .NET SDK to build projects";
@@ -15,7 +16,7 @@ public class BuildPathTests
     {
         return InTempDirectory(async () =>
         {
-            WriteUnusableCandidate("."); // Finding this file would produce a different diagnostic.
+            WriteUnusableCandidate("."); // 若误搜当前目录，得到的应是启动失败，而非未找到程序。
             Directory.CreateDirectory("tools");
             if (OperatingSystem.IsWindows()) File.WriteAllText(Path.Combine("tools", "dotnet.cmd"), "@exit /b 0");
             await AssertBuild(path?.Replace('|', Path.PathSeparator), 1, NotFound);
@@ -36,9 +37,11 @@ public class BuildPathTests
         });
     }
 
+    // 用于替代 dotnet 的可执行文件，避免实际构建项目。
     private static string GoodExecutable => OperatingSystem.IsWindows()
         ? Path.Combine(Environment.SystemDirectory, "sort.exe") : "/bin/true";
 
+    // 在系统缺少替代程序时跳过启动成功的测试。
     private sealed class GoodExecutableFactAttribute : FactAttribute
     {
         public GoodExecutableFactAttribute()
@@ -55,17 +58,18 @@ public class BuildPathTests
             var good = Path.Combine("good tools", DotnetName);
             Directory.CreateDirectory("good tools");
             File.Copy(GoodExecutable, DotnetName);
-            if (OperatingSystem.IsWindows()) File.WriteAllText("build", ""); // sort.exe receives "build" as its input file.
+            if (OperatingSystem.IsWindows()) File.WriteAllText("build", ""); // sort.exe 会把 build 参数当作输入文件名。
             else File.SetUnixFileMode(DotnetName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
             var missing = string.Join(Path.PathSeparator, "", "missing", "");
-            await AssertBuild(missing, 1, NotFound); // Even a runnable dotnet in the current directory is ignored.
+            await AssertBuild(missing, 1, NotFound); // 当前目录即使有可执行文件，也不能代替空的搜索路径项。
             File.Move(DotnetName, good);
             WriteUnusableCandidate("bad tools");
             await AssertBuild(string.Join(Path.PathSeparator, "missing", new string('x', 300), "bad tools", "good tools"), 0);
         });
     }
 
+    // 在指定目录中创建同名但无法执行的 dotnet 文件。
     private static void WriteUnusableCandidate(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -74,6 +78,7 @@ public class BuildPathTests
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead);
     }
 
+    // 用指定的搜索路径运行构建命令，核对退出码和错误输出。
     private static async Task AssertBuild(string? path, int exitCode, string? diagnostic = null)
     {
         var previousPath = Environment.GetEnvironmentVariable("PATH");
@@ -93,6 +98,7 @@ public class BuildPathTests
         }
     }
 
+    // 在独立的临时目录中运行测试，结束后恢复工作目录。
     private static async Task InTempDirectory(Func<Task> test)
     {
         var previousDir = Environment.CurrentDirectory;

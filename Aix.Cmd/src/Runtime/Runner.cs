@@ -3,14 +3,15 @@ using System.Runtime.ExceptionServices;
 
 namespace Aix.Cmd.Runtime;
 
-// 执行器按命令行顺序选定命令和动作，再加载程序集、构造实例、绑定参数并调用。
-// 扫描侧交过来的只有 CommandInfo 里的 AsmName、Classname 等字符串,不带扫描时的 Type/Assembly 对象
+// 根据命令行输入选择并执行动作。
+// 说明：命令表不保存类型或程序集对象，选定动作后才解析对应的程序集和方法。
 internal static partial class CommandRunner
 {
     private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
+    // 没有输入命令时默认执行的帮助命令。
     private const string HelpCommand = "help";
 
-    // 路径必须是连续的前缀；选定动作以后再也不拿输入去查子命令或动作名。
+    // 从根命令或指定父命令的子命令中选择动作，执行并返回退出码。
     internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, Assembly> resolve,
         CommandInfo? parent = null)
     {
@@ -24,8 +25,7 @@ internal static partial class CommandRunner
         var method = ResolveMethod(type, action);
         var instance = CreateInstance(type, ctx);
 
-        // aix <command|...> [action|...] [option|...]
-        // option: 是目标方法的参数，所以应该有序的出现在 [action] 之后
+        // 命令路径和动作名必须出现在参数之前。选定动作后，剩余输入只作为参数处理。
         var tail = ctx.Args.Skip(index);
         var args = action.Raw
             ? [tail.ToArray()]
@@ -33,8 +33,8 @@ internal static partial class CommandRunner
         return await Invoke(instance, method, args);
     }
 
-    // 从命令行输入的一堆参数中，查找 [Command]
-    // 如: aix server start --name=game
+    // 从输入开头匹配命令路径，将索引移到第一个未匹配的参数。
+    // 说明：未指定父命令且输入为空时默认执行 help。
     private static CommandInfo FindCommand(CommandContext ctx, CommandInfo? parent, ref int index)
     {
         var input = ctx.Args;
@@ -53,7 +53,7 @@ internal static partial class CommandRunner
             if (IsOption(nextWord)) break;
 
             var matchingSub = FindChild(cmd, nextWord);
-            // 没匹配到的词可能是动作名；只有确认它是子命令才消耗它。
+            // 未匹配的名称可能是动作名，需留给后续的动作查找。
             if (matchingSub is null) break;
 
             cmd = matchingSub;
@@ -67,22 +67,24 @@ internal static partial class CommandRunner
         throw new CommandUsageException(message, cmd);
     }
 
+    // 按名称查找直接子命令，不区分大小写。
     private static CommandInfo? FindChild(CommandInfo cmd, string name)
     {
         return cmd.Children.FirstOrDefault(sub => string.Equals(sub.Name, name, NoCase));
     }
 
+    // 根据命令路径后的输入选择具名动作或默认动作。
     private static ActionInfo PickAction(CommandInfo cmd, CommandContext ctx, ref int index)
     {
-        // 命令本身已经唯一确定默认动作；后面的词全是输入，即使恰好与方法同名。
+        // 命令没有子命令且只有一个默认动作时，后面的词都属于参数，即使与方法名相同。
         if (cmd.IsSole) return cmd.Actions[0];
 
         var nextWord = index < ctx.Args.Count ? ctx.Args[index] : null;
         if (nextWord is null) return RequireDefaultAction(cmd);
-        // 选项标志着参数已经开始，留给绑定器，不从后面再找动作词。
+        // 遇到选项后不再查找动作名。
         if (IsOption(nextWord)) return RequireDefaultAction(cmd);
 
-        // 只有声明了转交的命令才能把裸词交给默认动作，其余命令仍然报未知动作。
+        // 启用子命令转发时，本命令的具名动作仍优先于转发。
         if (cmd.FindNamedAction(nextWord) is { } action)
         {
             index++;
@@ -96,6 +98,7 @@ internal static partial class CommandRunner
         throw new CommandUsageException(message, cmd);
     }
 
+    // 返回命令的默认动作，缺少默认动作时提示应指定的名称。
     private static ActionInfo RequireDefaultAction(CommandInfo cmd)
     {
         var action = cmd.Actions.FirstOrDefault(a => a.Default);
@@ -107,11 +110,13 @@ internal static partial class CommandRunner
         throw new CommandUsageException(message, cmd);
     }
 
+    // 判断输入是否以两个短横线开头，作为命令行选项处理。
     private static bool IsOption(string word)
     {
         return word.StartsWith("--", StringComparison.Ordinal);
     }
 
+    // 用本次调用的上下文创建命令实例。
     private static Command CreateInstance(Type type, CommandContext ctx)
     {
         var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
@@ -119,7 +124,8 @@ internal static partial class CommandRunner
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 
-    // 名字来自同一份程序集，按原拼写匹配；同名的两个动作靠 [Action] 的默认标记区分。
+    // 在命令类中查找与动作声明对应的方法。
+    // 说明：按方法名的原始拼写匹配，用默认标记区分同名的默认动作和具名动作。
     private static MethodInfo ResolveMethod(Type type, ActionInfo action)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
@@ -134,7 +140,7 @@ internal static partial class CommandRunner
         throw new Exception($"action method '{action.Name}' not found on '{type.FullName}'");
     }
 
-    // 调用并收退出码:动作声明的是 int 或 Task<int>(扫描侧已校验),异步动作在这里等完
+    // 调用同步或异步动作并返回退出码。
     private static async Task<int> Invoke(Command instance, MethodInfo method, object?[] args)
     {
         var result = Unwrap(() => method.Invoke(instance, args));
@@ -148,9 +154,7 @@ internal static partial class CommandRunner
         };
     }
 
-    // 反射调用(造实例/调动作)会把业务代码抛的异常裹进 TargetInvocationException,
-    // 这里拆掉包装还原原异常,堆栈也用 ExceptionDispatchInfo 接回——
-    // 上层(Aix.Run)看到的就是业务自己的异常
+    // 执行反射调用，发生异常时重新抛出原始异常并保留调用堆栈。
     private static T Unwrap<T>(Func<T> call)
     {
         try
@@ -160,7 +164,7 @@ internal static partial class CommandRunner
         catch (TargetInvocationException e) when (e.InnerException is not null)
         {
             ExceptionDispatchInfo.Capture(e.InnerException).Throw();
-            throw; // 不会执行到
+            throw; // 上一行总会抛出原异常，此处只为满足返回路径检查。
         }
     }
 }

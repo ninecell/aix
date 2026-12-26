@@ -7,7 +7,7 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Builtin;
 
-// build 方法的参数列表
+// 指定构建目标、构建配置、依赖还原方式和构建属性。
 [Options]
 internal sealed record BuildOptions(
     [Desc("project or solution path")] string? Target = null,
@@ -16,9 +16,11 @@ internal sealed record BuildOptions(
     [Desc("MSBuild property (Name=Value)")]
     string[]? Property = null);
 
+// 调用 dotnet build 构建项目或解决方案。
 [Command("build", Desc = "build C# project/solution.", Extensible = false)]
 internal sealed class Build(CommandContext ctx) : Command(ctx)
 {
+    // 按指定选项启动构建，等待结束并返回构建进程的退出码。
     [Action(Default = true)]
     public async Task<int> Run(BuildOptions options)
     {
@@ -42,7 +44,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return process.ExitCode;
     }
 
-    // 启动成功返回 null。前面的候选启动失败并不妨碍后面的候选成功，所以不在循环里打印错误。
+    // 按 PATH 中的目录顺序尝试启动 dotnet，成功时返回 null。
+    // 说明：候选程序不可用时继续查找，全部失败后才报告首个启动错误或提示未找到程序。
     private static string? StartFromPath(Process process)
     {
         const string notFound = "cannot find dotnet on PATH; install the .NET SDK to build projects";
@@ -67,7 +70,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
             }
             catch (Win32Exception e) when (IsMissingPathError(e.NativeErrorCode, windows))
             {
-                // Unix 上文件存在但缺解释器或加载器时也会返回 ENOENT，不能误报为没找到 dotnet。
+                // 在 Unix 上，缺少解释器或加载器也会报告文件不存在，需区分 dotnet 本身是否存在。
                 if (File.Exists(file)) firstFailure ??= $"cannot start dotnet '{file}': required file not found";
             }
             catch (Win32Exception e) when (CandidateFailure(e.NativeErrorCode, windows) is { } reason)
@@ -79,6 +82,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return firstFailure ?? notFound;
     }
 
+    // 从一个搜索目录生成 dotnet 的绝对路径，无法解析时返回 null。
     private static string? CandidatePath(string entry, bool windows)
     {
         var dir = windows && entry.Length >= 2 && entry[0] == '"' && entry[^1] == '"' ? entry[1..^1] : entry;
@@ -93,6 +97,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         }
     }
 
+    // 判断启动错误是否表示文件或路径不存在。
     private static bool IsMissingPathError(int error, bool windows)
     {
         const int fileNotFound = 2; // ERROR_FILE_NOT_FOUND / ENOENT
@@ -101,7 +106,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return error == fileNotFound || error == (windows ? pathNotFound : notADirectory);
     }
 
-    // 有些目录可以正规化为绝对路径，但操作系统在启动时才报告它过长。
+    // 判断当前系统是否因路径过长而拒绝启动。
+    // 说明：部分过长的路径仍可转换为绝对路径，直到启动时才会报错。
     private static bool IsPathTooLongError(int error)
     {
         const int filenameExcedRange = 206; // ERROR_FILENAME_EXCED_RANGE
@@ -112,6 +118,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return (OperatingSystem.IsMacOS() || OperatingSystem.IsFreeBSD()) && error == bsdNameTooLong;
     }
 
+    // 为权限不足或可执行文件格式错误生成提示，其他错误返回 null。
     private static string? CandidateFailure(int error, bool windows)
     {
         const int accessDenied = 5; // ERROR_ACCESS_DENIED
@@ -125,6 +132,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return null;
     }
 
+    // 根据构建选项创建 dotnet 进程的启动配置。
+    // 说明：只有未提供 BuildNumber 或其值为空时，才根据指定时间为子进程设置构建号。
     internal static ProcessStartInfo StartInfo(BuildOptions options, DateTime now)
     {
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
@@ -136,6 +145,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         return start;
     }
 
+    // 校验构建选项，生成逐个传给 dotnet build 的参数。
     private static IEnumerable<string> DotnetArguments(BuildOptions options)
     {
         yield return "build";
@@ -144,7 +154,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
             if (string.IsNullOrWhiteSpace(target) || target.Contains('\0'))
                 throw new UsageException("expected a project or solution path for --target");
             // 相对路径加 ./，防止 -、@ 或引号开头的文件名被解释为开关或响应文件。
-            // Unix 绝对路径也可能长得像 /p:...，因此同样以相对路径交给 dotnet。
+            // Unix 绝对路径也可能被识别为 /p:... 这样的属性参数，因此同样转换成相对路径。
             var path = Path.GetRelativePath(Environment.CurrentDirectory, target);
             yield return Path.IsPathFullyQualified(path) ? path : "./" + path;
         }
@@ -163,6 +173,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         foreach (var property in options.Property ?? []) yield return PropertyArgument(property);
     }
 
+    // 校验构建属性名，将一组名称和值转换成单个 MSBuild 属性参数。
     private static string PropertyArgument(string property)
     {
         var equals = property.IndexOf('=');
@@ -177,8 +188,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
             throw new UsageException("invalid MSBuild property name for --property");
         }
 
-        // 即使是一个 argv 元素，MSBuild 仍会按逗号和分号拆属性，按引号分组。
-        // 先转义百分号，避免把用户原本的 %3B 错当作分号。
+        // 即使只传入一个参数，MSBuild 仍会按逗号和分号拆分属性，并按引号分组。
+        // 先转义百分号，避免把原值中的 %3B 误当作分号。
         var value = property[(equals + 1)..].Replace("%", "%25").Replace(";", "%3B")
             .Replace(",", "%2C").Replace("\"", "%22");
         return $"-p:{name}={value}";

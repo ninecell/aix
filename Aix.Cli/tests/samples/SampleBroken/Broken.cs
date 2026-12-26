@@ -2,8 +2,8 @@ using Aix.Cmd;
 
 namespace SampleBroken;
 
-// 违约样例命令: 动作参数的类型不在支持面上(没有对应的命令行形态), 被扫描到时记一条问题、aix 不启动。
-// 测试按路径读本工程的编译产物, 不引用程序集: 句子里的类全名在测试里写死
+// 使用不支持的 Uri 参数，验证扫描会报告参数类型错误并阻止启动。
+// 说明：这些无效声明放在独立程序集中，测试按路径读取并按完整类名核对错误。
 [Command("broken-demo")]
 public sealed class Broken(CommandContext ctx) : Command(ctx)
 {
@@ -14,7 +14,7 @@ public sealed class Broken(CommandContext ctx) : Command(ctx)
     }
 }
 
-// 名字带空白:命令路径按空格分段,名字里有空格没法和路径自洽
+// 使用含空格的命令名，验证扫描会拒绝无法区分路径层级的名称。
 [Command("has space")]
 public sealed class SpaceName(CommandContext ctx) : Command(ctx)
 {
@@ -22,7 +22,7 @@ public sealed class SpaceName(CommandContext ctx) : Command(ctx)
     public int Run() => 0;
 }
 
-// 空名字:敲不出来,也拼不进命令路径
+// 使用空命令名，验证扫描不会接受空的路径段。
 [Command("")]
 public sealed class EmptyName(CommandContext ctx) : Command(ctx)
 {
@@ -30,7 +30,7 @@ public sealed class EmptyName(CommandContext ctx) : Command(ctx)
     public int Run() => 0;
 }
 
-// 分组容器与它的嵌套子命令(两个都合法),给下面那个"嵌套与 Parent 打架"的类当外层
+// 提供两个合法的父命令候选，供嵌套关系与 Parent 冲突的样例使用。
 [Command("root-a")]
 public static class RootA
 {
@@ -41,7 +41,7 @@ public static class RootA
         public int Run() => 0;
     }
 
-    // 嵌套在 RootA 里,Parent 却指向 RootB:两个事实源打架
+    // 将命令嵌套在 RootA 中却指定 RootB 为父命令，验证扫描会报告冲突。
     [Command("conflict", Parent = typeof(RootB))]
     public sealed class Conflict(CommandContext ctx) : Command(ctx)
     {
@@ -50,7 +50,7 @@ public static class RootA
     }
 }
 
-// 抽象类:带动作却造不出实例
+// 在抽象类中声明动作，验证扫描会拒绝无法实例化的命令。
 [Command("abstract-demo")]
 public abstract class AbstractDemo(CommandContext ctx) : Command(ctx)
 {
@@ -58,7 +58,7 @@ public abstract class AbstractDemo(CommandContext ctx) : Command(ctx)
     public abstract int Run();
 }
 
-// 开放泛型:命令行没有能递类型参数的形态,造不出实例
+// 用开放泛型声明命令，验证缺少具体类型参数时不能执行动作。
 [Command("generic-demo")]
 public sealed class OpenGeneric<T>(CommandContext ctx) : Command(ctx)
 {
@@ -66,8 +66,8 @@ public sealed class OpenGeneric<T>(CommandContext ctx) : Command(ctx)
     public int Run() => 0;
 }
 
-// 嵌在开放泛型里的命令:自己不是泛型定义,类型参数来自外层类,照样造不出实例。
-// 外层类不带 [Command],只是放素材的壳
+// 提供带类型参数的外层类，验证嵌套命令也会受外层泛型参数影响。
+// 说明：外层类本身不是命令。
 public static class GenericHolder<T>
 {
     [Command("nested-generic-demo")]
@@ -78,18 +78,18 @@ public static class GenericHolder<T>
     }
 }
 
-// 没继承 Command:造出实例也没法按基类调用
+// 声明未继承 Command 的命令，验证扫描会检查基类。
 [Command("orphan-demo")]
 public sealed class NotCommand
 {
-    // 构造函数照常收 Context:只犯没继承这一条
+    // 提供签名正确的构造函数，排除构造函数不匹配的影响。
     public NotCommand(CommandContext ctx) { }
 
     [Action(Default = true)]
     public int Run() => 0;
 }
 
-// 构造函数是私有的:执行器递不进 Context
+// 只提供私有构造函数，验证命令必须有接收 CommandContext 的公共构造函数。
 [Command("no-ctor-demo")]
 public sealed class WrongCtor : Command
 {
@@ -101,7 +101,7 @@ public sealed class WrongCtor : Command
     public int Run() => 0;
 }
 
-// 泛型动作方法:执行侧定不了泛型参数
+// 用泛型方法声明动作，验证扫描会拒绝需要指定类型参数的方法。
 [Command("generic-action-demo")]
 public sealed class GenericAction(CommandContext ctx) : Command(ctx)
 {
@@ -109,7 +109,7 @@ public sealed class GenericAction(CommandContext ctx) : Command(ctx)
     public int Run<T>(int x) => 0;
 }
 
-// 动作不返回退出码
+// 用无返回值的方法声明动作，验证动作必须返回退出码。
 [Command("void-action-demo")]
 public sealed class VoidAction(CommandContext ctx) : Command(ctx)
 {
@@ -119,7 +119,7 @@ public sealed class VoidAction(CommandContext ctx) : Command(ctx)
     }
 }
 
-// Raw 只接收一个 string[]，既不转换其他数组，也不能混入普通选项。
+// 用整数数组接收原始参数，验证 Raw 动作只接受 string[]。
 [Command("raw-type-demo")]
 public sealed class RawType(CommandContext ctx) : Command(ctx)
 {
@@ -127,6 +127,7 @@ public sealed class RawType(CommandContext ctx) : Command(ctx)
     public int Run(int[] args) => 0;
 }
 
+// 在原始参数后添加普通选项，验证 Raw 动作只能有一个参数。
 [Command("raw-extra-demo")]
 public sealed class RawExtra(CommandContext ctx) : Command(ctx)
 {
@@ -134,7 +135,7 @@ public sealed class RawExtra(CommandContext ctx) : Command(ctx)
     public int Run(string[] args, bool verbose) => 0;
 }
 
-// 同名动作(重载):命令行分不出
+// 将两个同名重载都声明为具名动作，验证扫描会报告重名。
 [Command("dup-action-demo")]
 public sealed class DupActions(CommandContext ctx) : Command(ctx)
 {
@@ -145,7 +146,7 @@ public sealed class DupActions(CommandContext ctx) : Command(ctx)
     public int Run(int x) => 0;
 }
 
-// 仅大小写不同的动作名:忽略大小写的命令行里是同一个词
+// 声明名称仅大小写不同的具名动作，验证忽略大小写后仍需唯一。
 [Command("dup-case-action-demo")]
 public sealed class DupCaseActions(CommandContext ctx) : Command(ctx)
 {
@@ -156,7 +157,8 @@ public sealed class DupCaseActions(CommandContext ctx) : Command(ctx)
     public int RUN() => 0;
 }
 
-// 两个默认动作:裸调用不知道跑哪个。Beta 故意写在 Alpha 前面:报错里的清单按名字排,不跟声明顺序
+// 声明两个默认动作，验证错误提示中的动作名不受声明顺序影响。
+// 说明：特意先声明 Beta，按名称排序后应报告 Alpha。
 [Command("two-defaults-demo")]
 public sealed class TwoDefaults(CommandContext ctx) : Command(ctx)
 {
@@ -167,7 +169,8 @@ public sealed class TwoDefaults(CommandContext ctx) : Command(ctx)
     public int Alpha() => 0;
 }
 
-// 显式动作也重名时，仍先报多个默认动作，不能按同名合并两个默认重载。
+// 同时声明重名的具名动作和两个默认动作，验证优先报告多个默认动作。
+// 说明：两个同名默认重载不能合并为一个动作。
 [Command("overloaded-defaults-demo")]
 public sealed class OverloadedDefaults(CommandContext ctx) : Command(ctx)
 {
@@ -184,7 +187,7 @@ public sealed class OverloadedDefaults(CommandContext ctx) : Command(ctx)
     public int Run(int x) => 0;
 }
 
-// 仅大小写不同的参数名:--key 不分大小写,抢同一个键
+// 使用仅大小写不同的参数名，验证扫描会报告选项重名。
 [Command("dup-param-demo")]
 public sealed class DupParams(CommandContext ctx) : Command(ctx)
 {
@@ -192,7 +195,7 @@ public sealed class DupParams(CommandContext ctx) : Command(ctx)
     public int Run(int x, int X) => 0;
 }
 
-// 多维数组没有命令行形态(一维数组走重复键)
+// 使用多维数组参数，验证重复选项只能表示一维数组。
 [Command("grid-action-demo")]
 public sealed class GridAction(CommandContext ctx) : Command(ctx)
 {
@@ -200,7 +203,7 @@ public sealed class GridAction(CommandContext ctx) : Command(ctx)
     public int Run(int[,] grid) => 0;
 }
 
-// 交错数组(数组的数组)没有命令行形态:报错报的是参数自己的类型,不是元素类型
+// 使用交错数组参数，验证错误信息显示完整的参数类型，而不是元素类型。
 [Command("jagged-action-demo")]
 public sealed class JaggedAction(CommandContext ctx) : Command(ctx)
 {

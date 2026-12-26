@@ -3,35 +3,31 @@ using System.Collections.Concurrent;
 namespace Aix.Logging;
 
 /// <summary>
-/// 日志级别表，每条 <see cref="LogPipeline"/> 持有一张：保存 [logging.level] 配置进来的级别
-/// （全局默认 + 按类别的条目）和运行时改动的条目，回答"某个名字的日志当前按什么级别过滤"；
-/// 每个 GatedLogger 拿它当放行依据。运行时改动（<see cref="SetLevel"/>/<see cref="ClearLevel"/>/
-/// <see cref="SetDefaultLevel"/>）对下一次日志调用立即生效。
-/// 解析规则与配置一致：按点号断开做前缀匹配，最长的条目赢（运行时条目和配置条目同台竞争），都没有就用默认。
-/// 类别名不分大小写：写 game 也管得到 Game.Lobby，和 Microsoft.Extensions.Logging 按类别匹配配置的规矩一样。
-/// 默认级别不能是 None——那等于整个进程一条日志都不写，配置里写和运行时改都直接报错；None 只用在单个类别上。
-/// 判断级别时不加锁——每次改动递增 <see cref="Version"/>，闸门发现版本变了才重新解析一次并缓存。
+/// 根据配置和运行时设置确定各类别的最低日志级别。
+/// 说明：类别名不区分大小写，按点号分段，优先采用最长的匹配前缀。同一前缀以运行时设置为准。
+/// 没有匹配项时使用默认级别。运行时修改从下一次日志调用起生效。
 /// </summary>
 internal sealed class LevelTable(Level defaultLevel, IReadOnlyDictionary<string, Level> categories)
 {
-    // 配置进来的，构造之后不再变
+    // 配置中指定的默认级别。
     private readonly Level _configDefault = ValidDefault(defaultLevel);
+    // 配置中各类别的最低级别。
     private readonly Dictionary<string, Level> _config = new(categories, StringComparer.OrdinalIgnoreCase);
 
-    // 运行时改动的条目
+    // 运行时为各类别单独设置的最低级别。
     private readonly ConcurrentDictionary<string, Level> _runtime = new(StringComparer.OrdinalIgnoreCase);
 
-    // 运行时改过的全局默认：-1 表示没改过，其余是 (int)Level
+    // 运行时指定的默认级别，-1 表示沿用配置中的默认值。
     private int _runtimeDefault = -1;
+    // 级别设置的版本号，用于判断缓存的级别是否仍有效。
     private int _version;
 
-    /// <summary>条目内容的版本，任何改动都会 +1。</summary>
+    /// <summary>级别表的版本号，供日志记录器判断是否需要重新查询级别。</summary>
     public int Version => Volatile.Read(ref _version);
 
-    /// <summary>名字当前生效的级别。</summary>
+    /// <summary>返回指定类别当前生效的最低日志级别。</summary>
     public Level EffectiveLevel(string name)
     {
-        // 从最长的候选（全名）开始往短试，每一档先看运行时条目再看配置
         var candidate = name;
         while (true)
         {
@@ -46,28 +42,28 @@ internal sealed class LevelTable(Level defaultLevel, IReadOnlyDictionary<string,
         return runtimeDefault >= 0 ? (Level)runtimeDefault : _configDefault;
     }
 
-    /// <summary>加一条或改一条运行时条目。</summary>
+    /// <summary>设置指定类别的最低日志级别。</summary>
     public void SetLevel(string name, Level level)
     {
         _runtime[name] = level;
         Interlocked.Increment(ref _version);
     }
 
-    /// <summary>删一条运行时条目，回落到配置；没有这条时什么都不发生。</summary>
+    /// <summary>清除指定类别的运行时设置，保留原有配置。没有对应设置时不做修改。</summary>
     public void ClearLevel(string name)
     {
         if (_runtime.TryRemove(name, out _)) Interlocked.Increment(ref _version);
     }
 
-    /// <summary>改全局默认级别（运行时）；只能是 Trace 到 Fatal。</summary>
+    /// <summary>修改默认日志级别，只允许 Trace 到 Fatal。</summary>
     public void SetDefaultLevel(Level level)
     {
         Volatile.Write(ref _runtimeDefault, (int)ValidDefault(level));
         Interlocked.Increment(ref _version);
     }
 
-    // 默认级别只能是 Trace 到 Fatal：None 等于整个进程一条日志都不写，多半是配错了；
-    // 配置里写个数字（如 "7"）也能读成枚举值，比 None 还大的同样全关，一起拦下
+    // 检查并返回默认日志级别，不在 Trace 到 Fatal 范围内时抛出异常。
+    // 注意：数字也能转换为枚举值，因此只排除 None 还不够。
     private static Level ValidDefault(Level level)
     {
         return level is >= Level.Trace and < Level.None

@@ -1,16 +1,15 @@
 namespace Aix.Hosting.Orchestration;
 
-// 配置文件清单桶:编排器在这里记要额外装载的配置文件,路径原样收下。
-// 纯记账不装载——装载顺序=书写顺序、后装的盖先装的、同一文件装两遍报错,
-// 这些都是 Booter + Config 装载时的事,这里只保证记下的顺序就是书写的顺序
+// 按添加顺序记录节点要额外加载的配置文件。
+// 说明：启动时才加载文件，后加载的配置覆盖先前的同名项，重复加载同一文件会报错。
 public sealed class ConfList
 {
     private readonly List<string> _files = [];
 
-    // 框架读清单的口子(只读视图,要改就自己拷一份)
+    // 按添加顺序排列的配置文件路径。
     internal IReadOnlyList<string> Files => _files;
 
-    // 纳入一个配置文件(路径按 Config.Load 的口径写)
+    // 添加一个配置文件路径，相对路径以节点基准目录为准。
     public void Include(string path)
     {
         if (string.IsNullOrWhiteSpace(path))

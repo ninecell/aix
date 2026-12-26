@@ -4,11 +4,13 @@ using System.Reflection.Metadata;
 
 namespace Aix.Alc;
 
-// 一个程序集的文件内容和元数据。读取和装载用同一份字节，不保存运行中的 Assembly。
+// 保存一个程序集的文件内容、标识和直接依赖。
 public sealed partial record Metadata
 {
+    // 读取文件时保存的原始字节，供类型扫描和实际装载复用。
     private readonly byte[] _bytes;
 
+    // 从程序集声明中提取名称、模块版本标识和引用列表。
     private Metadata(string file, byte[] bytes, MetadataReader reader, AssemblyDefinition definition)
     {
         Dll = file;
@@ -18,24 +20,28 @@ public sealed partial record Metadata
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
     }
 
-    // 读取时的绝对路径。文件被替换后，这份记录仍然对应原来的内容。
+    // 程序集文件在读取时的绝对路径。
     public string Dll { get; }
 
     // 编译器写入的模块版本标识，不是文件内容的校验值。
     public Guid Guid { get; }
 
-    // 声明和直接引用都不可变。只有交给运行时或调用方时才创建可改的 AssemblyName。
+    // 程序集的名称、版本、语种和密钥等信息。
+    // 说明：修改返回的 AssemblyName 不会影响这份元数据。
     public AssemblyName Name => Identity.ToAssemblyName();
+    // 文件中声明的程序集标识，供装载时核对。
     internal AssemblyNameInfo Identity { get; }
 
-    // 文件里声明的直接依赖。具体用哪个版本，由装载计划决定。
+    // 程序集声明的直接依赖，不指定各依赖实际使用的文件。
     internal ImmutableArray<AssemblyNameInfo> Refs { get; }
 
-    // 每个读取者有自己的流和读取位置，不需要复制文件内容。
+    // 打开程序集原始内容的只读流。每次调用返回的流都有独立的读取位置。
     internal Stream OpenStream() => new MemoryStream(_bytes, writable: false);
+    // 比较两个程序集文件的字节是否完全相同。
     internal bool SameContent(Metadata other) => _bytes.AsSpan().SequenceEqual(other._bytes);
 
-    // 相等只比较程序集全名和模块版本标识。要确认文件内容完全相同，用 SameContent。
+    // 判断程序集全名和模块版本标识是否都相同。
+    // 说明：要比较文件内容，请使用 SameContent。
     public bool Equals(Metadata? other)
     {
         return other is not null
@@ -43,21 +49,26 @@ public sealed partial record Metadata
                && Guid == other.Guid;
     }
 
+    // 根据程序集全名和模块版本标识计算哈希值。
     public override int GetHashCode()
     {
         return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Identity.FullName), Guid);
     }
 }
 
+// 文件中没有托管元数据时抛出的异常。
 public sealed class NoMetadataException(string file) : Exception($"No metadata found in assembly: '{file}'.")
 {
+    // 缺少托管元数据的文件路径。
     public string FilePath { get; } = file;
 }
 
-// 卫星资源件不能当普通程序集单独读取、登记或装载: aix 运行在全球化固定模式下, 不使用按语种区分的资源
+// 将卫星资源程序集当作普通程序集读取时抛出的异常。
 public sealed class SatelliteAssemblyException(string file, string culture)
     : Exception($"Satellite assembly (culture '{culture}') cannot be used on its own: '{file}'.")
 {
+    // 卫星资源程序集的文件路径。
     public string FilePath { get; } = file;
+    // 卫星资源程序集声明的语种，例如 zh-CN。
     public string Culture { get; } = culture;
 }

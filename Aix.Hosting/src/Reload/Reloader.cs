@@ -3,20 +3,27 @@ using Aix.Service.Runtime;
 
 namespace Aix.Hosting.Reload;
 
-// 只协调一个业务单例。发布定义、替换实例和退役旧环境由该实例的邮箱负责。
+// 为单个业务单例服务准备并应用新版本。
+// 说明：服务在处理重载请求时自行迁移状态、替换实例并清理旧版本。
 internal sealed class Reloader
 {
+    // 等待服务准备好切换版本的最长时间。
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    // 准备重载时生效的服务定义。
     private readonly ServiceDefinition _baseline;
+    // 待切换到的新服务定义。
     private readonly ServiceDefinition _candidate;
 
+    // 保存准备更新时的服务定义和候选定义，供提交时核对。
     private Reloader(ServiceDefinition baseline, ServiceDefinition candidate)
     {
         _baseline = baseline;
         _candidate = candidate;
     }
 
-    // 只传这次改动的文件。未改动的依赖沿用该服务上次提交的版本，不回到节点启动时的版本。
+    // 根据变更的程序集文件准备新的服务定义。
+    // 说明：只需提供改动过的文件，其他依赖沿用该服务当前版本的文件。
+    // 注意：不能增删服务依赖，也不能把单例改成多实例服务。
     internal static Reloader Prepare(string kind, IEnumerable<string> files)
     {
         var baseline = ServiceRegistry.GetDefinition(kind)
@@ -29,13 +36,14 @@ internal sealed class Reloader
             throw new InvalidOperationException($"Service missing from reload candidate: {kind}");
         CheckSingleton(descriptor);
 
-        // 单例换代不重新编排节点，增删服务依赖必须由节点整体处理。
+        // 单独重载服务不会重新计算节点的启动顺序，因此不能改变服务依赖。
         var dependencies = descriptor.Depends.ToHashSet(StringComparer.Ordinal);
         if (dependencies.Count != descriptor.Depends.Length || !dependencies.SetEquals(baseline.Descriptor.Depends))
             throw new NotSupportedException($"Cannot change service dependencies during singleton reload: {kind}");
         return new Reloader(baseline, new ServiceDefinition(descriptor, plan));
     }
 
+    // 检查服务是否为允许单独重载的业务单例。
     private static void CheckSingleton(ServiceDescriptor descriptor)
     {
         if (!descriptor.IsSingleton() || string.Equals(descriptor.AssemblyName,
@@ -43,7 +51,8 @@ internal sealed class Reloader
             throw new NotSupportedException($"Expected a business singleton: {descriptor.Kind}");
     }
 
-    // 服务在自己的邮箱中完成迁移和提交。准备期间若已换过版本，旧请求会被拒绝。
+    // 请求服务切换到新版本，并等待切换结果。
+    // 注意：准备期间如果服务已切换过版本，本次请求会被拒绝。
     internal async Task Apply()
     {
         var kind = _candidate.Descriptor.Kind;
@@ -53,7 +62,7 @@ internal sealed class Reloader
         var completion = target.Request(request, Timeout + Timeout);
         try
         {
-            // 请求可能在准备之前就失败（如目标已退出），不必空等就绪超时。
+            // 目标服务可能已退出，请求一旦失败就不必再等待就绪通知。
             var ready = await Task.WhenAny(tx.ReadyTask, completion).WaitAsync(Timeout);
             if (ready != tx.ReadyTask || !await tx.ReadyTask)
             {
@@ -64,7 +73,7 @@ internal sealed class Reloader
         catch (TimeoutException)
         {
             tx.Rollback();
-            // 即使邮箱稍后才取到请求，也要等它结束或报出请求超时。
+            // 服务可能尚未处理请求，回滚后仍要等待请求结束或超时。
             await completion;
             throw;
         }
@@ -74,7 +83,7 @@ internal sealed class Reloader
             throw;
         }
 
-        // 提交决定不可撤销。提交后超时或旧代清理失败，不能声称已经回滚。
+        // 提交后不能回滚，即使等待确认超时或旧版本清理失败也不例外。
         tx.Commit();
         if (await completion is not { Ok: true })
             throw new InvalidOperationException($"Reload not confirmed: {kind}");

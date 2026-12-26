@@ -3,17 +3,18 @@ using System.Reflection;
 
 namespace Aix.Alc;
 
-// 只读程序集的类型声明，不执行代码。扫描成功后由返回的快照负责释放元数据上下文。
+// 从程序集元数据中读取类型声明，生成可供查询的类型集合。
 internal static class TypeScanner
 {
-    // 独立检查文件时，显式给出的路径可以不属于任何集合。
+    // 直接扫描指定文件中的类型，不要求事先创建程序集集合。
     internal static TypeSnapshot ScanFiles(IEnumerable<string> files, List<string>? problems = null) =>
         ScanCore(new Assemblies([]), files, problems, true);
 
-    // 指定集合后，只从该版本读取入口和依赖，不从磁盘补回已移除的文件。
+    // 扫描集合中指定文件的类型声明。files 为 null 时扫描整个集合，传空列表时不扫描任何文件。
     internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems = null) =>
         ScanCore(assemblies, files, problems, false);
 
+    // 在同一个元数据上下文中读取所有目标文件的类型和来源。
     private static TypeSnapshot ScanCore(Assemblies assemblies, IEnumerable<string>? files,
         List<string>? problems, bool allowUnregistered)
     {
@@ -39,6 +40,7 @@ internal static class TypeScanner
         }
     }
 
+    // 读取一个文件中的类型。提供 problems 时，将读取错误记入列表并返回空数组。
     private static Type[] ReadTypes(MetadataLoadContext context, AssemblyResolver resolver, string file,
         List<string>? problems)
     {
@@ -56,21 +58,28 @@ internal static class TypeScanner
         }
     }
 
-    // 已登记的依赖按程序集内部名称查找，文件名不一定与它相同。
+    // 为类型扫描查找和读取依赖程序集。
     internal sealed class AssemblyResolver : MetadataAssemblyResolver, IDisposable
     {
+        // 本次扫描使用的程序集集合。
         private Assemblies? _assemblies;
+        // 获取本次扫描的程序集集合。扫描结果已释放时抛出异常。
         private Assemblies Snapshot => _assemblies ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+        // 是否允许直接读取集合以外的指定文件。
         private readonly bool _allowUnregistered;
+        // 在集合之外查找本次扫描允许使用的依赖。
         private readonly PathAssemblyResolver _fallback;
+        // 缓存已读取的程序集，避免按名称和路径分别读取同一份内容。
         private readonly Dictionary<Metadata, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
+        // 记录每个程序集对应的原始文件路径。
         internal ConcurrentDictionary<Assembly, string> Sources { get; } = new(ReferenceEqualityComparer.Instance);
 
+        // 根据扫描范围确定可以从磁盘读取哪些依赖。
         internal AssemblyResolver(Assemblies assemblies, string[]? files, StringComparer comparer)
         {
             _assemblies = assemblies;
             _allowUnregistered = files is not null;
-            // 启动器名单还包含应用依赖。按版本扫描时，不能从名单里找回已删除的业务文件。
+            // 启动器清单也包含应用依赖，扫描指定版本时不能从清单里找回已移除的业务文件。
             var defaults = Defaults.FrameworkAssemblies();
             var paths = files is null
                 ? defaults.Where(path => AssemblyPlan.IsDefault(Path.GetFileNameWithoutExtension(path)))
@@ -78,6 +87,7 @@ internal static class TypeScanner
             _fallback = new PathAssemblyResolver(paths.Distinct(comparer));
         }
 
+        // 按程序集名解析依赖，优先使用当前集合中的文件内容。
         public override Assembly? Resolve(MetadataLoadContext context, AssemblyName assemblyName)
         {
             if (assemblyName.Name is { } name && Snapshot.Get(name) is { } meta)
@@ -88,6 +98,7 @@ internal static class TypeScanner
             return assembly;
         }
 
+        // 按路径读取待扫描的程序集。扫描指定集合时拒绝集合外的文件。
         internal Assembly Load(MetadataLoadContext context, string file)
         {
             if (Snapshot.GetByFile(file) is { } meta) return Load(context, meta);
@@ -98,7 +109,8 @@ internal static class TypeScanner
             return assembly;
         }
 
-        // 外部可能还留着扫描出来的 Type，不能让它经由解析器保留整张登记表。
+        // 释放扫描所用的程序集集合和缓存。
+        // 说明：即使外部还保存着某个 Type，也不应因此留住其他程序集的文件内容。
         public void Dispose()
         {
             _assemblies = null;
@@ -106,13 +118,14 @@ internal static class TypeScanner
             Sources.Clear();
         }
 
+        // 从指定的文件内容读取程序集，已读过时返回原实例。
         private Assembly Load(MetadataLoadContext context, Metadata meta)
         {
-            // 直接加载不会建立按名称解析的缓存，两条路径要共用同一次读取。
+            // 按路径直接加载不一定会填充按名称解析的缓存，两种方式需要共用同一份结果。
             lock (_loaded)
             {
                 if (_loaded.TryGetValue(meta, out var assembly)) return assembly;
-                // 上下文接管流，直到释放前都可能再读，不能在这里用 using。
+                // 元数据上下文会接管流，后面解析类型时还要读取，不能在这里关闭。
                 assembly = context.LoadFromStream(meta.OpenStream());
                 Sources.TryAdd(assembly, meta.Dll);
                 _loaded.Add(meta, assembly);

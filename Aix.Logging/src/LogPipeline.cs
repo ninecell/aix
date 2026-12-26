@@ -4,23 +4,26 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Logging;
 
-// 一次配置生效的完整输出管道：包含校验过的级别表、模板登记簿与底层 ILoggerProvider。
-// 每次 LoggerFactory.Config 或 LoggerFactory.Dispose 都会建一条新管道替换旧管道，GatedLogger 比对管道引用即可自动切换。
+// 管理一次配置对应的日志级别、模板统计和输出。
 internal sealed class LogPipeline : IDisposable
 {
+    // 负责实际写入日志的输出实现。
     private readonly ILoggerProvider _provider;
 
+    // 各类别的最低日志级别和匹配规则。
     public LevelTable Levels { get; }
 
+    // 当前管道的消息模板统计和模板属性。
     public TemplateRegistry Templates { get; }
 
-    // provider 是调用方传进来的输出实现（如 Aix.Serilog 的 SerilogProvider），归这条管道释放；没传时用内置控制台实现
+    // 检查配置并初始化日志输出，未指定输出实现时使用内置控制台。
+    // 说明：管道释放时也会释放传入的 provider。
     public LogPipeline(ILoggerOptions options, ILoggerProvider? provider = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var parsedTemplate = Validate(options);
 
-        // [logging.level] 是纯字典："default" 是保留键当全局默认，其余每个键都是类别名，均不分大小写
+        // default 是保留键，不能把它当作普通类别名。
         var defaultLevel = Level.Info;
         var categories = new Dictionary<string, Level>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, level) in options.Level)
@@ -32,21 +35,25 @@ internal sealed class LogPipeline : IDisposable
         _provider = provider ?? new ConsoleLoggerProvider(options);
     }
 
+    // 返回只向控制台输出 Info 及以上级别日志的默认管道。
     public static LogPipeline CreateDefault()
     {
         return new LogPipeline(ConsoleDefaultOptions.Instance);
     }
 
+    // 返回负责写入指定类别日志的记录器。
     public ILogger CreateInner(string categoryName)
     {
         return _provider.CreateLogger(categoryName);
     }
 
+    // 释放当前管道使用的日志输出器。
     public void Dispose()
     {
         _provider.Dispose();
     }
 
+    // 校验日志配置并返回解析后的输出模板。
     private static OutputTemplate Validate(ILoggerOptions options)
     {
         if (options.Level is null)
@@ -60,13 +67,13 @@ internal sealed class LogPipeline : IDisposable
             throw new ArgumentException(
                 $"Log file retention must be at least 1 day, but was {options.File.RetainDays}", nameof(options));
 
-        // 模板里没有消息字段会把日志内容静默弄丢，启动时就拦下；用模板解析器判断，避免双大括号转义或写坏的占位符绕过校验。
-        // 留空或全是空白也拦：配置里不写 template 走上层默认，写了就必须是合法模板
+        // 空白模板不会使用默认值，否则会掩盖配置错误。
         if (string.IsNullOrWhiteSpace(options.Template))
             throw new ArgumentException(
                 "Output template must not be blank; remove the template line from the config to use the default format",
                 nameof(options));
 
+        // 只有能输出消息正文的占位符才有效，转义后的 {{Message}} 只是普通文本。
         var parsed = OutputTemplate.Parse(options.Template);
         if (!parsed.HasMessage)
             throw new ArgumentException(
@@ -75,18 +82,21 @@ internal sealed class LogPipeline : IDisposable
         return parsed;
     }
 
-    // 出厂默认控制台管道自用的配置：只输出控制台、Info 及以上、用 LoggerFactory.DefaultTemplate 当行格式，
-    // 保证调用 LoggerFactory.Config 之前和之后的日志行格式连续
+    // 默认控制台使用的日志配置。
     private sealed class ConsoleDefaultOptions : ILoggerOptions
     {
         public static readonly ConsoleDefaultOptions Instance = new();
 
+        // 默认不为任何类别单独设置级别。
         public Dictionary<string, Level> Level { get; } = [];
 
+        // 默认向控制台写日志。
         public bool Console => true;
 
+        // 控制台使用的默认格式。
         public string Template => LoggerFactory.DefaultTemplate;
 
+        // 默认文件选项，不指定日志文件路径。
         public FileOptions File { get; } = new();
     }
 }

@@ -5,7 +5,8 @@ namespace Aix.Alc;
 
 public sealed partial class Assemblies
 {
-    // 每次扫描都返回独立的集合。部署有问题时一次列出所有错误，不返回不完整的结果。
+    // 递归扫描指定目录中的程序集文件，创建 Assemblies 实例。
+    // 说明：跳过原生库和卫星资源程序集。扫描出错时一次列出所有问题，不返回部分结果。
     public static Assemblies Scan(string[] dirs)
     {
         var problems = new List<string>();
@@ -17,7 +18,8 @@ public sealed partial class Assemblies
             : new Assemblies(entries);
     }
 
-    // 目录可能重叠，同一文件只读一次。按目录顺序先浅后深地列出文件，让报错顺序保持稳定。
+    // 列出各个目录下的程序集文件，按绝对路径去重。
+    // 说明：同一目录下先列浅层文件，再按路径排序，保证报错顺序稳定。
     private static List<string> FindFiles(string[] dirs, List<string> problems)
     {
         var files = new List<string>();
@@ -38,7 +40,7 @@ public sealed partial class Assemblies
         return files;
     }
 
-    // 部署目录里允许有原生库和卫星资源程序集，两者都不登记。损坏或读不出的文件必须报错。
+    // 读取托管程序集的元数据，收集损坏或无法读取的文件信息。
     private static List<Metadata> ReadAssemblies(List<string> files, List<string> problems)
     {
         var entries = new List<Metadata>();
@@ -63,13 +65,13 @@ public sealed partial class Assemblies
         return entries;
     }
 
-    // 同一个程序集只能部署一份。即使文件名不同或内容完全相同，也要列出所有冲突路径。
+    // 检查程序集是否重复部署，或与默认环境提供的程序集重名。
     private static void CheckConflicts(List<Metadata> entries, List<string> problems)
     {
         foreach (var group in entries.GroupBy(m => m.Identity.Name, NameComparer))
             if (Defaults.FrameworkFile(group.Key) is { } provided)
             {
-                // 可以扫描默认环境使用的文件本身，不能在别处再部署一份。
+                // 默认环境的文件本身可以被扫描，但不能在别处再部署同名文件。
                 problems.AddRange(from copy in @group
                     where !PathsComparer.Equals(copy.Dll, provided)
                     select Provided(copy, provided));
@@ -81,7 +83,7 @@ public sealed partial class Assemblies
             }
     }
 
-    // 同时列出两个版本，便于判断业务编译时引用的版本是否与运行环境一致。
+    // 生成与默认程序集重名的错误信息，列出两个文件的路径和版本。
     private static string Provided(Metadata copy, string provided)
     {
         return $"'{copy.Dll}' ({copy.Identity.Name} {copy.Identity.Version}): " +

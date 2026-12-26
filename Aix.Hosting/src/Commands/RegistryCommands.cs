@@ -4,9 +4,11 @@ using Aix.Cmd;
 
 namespace Aix.Hosting.Commands;
 
+// 查询节点中的程序集加载上下文。
 [Command("alc", Parent = typeof(Admin), Desc = "inspect assembly load contexts")]
 internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
 {
+    // 列出已登记的加载上下文及其状态。
     [Action("list load contexts")]
     public int List()
     {
@@ -17,6 +19,7 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
+    // 按编号显示加载上下文及其中的程序集。
     [Action("show a load context: alc show <id>", Raw = true)]
     public int Show(string[] args)
     {
@@ -36,9 +39,11 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
     }
 }
 
+// 按程序集名称查询加载情况。
 [Command("assembly", Parent = typeof(Admin), Desc = "inspect loaded assemblies")]
 internal sealed class AssemblyCommand(CommandContext ctx) : Command(ctx)
 {
+    // 列出加载了指定程序集的上下文和对应的程序集信息。
     [Action("show matching contexts: assembly show <name>", Raw = true)]
     public int Show(string[] args)
     {
@@ -62,9 +67,10 @@ internal sealed class AssemblyCommand(CommandContext ctx) : Command(ctx)
     }
 }
 
+// 解析查询参数，并将加载上下文和程序集信息格式化为文本。
 internal static class RegistryDisplay
 {
-    // 两个 show 都接受位置参数，也接受通常的 --key=value 写法。
+    // 读取唯一的查询参数，支持位置参数和 --key=value 两种写法。
     internal static string Argument(string[] args, string key)
     {
         if (args is [var value])
@@ -77,6 +83,7 @@ internal static class RegistryDisplay
         throw new UsageException($"expected one <{key}>");
     }
 
+    // 将加载上下文的状态、归属和共享关系整理成一行文本。
     internal static string Context(ContextInfo context) =>
         $"id={context.Id} {context.Kind} {context.State} owner={context.Owner} instance={context.InstanceId} " +
         $"generation={context.Generation} collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
@@ -85,6 +92,7 @@ internal static class RegistryDisplay
         (context.ReplacesId is { } id ? $" replaces={id}" : "") +
         (context.UnloadError is { } error ? $" unloadError={error}" : "");
 
+    // 显示程序集的版本、模块标识及其是否来自其他上下文。
     internal static string Assembly(ContextInfo context, AssemblyInfo assembly)
     {
         var source = assembly.SourceId == context.Id ? "owned" : $"shared from={assembly.SourceId}";

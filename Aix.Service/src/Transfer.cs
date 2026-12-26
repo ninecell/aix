@@ -5,82 +5,26 @@ using Aix.Core;
 
 namespace Aix.Service;
 
-// 热更换手时的状态迁移:旧实例的值逐成员直接迁进新实例,不经过字节。
-// 换手时刻新旧两个世界同时活着,这是它成立的前提(崩溃重启没有这个前提,见 docs/structure.md)。
-//
-// 按 (旧类型, 新类型) 生成一份迁移计划,用表达式树编译成委托后缓存复用:
-// 反射只在计划生成时用一次,逐对象的迁移循环里只调用委托。
-//
-// 名词说明——热类型/冷类型,按"类型定义所在的程序集住在哪一侧"分:
-//   热类型:定义在热更模块里的类型。模块程序集装载在可回收的 AssemblyLoadContext,
-//          换版时旧副本整只卸载、装新副本,业务 service 类和模块内定义的数据类都是这种
-//   冷类型:定义在框架/契约/entity 等常驻程序集里的类型。随进程启动装进默认 ALC,
-//          整个进程只有一份,从不卸载
-// (判定实现见下方 IsHot:看程序集是否挂在可回收 ALC 上)
-//
-// 成员配对规则(按名字,标注以新侧为准):
-// - 新类型里标了 [Stateful] 的成员,按名字到旧实例里找值——旧侧不看注解:
-//   旧版本忘标的字段,新版本补上注解就能把数据迁过来(补救窗口永远在还没换版的新代码里)
-// - 旧/新成员是同一个 Type:值直接迁。基元/枚举按值,字符串/List/冷类型按引用共享
-// - 双方都是热 class(新旧程序集里的同名类型):递归迁移,对子类型再生成一份计划
-// - 新侧标注、旧侧没有这个名字:新实例保持默认值(进 Defaulted)
-// - 旧侧标了 [Stateful] 但新侧没进面(成员删了、没标或写不进):值不迁(进 Dropped)——报出来,不静默
-// - 同名但类型对不上(如 int -> string、冷热混):不迁(进 Incompatible)
-//
-// 新侧标注 = 可读写实例成员才进面:
-// 想跨版本活下来的状态就标注——业务状态常写在私有字段、非 public 属性上
-// 可见性不该决定状态存亡。
-// 没标注的不迁：包着原生库数据的成员(如 C++ 寻路库加载的网格、句柄)本来就不能按引用带进新版本，
-// 不标注、换版后新实例自己重建；框架注入的成员(ActorContext/Logger)没标注，天然不迁，
-// 换版流程在迁移后重新注入。注解上的 Id 不参与迁移，成员按名字配对。
-// 自动属性的背板字段(<X>k__BackingField)与编译器生成的字段不进面——属性本身已入面，
-// 背板再迁一份就是同一个值写两遍。
-//
-// 限制:
-// - 热元素集合(如 List<热Item>)不递归,整成员按 Incompatible 处理
-// - 字段声明为冷类型、运行时装的却是热实例(如 object/接口/冷基类声明的字段,
-//   引用了热模块里某个类的对象):按声明类型走"同一个 Type 直搬",引用共享
-//   会钉住旧 ALC(状态纪律本来就禁止这种字段)
-// - 按声明类型处理,不按运行时类型分派
-// - 热类型循环引用(热A字段引用热B、热B又引用热A)抛异常
-//
-// 性能参考(2026-10-22 实测,临时基准工程,.NET 10,20 核开发机,
-// 100 万对象 × 30 成员[12 值类型/字符串/List 混合],5 轮取中位,数字为 "服务器GC/工作站GC"):
-//
-//   编译委托直搬(本模块的路径)          66 / 192 ms,分配 244MB
-//   反射直搬(PropertyInfo.SetValue)    590 / 705 ms,分配 771MB(值类型读写各装箱一次)
-//   仅 new 空壳(下限对照)              27 / 130 ms
-//   MemoryPack VT 序列化                 297 / 294 ms
-//   MemoryPack VT 反序列化               537 / ~1300 ms(工作站 GC 下整图存活,抖动大)
-//
-//   10 线程各搬 10 万(同时压 = 最坏上界,真实换版逐 actor 排队只会更松):
-//   编译直搬 29 / 226 ms;仅造壳 13 / 221 ms
-//
-// 结论:
-//   - 缓存里必须存编译好的委托。退化成存 PropertyInfo[] 字段表逐对象反射,
-//     就是上面 590ms 那一行,比 VT 序列化单项还慢;编译版 66ms 对字节往返
-//     834ms(297+537)约 12 倍
-//   - 分配 244MB 与"仅造壳"一行相同量级 = 拷贝本身零额外分配,引用成员全部共享
-//   - 工作站 GC 下多线程互相拖累(10 线程 226ms 反而比单线程 192ms 慢),
-//     服务器 GC 同场景 29ms —— 进程要开 ServerGarbageCollection
-//   - 反射的坑:自动属性类上 GetFields(Public | Instance) 返回空数组
-//     (背板字段是私有的),拿它写拷贝会静默变成只造壳不搬值
-//
-// 注:基准是同型"属性→属性"拷贝;真实换版是旧 getter → 新 setter 跨两个类型,
-// 技巧与成本量级同形。
+// 为新旧类型生成迁移计划，把旧对象中的状态迁移到新对象。
+// 说明：按新版标有 Stateful 的可写成员名查找旧值，不按 Id 匹配。迁移时旧对象必须仍在内存中。
+// 注意：同类型的引用会直接复用。修改可变对象会影响旧版，保留旧版私有对象也会阻止卸载。
 internal sealed class Transfer
 {
-    // 只在一次交接的对象图内复用计划。编译委托引用两端类型，不能由常驻程序集长期保存。
+    // 保存本次生成计划时已处理的类型对，供多个成员复用。
+    // 注意：复制委托会引用新旧类型，长期缓存会阻止程序集卸载。
     private readonly Dictionary<(Type, Type), Plan> _plans = new();
+    // 记录当前递归路径上的类型对，用于发现循环依赖。
     private readonly HashSet<(Type, Type)> _building = new();
 
+    // 为一对新旧类型生成迁移计划，列出可复制的成员和无法迁移的原因。
     public static Plan GetPlan(Type oldType, Type newType) => new Transfer().GetPlanInternal(oldType, newType, "");
 
+    // 为当前成员取得或创建迁移计划，遇到类型循环时报告所在路径。
     private Plan GetPlanInternal(Type oldType, Type newType, string path)
     {
         if (_plans.TryGetValue((oldType, newType), out var cached)) return cached;
 
-        // 同一对类型递归回来 = 循环引用
+        // 即使成员当前为 null，类型上的循环也会使计划无限递归。
         if (!_building.Add((oldType, newType)))
             throw new InvalidOperationException(
                 $"Cycle in state transfer at {path}: {oldType.FullName} <-> {newType.FullName}");
@@ -97,6 +41,8 @@ internal sealed class Transfer
         }
     }
 
+    // 检查新类型能否实例化，并按成员匹配结果生成复制委托。
+    // 注意：新类型必须是具有公共无参构造函数的具体类。任何一层状态丢失或类型不兼容都会阻止整个迁移。
     private Plan Build(Type oldType, Type newType, string path)
     {
         var target = path.Length == 0 ? newType.FullName : $"{path}: {newType.FullName}";
@@ -130,7 +76,7 @@ internal sealed class Transfer
 
             if (oldMemberType == newMemberType)
             {
-                // 同一个 Type:值直接迁,引用类型按引用共享
+                // 声明类型相同的引用成员会共享对象，不会创建副本。
                 bindings.Add(Expression.Bind(newMember,
                     Expression.MakeMemberAccess(srcTyped, oldMember)));
                 copied.Add(name);
@@ -138,7 +84,7 @@ internal sealed class Transfer
             else if (oldMemberType.IsClass && newMemberType.IsClass
                                            && IsHot(oldMemberType) && IsHot(newMemberType))
             {
-                // 子计划按类型复用，诊断保留相对路径，挂到每个父成员时再加前缀。
+                // 复用的是类型的迁移计划，不是迁移后的对象。不同成员需要分别记录错误路径。
                 var sub = GetPlanInternal(oldMemberType, newMemberType, path.Length == 0 ? name : $"{path}.{name}");
                 foreach (var member in sub.Defaulted) defaulted.Add($"{name}.{member}");
                 if (!sub.CanCopy)
@@ -148,26 +94,30 @@ internal sealed class Transfer
                     continue;
                 }
 
-                // 委托入口已经处理 null。避免额外判空导致业务 getter 被调用两次。
+                // 子计划已处理 null。提前判空会让同一个属性读取两次。
                 var call = Expression.Invoke(Expression.Constant(sub.Copy), Expression.MakeMemberAccess(srcTyped, oldMember));
                 bindings.Add(Expression.Bind(newMember, Expression.Convert(call, newMemberType)));
                 copied.Add(name);
             }
             else
             {
+                // 不会逐个转换集合元素。元素类型换版后，两个版本的 List 也属于不同类型。
                 incompatible.Add($"{name}: {oldMemberType.Name} -> {newMemberType.Name}");
             }
         }
 
-        // 旧侧标了 [Stateful] 但新侧没进面(删了、没标或写不进):值不迁,报告出来不静默
+        // 旧版本明确标记的状态不能悄悄丢失，即使新版本只是漏写了标记。
         foreach (var (name, oldMember) in oldMembers)
             if (!newMembers.ContainsKey(name) && oldMember.GetCustomAttribute<StatefulAttribute>() is not null)
                 dropped.Add(name);
 
-        // 存在任何一层的状态丢失时，只返回诊断，不生成能执行部分迁移的委托。
+        // 不能让调用方在部分状态丢失时仍得到一个看似可用的新对象。
         if (dropped.Count != 0 || incompatible.Count != 0)
             return new Plan(null, copied, dropped, defaulted, incompatible);
 
+        // 同一份计划可能迁移很多对象。先编译成委托，避免对每个成员反复调用反射。
+        // 说明：2026-10-22 在 .NET 10 上对 100 万个同型对象（每个 30 个成员）测了 5 轮。
+        // 服务器垃圾回收模式下，编译委托和反射赋值的耗时中位数分别为 66 和 590 毫秒，不含完整换版流程。
         var body = Expression.MemberInit(Expression.New(newType), bindings);
         var copy = Expression.Lambda<Func<object, object>>(
             Expression.Condition(
@@ -179,17 +129,15 @@ internal sealed class Transfer
         return new Plan(copy, copied, dropped, defaulted, incompatible);
     }
 
+    // 取得字段或属性声明的类型。
     private static Type MemberType(MemberInfo member)
     {
         return member is FieldInfo f ? f.FieldType : ((PropertyInfo)member).PropertyType;
     }
 
-    // 旧侧候选:读得到的实例成员(字段总能读,属性要有 getter),不限可见性,不看注解——
-    // 标注以新侧为准,旧版本忘标的成员照样能被新版本的注解捞回来。
-    // 反射的 NonPublic 只回"本人声明"的 private 成员、不回基类的(CLR 语义),必须逐层 BaseType
-    // 用 DeclaredOnly 收齐——业务基类(RoomBase 之类)的私有状态也要在候选里,否则静默丢;
-    // 同名成员派生侧赢(TryAdd,循环从最派生类型往基类走)。'<' 开头的是编译器生成的
-    // 字段(自动属性背板等),属性本身已入候选,不收
+    // 按名称收集旧对象可读的实例字段和非索引属性，不要求标有 Stateful。
+    // 说明：逐层查找才能包含基类的私有成员。同名时优先使用派生类的成员。
+    // 说明：跳过以 < 开头的编译器生成字段，避免把自动属性的值重复计算。
     private static Dictionary<string, MemberInfo> ReadableMembers(Type type)
     {
         var result = new Dictionary<string, MemberInfo>();
@@ -207,8 +155,8 @@ internal sealed class Transfer
         return result;
     }
 
-    // 新侧迁移面:标了 [Stateful] 且写得进去的实例成员(非 readonly 字段,或带 setter 的属性),不限可见性;
-    // 同样逐层收基类的 private 声明
+    // 收集新对象中标有 Stateful 的可写实例字段和非索引属性。
+    // 说明：包含基类私有成员，不包含只读字段、无写入方法的属性及自动属性的后备字段。
     private static Dictionary<string, MemberInfo> WritableMembers(Type type)
     {
         var result = new Dictionary<string, MemberInfo>();
@@ -227,17 +175,19 @@ internal sealed class Transfer
         return result;
     }
 
-    // 类型是否来自可回收 ALC(即热程序集)。
+    // 判断类型所在的程序集是否由可回收的加载上下文加载。
     internal static bool IsHot(Type type)
     {
         return AssemblyLoadContext.GetLoadContext(type.Assembly) is { IsCollectible: true };
     }
 
-    // 一对 (旧类型, 新类型) 的迁移计划
+    // 描述一对新旧类型的状态匹配结果，并在兼容时提供复制操作。
     public sealed class Plan
     {
+        // 保存已编译的复制操作，无法完整迁移时为 null。
         private readonly Func<object, object>? _copy;
 
+        // 汇总复制操作及各类成员的匹配结果。
         internal Plan(Func<object, object>? copy,
             List<string> copied, List<string> dropped,
             List<string> defaulted, List<string> incompatible)
@@ -249,22 +199,25 @@ internal sealed class Transfer
             Incompatible = incompatible;
         }
 
-        // 迁移委托:传旧实例,返回按新类型无参构造再逐成员赋值的新实例;传 null 返回 null
+        // 取得从旧对象创建新对象的复制委托，输入为 null 时结果也为 null。
+        // 注意：计划无法执行时，读取此属性会抛出包含成员匹配结果的异常。
         public Func<object, object> Copy => _copy ?? throw new InvalidOperationException($"Cannot migrate service state: {this}");
+        // 是否已为全部匹配的成员生成迁移操作。实际执行时，构造函数或属性赋值仍可能失败。
         public bool CanCopy => _copy is not null;
 
-        // 迁过去的成员名(含直迁和递归迁移)
+        // 可以直接赋值或递归复制的成员名，不表示已经执行了复制。
         public IReadOnlyList<string> Copied { get; }
 
-        // 旧侧标了 [Stateful] 但新侧没进面(删了、没标或写不进),值被丢弃
+        // 旧对象中已标记、但在新对象中被删除、取消标记或无法写入的成员路径。
         public IReadOnlyList<string> Dropped { get; }
 
-        // 新有旧无,新实例保持默认值
+        // 新对象中找不到旧值的成员路径，复制时保留其初始值。
         public IReadOnlyList<string> Defaulted { get; }
 
-        // 同名但类型对不上,没迁
+        // 同名成员无法转换的路径及新旧声明类型。
         public IReadOnlyList<string> Incompatible { get; }
 
+        // 列出各类成员的匹配结果，便于定位阻止迁移的状态。
         public override string ToString()
         {
             return $"copied=[{string.Join(",", Copied)}] dropped=[{string.Join(",", Dropped)}]"

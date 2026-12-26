@@ -12,6 +12,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
+// 管理命令缺少必要参数时，应在读取节点配置和发送请求之前报错。
 public class AdminArgumentTests
 {
     [Fact]
@@ -25,12 +26,14 @@ public class AdminArgumentTests
     }
 }
 
+// 通过实际监听的管理端口检查命令执行、错误响应和端口释放。
 [Collection(nameof(BootNode))]
 public class AdminTests(BootNode node)
 {
     [Fact]
     public async Task 管理口_原样传参_区分协议错误与命令退出码_停止后端口可复用()
     {
+        // 共享测试节点已启动管理控制台，另开端口不会占用节点原有的监听。
         var target = Serve.GetReference<AdminConsole>()!;
         var port = BootNode.FreePort();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
@@ -70,6 +73,7 @@ public class AdminTests(BootNode node)
         next.Start();
     }
 
+    // 为独立创建的管理控制台提供已启动服务的身份和引用。
     private sealed class AdminContext(Core.IServiceReference self) : Service.IServiceContext
     {
         public Core.IServiceIdentity Identity => Self.Identity;
@@ -82,6 +86,7 @@ public class AdminTests(BootNode node)
     public async Task 管理服务退出必须释放监听_无论是否先停止(bool stopFirst)
     {
         var admin = new AdminConsole();
+        // 共享节点的管理控制台在全部测试结束后才退出。
         admin.Setup(new AdminContext(Serve.GetReference<AdminConsole>()!));
         var port = BootNode.FreePort();
         var timeout = TimeSpan.FromSeconds(5);
@@ -131,6 +136,7 @@ public class AdminTests(BootNode node)
     [Fact]
     public async Task 停止监听_不等管理邮箱中尚未完成的命令()
     {
+        // 请求发给共享节点中已启动的管理控制台，关闭额外的监听不应等待命令执行完。
         var target = Serve.GetReference<AdminConsole>()!;
         var port = BootNode.FreePort();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -164,6 +170,7 @@ public class AdminTests(BootNode node)
         }
     }
 
+    // 检查管理端口能否根据请求路径、方法、内容类型和请求体返回相应错误。
     private static async Task CheckProtocol(HttpClient client)
     {
         using var get = await client.GetAsync("/");

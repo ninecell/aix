@@ -5,30 +5,36 @@ using Aix.Core;
 
 namespace Aix.Http;
 
-// 服务只返回响应数据，连接和输出流由 HttpServer 管理。
+// 描述发给客户端的响应，包括状态码、响应头和正文。
+// 说明：连接和输出流由 HttpServer 管理。
 public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IResponse
 {
     private Dictionary<string, string>? _headers;
     private byte[] _body = [];
     private string _contentType = "application/octet-stream";
 
+    // 发给客户端的状态码，默认为 200。
     public HttpStatusCode Status { get; init; } = status;
 
+    // 正文的媒体类型，默认按二进制数据发送。
     public string ContentType
     {
         get => _contentType;
         private init => _contentType = value;
     }
 
+    // 要发送的正文字节，默认为空。
     public byte[] Body
     {
         get => _body;
         init => _body = value;
     }
 
+    // 额外响应头的只读视图，不含单独保存的内容类型。
     public IReadOnlyDictionary<string, string> Headers =>
         _headers?.AsReadOnly() ?? System.Collections.ObjectModel.ReadOnlyDictionary<string, string>.Empty;
 
+    // 将数据序列化为 JSON（JavaScript Object Notation）响应。
     public static HttpResponse Json<T>(T data, HttpStatusCode status = HttpStatusCode.OK)
     {
         return new HttpResponse(status)
@@ -38,16 +44,20 @@ public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IR
         };
     }
 
+    // 创建纯文本响应。
     public static HttpResponse Text(string text, HttpStatusCode status = HttpStatusCode.OK)
     {
         return new HttpResponse(status).WithBody(text);
     }
 
+    // 创建指定状态码的错误响应，正文的 Error 字段保存错误消息。
     public static HttpResponse Error(HttpStatusCode status, string message)
     {
         return Json(new { Error = message }, status);
     }
 
+    // 设置或替换响应头并返回当前响应，字段名不区分大小写。
+    // 注意：Content-Type 会更新 ContentType，长度、传输方式和连接字段由服务器管理。
     public HttpResponse WithHeader(string key, string value)
     {
         // 响应体可能在设置头部之后才确定，长度和传输方式不能由两处同时指定。
@@ -69,17 +79,19 @@ public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IR
         return this;
     }
 
-    // 替换正文时一并设置内容类型；需要覆盖默认类型时传入 contentType。
+    // 用字符串替换正文，默认按纯文本发送。
     public HttpResponse WithBody(string body, string? contentType = null)
     {
         return WithBody(Encoding.UTF8.GetBytes(body), contentType ?? "text/plain; charset=utf-8");
     }
 
+    // 将对象序列化为 JSON 后替换正文，指定内容类型不改变序列化方式。
     public HttpResponse WithBody(object value, string? contentType = null)
     {
         return WithBody(JsonSerializer.SerializeToUtf8Bytes(value), contentType ?? "application/json; charset=utf-8");
     }
 
+    // 直接用给定字节数组替换正文，默认按二进制数据发送。
     public HttpResponse WithBody(byte[] body, string? contentType = null)
     {
         _body = body;

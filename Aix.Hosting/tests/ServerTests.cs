@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
+// 检查 BASEDIR 未设置、为空或指定相对或绝对路径时，节点从哪里读取配置。
 public class ServerTests
 {
     [Theory]

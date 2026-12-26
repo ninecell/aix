@@ -1,17 +1,19 @@
 using System.Reflection;
 using Xunit;
 
-// 从 Rules 自动发现所有定义，避免新增规则时还要维护另一份登记表。
+// 验证热更规则的定义、编号和分级，确保新增规则也符合约定。
 
 namespace Aix.Hot.Tests;
 
 public class RulesTests
 {
+    // 收集所有静态规则字段，避免另建一份容易漏项的清单。
     private static readonly FieldInfo[] Fields = typeof(Rules)
         .GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
         .Where(field => field.FieldType == typeof(Rule))
         .ToArray();
 
+    // 各字段保存的规则值，用于核对诊断内容和检查阶段。
     private static readonly Rule[] Definitions = Fields
         .Select(field => Assert.IsType<Rule>(field.GetValue(null)))
         .ToArray();
@@ -35,6 +37,7 @@ public class RulesTests
     }
 
     [Fact]
+    // 处理建议和热更影响要分别说明，不能只重复同一句话。
     public void 每条规则都说明处理方法和热更影响()
     {
         Assert.All(Definitions, rule =>
@@ -60,6 +63,7 @@ public class RulesTests
         });
     }
 
+    // 核对代表性规则的完整阶段组合，防止遗漏或多指定检查阶段。
     [Theory]
     [InlineData("AIX_HOT_TASK_RUN", Stage.Compile)]
     [InlineData("AIX_HOT_ARTIFACT_MISMATCH", Stage.Build | Stage.Startup | Stage.PreReload)]
@@ -75,6 +79,7 @@ public class RulesTests
         Assert.Equal(expected, rule.Stages);
     }
 
+    // 例如，引用 Task.Run 只需提醒，确认工作无人接管才属于禁止项。
     [Theory]
     [InlineData("AIX_HOT_TASK_RUN", Severity.Attention)]
     [InlineData("AIX_HOT_UNOWNED_WORK", Severity.Forbidden)]

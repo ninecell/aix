@@ -2,17 +2,20 @@ using System.Text.Json;
 
 namespace Aix.Alc;
 
-// 启动器的可见名单还包含应用依赖。只有提供 CoreLib 的运行包中的托管资产才自动共享。
+// 识别 .NET 运行时自带的程序集，区分运行时依赖和应用依赖。
 internal static class RuntimeAssets
 {
+    // 当前进程使用的 .NET 运行时程序集名称。
     private static readonly Lazy<HashSet<string>> Names = new(() => Read(
         AppContext.GetData("FX_DEPS_FILE") as string, AppContext.GetData("APP_CONTEXT_DEPS_FILES") as string ?? ""));
 
+    // 判断指定简单名是否属于 .NET 运行时。
     internal static bool Contains(string name) => Names.Value.Contains(name);
 
+    // 从依赖清单中找出提供核心库的运行时包，返回其中的托管程序集名称。
     internal static HashSet<string> Read(string? framework, string manifests)
     {
-        // 依赖框架运行时直接读根框架清单。独立发布没有该路径，宿主在所有平台都用分号分隔清单。
+        // 独立发布时没有单独的框架清单。宿主在所有平台都用分号分隔多个清单路径。
         string[] files = !string.IsNullOrEmpty(framework) ? [framework] : manifests.Split(';', StringSplitOptions.RemoveEmptyEntries);
         var core = typeof(object).Assembly.GetName().Name + ".dll";
         foreach (var file in files)

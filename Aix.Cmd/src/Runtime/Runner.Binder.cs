@@ -5,8 +5,7 @@ namespace Aix.Cmd.Runtime;
 
 internal static partial class CommandRunner
 {
-    // 绑参数:命令行给了就转换(数组=重复键逐个转换),没给看参数默认值,数组没给是空数组,
-    // 都没就是缺必填选项;选项表里没被任何参数认领的键是敲错了,当场报出来
+    // 将命令行选项绑定为动作实参，必要时构造选项对象。
     private static object?[] BindArguments(CommandInfo cmd, ActionInfo action, MethodInfo method,
         IEnumerable<string> tail)
     {
@@ -15,10 +14,12 @@ internal static partial class CommandRunner
         var parameters = ctor is null ? method.GetParameters() : ctor.GetParameters();
         var values = BindParameters(cmd, action, parameters, options);
 
-        // 输入全部校验通过后才执行业务构造函数。帮助页只读取它的参数声明。
+        // 所有输入通过校验后才调用选项构造函数，避免无效输入触发构造逻辑。
         return ctor is null ? values : [Unwrap(() => ctor.Invoke(values))];
     }
 
+    // 按参数声明顺序转换选项值，检查缺少的必填项和未知选项。
+    // 说明：省略选项时优先使用参数默认值，没有默认值的数组使用空数组。
     private static object?[] BindParameters(CommandInfo cmd, ActionInfo action, ParameterInfo[] parameters,
         Dictionary<string, List<string>> options)
     {
@@ -31,7 +32,7 @@ internal static partial class CommandRunner
             else if (p.HasDefaultValue)
                 args[i] = p.DefaultValue;
             else if (p.ParameterType.IsArray)
-                // 数组没给 = 空数组:值都在重复键里,没有"缺一个值"的形态
+                // 已确认参数是数组，因此一定能取得元素类型。
                 args[i] = Array.CreateInstance(p.ParameterType.GetElementType()!, 0);
             else
                 throw new CommandUsageException(
@@ -43,6 +44,8 @@ internal static partial class CommandRunner
         return args;
     }
 
+    // 按选项名归集输入值，保留重复值的顺序。
+    // 说明：只按第一个等号分隔名称和值；没有等号时值为 true。
     private static Dictionary<string, List<string>> ParseOptions(CommandInfo cmd, IEnumerable<string> tail)
     {
         const string prefix = "--";
@@ -62,15 +65,15 @@ internal static partial class CommandRunner
         return options;
     }
 
-    // 默认动作的调用路径就是命令路径；单动作命令也不需要用动作名消歧。
+    // 生成错误信息中用于定位动作的命令路径。
+    // 说明：默认动作或唯一动作不需要附加动作名。
     private static string Scope(CommandInfo cmd, ActionInfo action)
     {
         return action.Default || cmd.Actions.Count == 1 ? cmd.Path : $"{cmd.Path} {action.Name}";
     }
 
-    // 按参数类型转换;数字用不变文化解析,不跟系统区域走。转不动 = 用法错。
-    // 数组:重复键逐个转换再装袋(元素走同一套标量规则),不做任何分隔符拆分;
-    // 标量给多次 = 敲多了,按用法错报(不静默取最后一个)
+    // 将同一选项的输入值转换为参数要求的标量或数组。
+    // 注意：标量不能重复指定。数组按输入顺序逐个转换，不按分隔符拆分。
     private static object Convert(CommandInfo cmd, ParameterInfo p, IReadOnlyList<string> values)
     {
         var t = p.ParameterType;
@@ -87,11 +90,12 @@ internal static partial class CommandRunner
         return ConvertScalar(cmd, p, t, values[0]);
     }
 
+    // 将单个输入值转换为指定类型，转换失败时报告用法错误。
+    // 说明：数字格式不受系统区域设置影响。
     private static object ConvertScalar(CommandInfo cmd, ParameterInfo p, Type t, string raw)
     {
         if (t == typeof(string)) return raw;
-        // 枚举只按名字绑,大小写不敏感(与命令/动作/选项同一口径)。数字值与逗号组合
-        // (Enum.Parse 都吃)没有命令行形态,一律按敲错值报出合法值
+        // Enum.Parse 也接受数字和逗号分隔的组合，但命令行只允许单个枚举名称，不区分大小写。
         if (t.IsEnum)
         {
             var names = Enum.GetNames(t);

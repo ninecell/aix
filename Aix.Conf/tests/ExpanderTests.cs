@@ -2,8 +2,10 @@ using Xunit;
 
 namespace Aix.Conf.Tests;
 
+// 验证字符串中的变量如何取值，以及哪些美元符号应按原文保留。
 public class ExpanderTests
 {
+    // 为每个用例单独提供变量，避免依赖进程环境。
     private static Variables Vars(params (string Key, string Value)[] pairs)
     {
         return Variables.FromDictionary(pairs.ToDictionary(p => p.Key, p => p.Value));
@@ -48,6 +50,7 @@ public class ExpanderTests
     [Fact]
     public void 美元符号转义()
     {
+        // 即使 A 有值，转义后的占位符也应保留原文。
         Assert.Equal("${A}", Expander.Expand("$${A}", Vars(("A", "1"))));
     }
 

@@ -9,27 +9,28 @@ using FileOptions = Aix.Logging.Options.FileOptions;
 namespace Aix.Serilog;
 
 /// <summary>
-///     基于 Serilog 的日志输出实现：支持控制台与按天/按大小滚动文件输出，
-///     每一路输出背后都是一条先进先出的队列加一个专用写入线程，队列满时等待、不丢日志；
-///     文件写不进去时在标准错误输出报告，恢复后先补写一条丢失说明再继续写。
-///     按日志配置构造好，作为参数传给 <see cref="LoggerFactory.Config" />（Aix.Hosting 启动时做这一步），之后归 LoggerFactory 所有：
-///     随 <see cref="LoggerFactory.Dispose" /> 释放；LoggerFactory.Config 没接住（抛错）时当场释放。
+///     通过 Serilog 将日志异步写到控制台或文件，也可以同时写到两处。
+///     说明：各输出按入队顺序写入，队列满时等待。文件写入失败时向标准错误输出报告，恢复后补写丢失说明。
+///     注意：传给 <see cref="LoggerFactory.Config" /> 后由工厂负责释放。配置失败时立即释放，
+///     成功后随 <see cref="LoggerFactory.Dispose" /> 释放。
 /// </summary>
 public sealed class SerilogProvider : ILoggerProvider
 {
+    // 负责为各日志类别创建 Serilog 记录器的输出实现。
     private readonly SerilogLoggerProvider _provider;
 
+    // 按配置初始化日志输出，启用文件输出时会先写入一条启动记录。
     public SerilogProvider(ILoggerOptions options)
         : this(options, SerilogPipeline.QueueCapacity)
     {
     }
 
-    // 队列容量单独成一个构造函数：只有测试要把它调小（背压用例得先把队列写满），外面接日志按配置建就行
+    // 按指定的队列容量初始化各路日志输出。
     internal SerilogProvider(ILoggerOptions options, int queueCapacity)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        // Serilog 自己遇到问题时默认一声不吭（如释放后还有日志写进来、日志对象格式化出错），接到标准错误输出才看得见
+        // Serilog 默认不显示内部错误，重定向到标准错误输出才能发现格式化等问题。
         SelfLog.Enable(Console.Error);
 
         var file = string.IsNullOrEmpty(options.File.Path) ? null : OpenFile(options.File, options.Template);
@@ -44,6 +45,7 @@ public sealed class SerilogProvider : ILoggerProvider
         }
     }
 
+    // 返回指定类别的 Serilog 日志记录器。
     public ILogger CreateLogger(string categoryName)
     {
         return _provider.CreateLogger(categoryName);
@@ -55,6 +57,7 @@ public sealed class SerilogProvider : ILoggerProvider
         _provider.Dispose();
     }
 
+    // 返回已成功写入启动记录的文件写入器，初始化失败时释放资源并抛出异常。
     private static FileWriter OpenFile(FileOptions options, string outputTemplate)
     {
         var writer = new FileWriter(

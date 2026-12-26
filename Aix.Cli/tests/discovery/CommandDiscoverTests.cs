@@ -8,16 +8,20 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 合法夹具与执行测试共用，违约夹具只存在独立的 SampleBroken.dll；两者都分别走 metadata 与真实 Type。
+// 验证读取运行时类型和只读元数据得到相同的命令树及错误信息。
+// 说明：有效声明来自测试程序集，无效声明单独放在 SampleBroken.dll 中。
 public class CommandDiscoverTests
 {
     private static Assembly TestAsm => typeof(CommandDiscoverTests).Assembly;
 
+    // 当前测试程序集的简单名称。
     private static string TestAsmName => TestAsm.GetName().Name!;
 
+    // 包含测试程序集文件的输出目录。
     private static string TestDir => Path.GetDirectoryName(TestAsm.Location)!;
 
-    // 全部合法夹具（包括非 public 的命令）；非命令业务基类和不带注解的中间容器不应进表。
+    // 应被识别的全部命令类型，包括非公共命令。
+    // 说明：未标记为命令的基类和普通外层类不应出现在结果中。
     private static readonly Type[] Valid =
     [
         typeof(Fixtures.CmdFull), typeof(Fixtures.CmdBare), typeof(Fixtures.CmdNoDefault),
@@ -31,8 +35,8 @@ public class CommandDiscoverTests
         typeof(Fixtures.CrlfBoom), typeof(Fixtures.CmdCaseOverload), typeof(Fixtures.Startup)
     ];
 
-    // 解析池与 exe 扫描时同一个形状:部署目录里的全部 dll(测试进程里 = 测试输出目录)+ 运行时自带的全部 dll。
-    // 同名文件只留先见到的(测试输出目录在前,与运行时找程序集的先后一致);without = 从池里拿掉的 dll,造"它没部署"的场景
+    // 收集测试输出目录和运行时目录中的程序集路径，用于解析元数据依赖。
+    // 说明：同名文件优先使用测试输出目录中的副本，可用 without 排除指定文件来模拟缺少依赖。
     private static string[] Pool(string? without = null)
     {
         var files = new List<string>();
@@ -46,7 +50,8 @@ public class CommandDiscoverTests
         return [.. pool.Values];
     }
 
-    // 走 exe 扫描部署目录的同一条路:类型来自 MetadataLoadContext。返回的声明不持有类型对象,出得了这道门
+    // 只读指定程序集的元数据，返回命令声明和扫描问题。
+    // 说明：返回的声明不持有类型对象，关闭元数据上下文后仍可使用。
     private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) ScanMetadata(
         string? path = null)
     {
@@ -54,6 +59,7 @@ public class CommandDiscoverTests
         return Collect(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
     }
 
+    // 收集给定类型中的命令声明和扫描错误。
     private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Collect(
         IEnumerable<Type> types)
     {
@@ -63,19 +69,19 @@ public class CommandDiscoverTests
         return (commands, problems);
     }
 
-    // 合法夹具在收集表里的那一条
+    // 按类型全名查找有效样例对应的命令声明。
     private static CommandDeclaration Find(Type type)
     {
         return ScanMetadata().Commands[type.FullName!];
     }
 
-    // 合法夹具建好的根表(子命令住父节点的 Children 里,不在根表里)
+    // 根据测试程序集中的有效声明构建命令树并返回根命令表。
     private static Dictionary<string, CommandInfo> Roots()
     {
         return CommandDiscover.BuildTree(ScanMetadata().Commands);
     }
 
-    // 整棵树摊平成行(根按名字序,子命令跟在父后面),每行 = 路径/类/程序集/描述/是否开放扩展/动作表:两份产出逐行比
+    // 按根命令名称排序，将命令树逐行展开，便于比较两次扫描的结果。
     private static List<string> Dump(Dictionary<string, CommandInfo> roots)
     {
         var lines = new List<string>();
@@ -84,6 +90,7 @@ public class CommandDiscoverTests
         return lines;
     }
 
+    // 依次记录当前命令及其子命令的路径、声明信息、动作和选项。
     private static void DumpNode(CommandInfo cmd, List<string> lines)
     {
         var actions = string.Join("; ", cmd.Actions.Select(a =>
@@ -94,7 +101,7 @@ public class CommandDiscoverTests
         foreach (var sub in cmd.Children) DumpNode(sub, lines);
     }
 
-    // 沿父链找 Command(真实 Type,可以直接比)
+    // 根据运行时类型判断是否直接或间接继承 Command。
     private static bool InheritsCommand(Type type)
     {
         for (var t = type.BaseType; t is not null; t = t.BaseType)
@@ -108,7 +115,6 @@ public class CommandDiscoverTests
     {
         var (commands, problems) = ScanMetadata();
 
-        // 进表的恰好是合法夹具,键 = 类全名
         Assert.Equal(
             Valid.Select(t => t.FullName!).OrderBy(n => n, StringComparer.Ordinal),
             commands.Keys.OrderBy(n => n, StringComparer.Ordinal));
@@ -117,7 +123,7 @@ public class CommandDiscoverTests
         var broken = ScanMetadata(BrokenSample.DllPath);
         Assert.Equal(["SampleBroken.RootA", "SampleBroken.RootA+RootB"],
             broken.Commands.Keys.Order(StringComparer.Ordinal));
-        // 每个违约夹具恰好一条,全文对得上:坏类不耽误别的类进表
+        // 无效声明各产生一条问题，不应影响其他类型的收集。
         Assert.Equal(
             BrokenSample.Contracts.Values.Order(StringComparer.Ordinal),
             broken.Problems.Order(StringComparer.Ordinal));
@@ -130,7 +136,7 @@ public class CommandDiscoverTests
         Assert.Equal("start-demo", cmd.Name);
         Assert.Equal("演示命令", cmd.Desc);
         Assert.Equal(typeof(Fixtures.CmdFull).FullName, cmd.Classname);
-        // 所在程序集记简单名,不记文件路径:同一条命令换个路径写法仍是同一条(见 命令身份_…)
+        // 程序集简单名称不随文件位置变化，命令信息不应包含文件路径。
         Assert.Equal(TestAsmName, cmd.AsmName);
     }
 
@@ -138,7 +144,6 @@ public class CommandDiscoverTests
     public void 扫描_动作来自方法_参数即选项()
     {
         var cmd = Find(typeof(Fixtures.CmdFull));
-        // 动作名=C# 方法名,按名字排序;[Action(Default = true)] 标记默认动作
         Assert.Equal(
             [("Boom", false), ("BoomLines", false), ("Kickoff", false), ("Run", true)],
             cmd.Actions.Select(a => (a.Name, a.Default)));
@@ -146,9 +151,7 @@ public class CommandDiscoverTests
         var run = cmd.Actions.Single(a => a.Name == "Run");
         Assert.False(run.Raw);
         Assert.Equal("默认动作", run.Desc);
-        // 参数即选项:名字/类型来自参数声明,描述来自 [Desc],没写补 "";
-        // Required=没有默认值,Default=默认值的字符串形式(bool 小写);
-        // 参数在扫描侧按名字排序:声明序 node/port/debug,出来是 debug/node/port
+        // 参数声明顺序为 node、port、debug，帮助信息应按选项名排序，并保留说明和默认值。
         Assert.Equal(
             [
                 ("debug", "", "bool", false, "false"),
@@ -157,7 +160,7 @@ public class CommandDiscoverTests
             ],
             run.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required, a.Default)));
 
-        // kickoff 的 userid 没有默认值:必填
+        // userid 是没有默认值的标量，因此必须指定。
         var userid = Assert.Single(cmd.Actions.Single(a => a.Name == "Kickoff").Args);
         Assert.True(userid.Required);
         Assert.Equal("", userid.Default);
@@ -215,11 +218,11 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_静态类不带动作可当分组容器()
     {
-        // static class 在 IL 里就是抽象的:不带动作的节点永不实例化,不需要构造函数,照常登记
+        // 静态分组无需创建实例，缺少实例构造函数不应阻止登记。
         var cmd = Find(typeof(Fixtures.Group));
         Assert.Equal(typeof(Fixtures.Group).FullName, cmd.Classname);
         Assert.Empty(cmd.Actions);
-        // 嵌套的子命令各自是一条,父类型记的是容器
+        // 嵌套子命令应独立登记，并记录外层命令的类型。
         Assert.Equal(typeof(Fixtures.Group).FullName,
             Find(typeof(Fixtures.Group.LeafA)).ParentType);
     }
@@ -228,10 +231,9 @@ public class CommandDiscoverTests
     public void 扫描_嵌套子命令挂到外层命令下()
     {
         var group = Roots()["group-demo"];
-        // 子命令按名字排序;嵌套来的、Parent 来的、两条来路都给的混在同一棵子树里不分先后
+        // 无论父命令由嵌套、Parent 还是两者同时指定，子命令都应按名称统一排序。
         Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Children.Select(s => s.Name));
         Assert.Equal(typeof(Fixtures.Group.LeafA).FullName, group.Children[0].Classname);
-        // 完整路径:根节点等于自己,子节点是"父路径 + 空格 + 自己"
         Assert.Equal("group-demo", group.Path);
         Assert.Equal("group-demo leaf-a", group.Children[0].Path);
     }
@@ -239,7 +241,7 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_Parent把类挂到别处声明的树下()
     {
-        // Parented 类不住在 Group 身体里(跨 dll 挂树的等价姿势),不该出现在根表
+        // Parented 未嵌套在 Group 中，但指定了 Parent，因此不应出现在根命令表中。
         var roots = Roots();
         Assert.DoesNotContain("parented", roots.Keys);
         var parented = roots["group-demo"].Children.Single(s => s.Name == "parented");
@@ -274,7 +276,7 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_数组参数与标量同规进选项表()
     {
-        // 数组与标量一样进 Args 当选项,值走重复键(--words=a --words=b);没给就是空数组,天然可选(Required 恒 false)
+        // 数组选项可以省略，也可以重复指定以提供多个值。
         var action = Assert.Single(Find(typeof(Fixtures.CmdWords)).Actions);
         Assert.Equal(
             [
@@ -282,7 +284,6 @@ public class CommandDiscoverTests
                 ("words", "剩余词", "string[]", false)
             ],
             action.Args.Select(a => (a.Name, a.Desc, a.Type, a.Required)));
-        // 只有数组标 repeatable(用法页给 optional, repeatable)
         Assert.Equal([false, true], action.Args.Select(a => a.Repeatable));
     }
 
@@ -290,20 +291,19 @@ public class CommandDiscoverTests
     public void 扫描_enum与long_double参数进信息表()
     {
         var args = Find(typeof(Fixtures.CmdTypes)).Actions.Single(a => a.Name == "Run").Args;
-        // 枚举的 Type 一栏直接列合法值;默认值按名字回填(不吐底子类型的数字)
+        // 枚举默认值有对应名称时，应显示名称而不是数值。
         var mode = args.Single(p => p.Name == "mode");
         Assert.Equal("Debug|Release", mode.Type);
         Assert.Equal("Release", mode.Default);
         Assert.Equal("long", args.Single(p => p.Name == "count").Type);
         Assert.Equal("double", args.Single(p => p.Name == "ratio").Type);
-        // 数组的 Type 一栏是"元素展示名[]":值走重复键(--ids=1 --ids=2)
         Assert.Equal("int[]", args.Single(p => p.Name == "ids").Type);
     }
 
     [Fact]
     public void 扫描_Extensible读自注解_默认开放()
     {
-        // 没写 = 默认开放;group-demo 写了 Extensible = false(同 dll 的 parented 照样挂得上)
+        // group-demo 禁止跨程序集扩展，但仍可接受同一程序集中的子命令。
         Assert.True(Find(typeof(Fixtures.CmdFull)).Extensible);
         Assert.False(Find(typeof(Fixtures.Group)).Extensible);
         Assert.Equal(["leaf-a", "leaf-b", "parented"], Roots()["group-demo"].Children.Select(s => s.Name));
@@ -312,7 +312,7 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_嵌套在不带注解的普通类里_越过它找带注解的外层()
     {
-        // 中间那层只是代码组织,不是命令:叶子挂到最外层的命令下,路径隔过它
+        // 普通外层类不是命令，不应出现在子命令路径中。
         var outer = Roots()["svc-demo"];
         Assert.Equal(typeof(Fixtures.Svc).FullName, outer.Classname);
         var leaf = Assert.Single(outer.Children);
@@ -323,7 +323,6 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_嵌套与Parent指向同一个类_不算打架()
     {
-        // 两条来路都给、指向同一个类 = 一致;记下的父类型就是它,挂进树里与别的子命令一样
         Assert.Equal(typeof(Fixtures.Group).FullName, Find(typeof(Fixtures.Group.LeafB)).ParentType);
         Assert.Equal("group-demo leaf-b", Roots()["group-demo"].Children.Single(s => s.Name == "leaf-b").Path);
     }
@@ -331,7 +330,6 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_隔了一跳的业务基类也算继承Command()
     {
-        // CmdShape 继承业务基类(它再继承 Command):沿父链找得到就是命令,不要求直接继承
         Assert.Equal(typeof(Fixtures.CmdShape).FullName, Find(typeof(Fixtures.CmdShape)).Classname);
     }
 
@@ -341,20 +339,20 @@ public class CommandDiscoverTests
         var args = Find(typeof(Fixtures.CmdShape)).Actions.Single().Args;
         Assert.Equal(["colors", "features", "flag", "ratio"], args.Select(a => a.Name));
 
-        // 枚举数组的 Type 一栏 = 元素合法值 + [];数组没有默认值一栏
         Assert.Equal(("Red|Blue[]", "", true), (args[0].Type, args[0].Default, args[0].Repeatable));
-        // 枚举的合法值按底层值排(None=0, Fast=1, Safe=2,恰好也是声明顺序);flags 组合的默认值换不回名字,退回数字
+        // 枚举按数值顺序列出名称；组合默认值没有对应的名称时显示数字。
         Assert.Equal(("None|Fast|Safe", false, "3"), (args[1].Type, args[1].Required, args[1].Default));
         Assert.Equal(("bool", false, "true"), (args[2].Type, args[2].Required, args[2].Default));
-        // 默认值为 null:可选,默认值一栏空
+        // 默认值为 null 时选项可省略，帮助中不显示默认值。
         var note = Find(typeof(Fixtures.Nulls)).Actions.Single().Args.Single(a => a.Name == "note");
         Assert.Equal(("string", false, ""), (note.Type, note.Required, note.Default));
         Assert.Equal(("float", false, "0.5"), (args[3].Type, args[3].Required, args[3].Default));
     }
 
+    // 在可卸载的上下文中检查无效命令样例，检查结束后请求卸载。
     private static void WithBrokenAssembly(Action<Assembly> check)
     {
-        // 仅按需装进可卸载上下文，共用 Default 中的 Aix.Cmd，不污染后续 CLI 启动。
+        // 复用默认上下文中的 Aix.Cmd，避免为测试样例加载另一套命令类型。
         var context = new AssemblyLoadContext("CommandDiscoverTests.SampleBroken", true);
         try
         {
@@ -373,10 +371,9 @@ public class CommandDiscoverTests
         WithBrokenAssembly(AssertSameScan);
     }
 
+    // 比较同一程序集的运行时类型与元数据扫描结果，包括错误、命令名称和树中各项说明。
     private static void AssertSameScan(Assembly assembly)
     {
-        // exe 自己 dll 里的命令走真实 Type,部署目录里的命令走 metadata:两条路读同一个 dll,产出必须一样,
-        // 不然同一个命令在树里就是两套形状
         var (realCommands, realProblems) = Collect(assembly.GetTypes());
         var (metaCommands, metaProblems) = ScanMetadata(assembly.Location);
 
@@ -384,15 +381,14 @@ public class CommandDiscoverTests
             realProblems.OrderBy(p => p, StringComparer.Ordinal));
         Assert.Equal(metaCommands.Keys.OrderBy(k => k, StringComparer.Ordinal),
             realCommands.Keys.OrderBy(k => k, StringComparer.Ordinal));
-        // CommandInfo 是引用语义(Equals 比的是身份三件,不比正文):两份产出摊平成行逐行比
+        // CommandInfo.Equals 不比较说明或动作，需展开命令树才能发现这些差异。
         Assert.Equal(Dump(CommandDiscover.BuildTree(metaCommands)), Dump(CommandDiscover.BuildTree(realCommands)));
     }
 
     [Fact]
     public void 扫描_同一个类全名进了两次_记一条问题()
     {
-        // 收集表跨程序集共用:一个类全名只能有一条,再出现只能来自另一个程序集(两份 dll 里写了同一个类)——
-        // 记一条问题,留下的是先到的那条。素材只有这一份测试 dll,所以句子两头是同一个程序集名
+        // 用同一测试程序集重复收集一个类，错误中两处程序集名应相同，先收集的声明应保留。
         var first = ScanMetadata().Commands[typeof(Fixtures.CmdFull).FullName!];
         var commands = new Dictionary<string, CommandDeclaration> { [first.Classname] = first };
         var problems = new List<string>();
@@ -413,16 +409,17 @@ public class CommandDiscoverTests
         WithBrokenAssembly(AssertMissingReference);
     }
 
+    // 模拟缺少 Aix.Cmd，核对每个受影响类型及其所在程序集的错误信息。
     private static void AssertMissingReference(Assembly assembly)
     {
-        // 用 MLC 自己的 FileNotFoundException 作行尾：既保留全文比对，也不假定机器的 UI 语言。
+        // 使用实际抛出的文件缺失消息进行全文比较，避免依赖操作系统的显示语言。
         var dependency = assembly.GetReferencedAssemblies().Single(a => a.Name == "Aix.Cmd");
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool("Aix.Cmd.dll")));
         var missing = Assert.Throws<FileNotFoundException>(() => mlc.LoadFromAssemblyName(dependency));
         var (commands, problems) = Collect(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
         Assert.Empty(commands);
 
-        // 读取命令特性或解析基类需要 Aix.Cmd 的类型各报一行（包括没有标注特性的派生上下文）。
+        // 读取特性或基类时都可能需要 Aix.Cmd，包括未标记特性的派生上下文。
         var expected = assembly.GetTypes()
             .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t) ||
                         t.IsSubclassOf(typeof(CommandContext)))
@@ -434,14 +431,13 @@ public class CommandDiscoverTests
     [Fact]
     public void 命令身份_名字类名程序集相同即同一条()
     {
-        // 命令身份 = 名字 + 类名 + 所在程序集,不比文件路径(信息里也不记路径):换个路径写法还是同一条;
-        // 描述不是身份
+        // 说明文字不是命令标识的一部分，修改它不影响相等性。
         var a = new CommandInfo("demo", "Ns.A", "", []) { AsmName = "aix" };
         var b = new CommandInfo("demo", "Ns.A", "描述不同也不算", []) { AsmName = "aix" };
         Assert.Equal(a, b);
         Assert.Equal(a.GetHashCode(), b.GetHashCode());
 
-        // 别的程序集里同名同类的是另一条(登记根命令时按重名报错,见 CommandDiscover.Merge);名字、类名同理
+        // 修改命令名、类全名或程序集简单名称中的任意一项，结果都应不相等。
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.A", "", []) { AsmName = "other" });
         Assert.NotEqual(a, new CommandInfo("demo2", "Ns.A", "", []) { AsmName = "aix" });
         Assert.NotEqual(a, new CommandInfo("demo", "Ns.B", "", []) { AsmName = "aix" });
@@ -450,13 +446,13 @@ public class CommandDiscoverTests
     [Fact]
     public void 解析_违反契约的命令抛ContractException_句子与扫描记下的同一条()
     {
-        // Resolve 自己抛的(aix.dll 里的命令走这条路,异常直接冒到入口收口);
-        // Scan 只是接住同一个异常、把同一句话记进问题单子
+        // 单独解析类型时抛出的错误与批量扫描记录的问题应使用同一条消息。
         WithBrokenAssembly(AssertContracts);
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
         AssertContracts(mlc.LoadFromAssemblyPath(BrokenSample.DllPath));
     }
 
+    // 逐个解析无效样例，按类全名核对命令声明错误。
     private static void AssertContracts(Assembly assembly)
     {
         foreach (var (name, problem) in BrokenSample.Contracts)

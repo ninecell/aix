@@ -1,14 +1,14 @@
-// 跟踪可能在调用结束后继续执行的工作和资源，
-// 区分需要核查的入口与已经失管的工作。
+// 列出换版时对后台任务、回调和资源的管理要求。
+// 说明：可能跨版运行的工作需要核查，确认无人能接管或等待时才禁止交接。
 
 namespace Aix.Hot;
 
 public static partial class Rules
 {
-    // 管理-01：Task.Run 启动的任务可能在调用者返回后继续运行。
-    // 换版时若任务还没结束，旧代码可能继续修改共享数据，也可能阻止旧程序集卸载。
-    // 短期任务应等待完成；长期任务要明确由谁跟踪、停止并确认退出。
-    // 仅凭 Task.Run 调用无法判断任务是否已受管理，因此只提示检查。
+    // 管理-01：提醒核实 Task.Run 启动的任务由谁管理。
+    // 注意：调用者返回后，任务仍可能修改共享数据或阻止旧程序集卸载。
+    // 说明：短期任务应等待完成；长期任务要明确由谁跟踪、停止并确认退出。
+    // 仅凭 Task.Run 引用无法判断任务是否已受管理，因此只提示核查。
     internal static readonly Rule TaskRun = new(
         Id: "AIX_HOT_TASK_RUN",
         Title: "Direct Task.Run reference",
@@ -17,8 +17,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Compile);
 
-    // 管理-01：丢弃任务、async void、线程池回调或独立线程都可能让调用者先返回，旧版工作仍在继续。
-    // 核对谁启动、属于哪一版、由谁等待或接管。已由 TaskRun 提示的同一入口不重复提示。
+    // 管理-01：对可能在调用者返回后继续执行的工作，应明确启动者、所属版本和接管者。
+    // 说明：丢弃任务、使用 async void、线程池回调或独立线程都可能让工作继续。TaskRun 已提示的入口不应重复提示。
     internal static readonly Rule DetachedWork = new(
         Id: "AIX_HOT_DETACHED_WORK",
         Title: "Work may outlive its caller",
@@ -27,8 +27,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Compile);
 
-    // 管理-01：已确认工作可跨过切换继续运行，却没人能等它结束或接手，框架无法确认最后一次旧写入。
-    // 不允许在这种情况下交接；让调用链等待完成，或由能确认退出的所有者接管。
+    // 管理-01：禁止在旧工作可能跨版运行且无人等待或接管时交接。
+    // 说明：调用方应等待工作完成，或将它交给能确认任务退出的模块，避免旧工作继续写入。
     internal static readonly Rule UnownedWork = new(
         Id: "AIX_HOT_UNOWNED_WORK",
         Title: "Untracked work can cross the reload boundary",
@@ -37,8 +37,8 @@ public static partial class Rules
         Severity: Severity.Forbidden,
         Stages: Stage.Runtime | Stage.PreReload | Stage.Reload);
 
-    // 管理-02：事件、取消回调、定时器和工厂可能由别的模块长期持有，静态委托也会引用旧代码。
-    // 保存本次登记的身份，先停止再次调度，再等已开始的调用结束。不能按同名项误删新版登记。
+    // 管理-02：应跟踪每次回调登记，以便停用时准确撤销并等已开始的调用结束。
+    // 注意：事件、定时器和工厂可能长期持有旧代码，即使是静态委托也一样。不能按名称误删新版登记。
     internal static readonly Rule CallbackRegistration = new(
         Id: "AIX_HOT_CALLBACK_REGISTRATION",
         Title: "Callback retained outside its owner",
@@ -47,8 +47,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Compile | Stage.Runtime);
 
-    // 管理-03：连接、文件、数据库会话和原生句柄的外层对象变了，底层资源可能还是同一个。
-    // 明确谁负责读写和最终释放，分别管理正在执行的操作与只在内存里的进度。
+    // 管理-03：应明确谁负责底层资源的读写和释放，分别跟踪进行中的操作和缓冲数据。
+    // 注意：连接、文件、数据库会话和原生句柄的外层对象变了，底层资源可能还是同一个。
     internal static readonly Rule ResourceOwnership = new(
         Id: "AIX_HOT_RESOURCE_OWNERSHIP",
         Title: "Resource ownership needs verification",
@@ -57,8 +57,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Runtime | Stage.PreReload);
 
-    // 管理-04：对象池、依赖注入容器、序列化库和原生组件可能在模块外保存工厂、类型、借出对象或回调。
-    // 核对实际组件版本和首次使用后的行为，确认能撤销登记、收回借用并在最后一次调用后解除引用。
+    // 管理-04：应核实外部组件能否释放缓存的类型、工厂、借出对象和回调。
+    // 注意：对象池、依赖注入容器和序列化库等可能在首次使用后才持有引用。需按实际版本确认能否在最后一次调用后清理。
     internal static readonly Rule ExternalRetention = new(
         Id: "AIX_HOT_EXTERNAL_RETENTION",
         Title: "External component may retain version-specific objects",
@@ -67,8 +67,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Runtime | Stage.PreReload);
 
-    // 管理-04：已确认组件版本不支持本次必需的停止、注销或释放操作，直接换版会留下旧调用。
-    // 改用支持这些操作的组件或集成方式，否则拒绝依赖此能力的换版。
+    // 管理-04：组件不支持必要的停止、注销或释放操作时，禁止依赖这些能力换版。
+    // 说明：应更换组件或调整接入方式，防止切换后仍调用旧代码或占用资源。
     internal static readonly Rule UnsupportedComponent = new(
         Id: "AIX_HOT_UNSUPPORTED_COMPONENT",
         Title: "Component lacks required reload support",

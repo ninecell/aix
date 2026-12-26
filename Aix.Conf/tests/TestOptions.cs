@@ -1,12 +1,13 @@
 namespace Aix.Conf.Tests;
 
+// 用来验证配置中的小写名称能否匹配枚举成员。
 public enum NodeType
 {
     Game,
     Battle
 }
 
-/// <summary>node 段的读取类型。</summary>
+/// <summary>把 [node] 读成对象，验证名称、端口和枚举等属性的类型转换。</summary>
 public sealed record NodeOptions
 {
     public string Name { get; init; } = "";
@@ -51,7 +52,7 @@ public sealed record ExtraOptions : Section
     public string Name { get; init; } = "";
 }
 
-/// <summary>Validate/Sample 的测试段：带 Item 注解，含数组、内嵌字典和值类型必填。</summary>
+/// <summary>用同一组属性验证必填校验和样本输出，覆盖数组、字典及标为必填的数值。</summary>
 public sealed record TemplateOptions : Section
 {
     public override string SectionName => "tpl";
@@ -68,32 +69,32 @@ public sealed record TemplateOptions : Section
     [Item("节点类型")]
     public NodeType Type { get; init; } = NodeType.Game;
 
-    [Item("连接数", Required = true)] // 值类型：标了必填也不查
+    [Item("连接数", Required = true)] // 样本中要标明必填，但校验时 0 也算有值。
     public int Connections { get; init; } = 8;
 
     [Item("标签")]
     public string[] Tags { get; init; } = ["a", "b"];
 
     [Item("备注")]
-    public string Note { get; init; } = "a\"b\\c\td"; // 默认值带特殊字符，样本里须转义成合法 toml
+    public string Note { get; init; } = "a\"b\\c\td"; // 引号、反斜杠和制表符在样本中都需要转义。
 
     [Item("集群表")]
     public Dictionary<string, string> Cluster { get; init; } = new()
     {
         ["game"] = "10.0.0.1",
-        ["db.server"] = "10.0.0.2", // 键带特殊字符，样本里应加引号
+        ["db.server"] = "10.0.0.2", // 给键加引号，避免点被解析为层级分隔符。
     };
 
     public string Hidden { get; init; } = "h"; // 没标 Item 也进样本，只是没注释
 }
 
-/// <summary>只有带参构造的段：测 Sample 造不出声明默认值时的退路。</summary>
+/// <summary>模拟没有无参构造函数的配置段，验证样本能否改用现有实例的值。</summary>
 public sealed record NoDefaultOptions(string Label) : Section
 {
     public override string SectionName => "nodefault";
 }
 
-/// <summary>多行 Desc 的段：换行逐行变 # 注释，空行只出一个 #，不能让换行裸进 toml。</summary>
+/// <summary>用含空行的多行说明验证样本中的每一行都带有注释标记。</summary>
 public sealed record MultilineOptions : Section
 {
     public override string SectionName => "multiline";
@@ -106,7 +107,7 @@ public sealed record MultilineOptions : Section
     public string Name { get; init; } = "v";
 }
 
-/// <summary>Desc 显式带 \r\n 转义的段：raw string 夹具的行尾随源文件检出行尾变（LF 平台测不到归一），这把归一锁死。</summary>
+/// <summary>显式指定 \r\n，让换行处理测试不受源文件检出时的换行格式影响。</summary>
 public sealed record CrlfOptions : Section
 {
     public override string SectionName => "crlf";
@@ -115,13 +116,13 @@ public sealed record CrlfOptions : Section
     public string Name { get; init; } = "v";
 }
 
-/// <summary>标量类型全族的段：char/Guid/日期时间族/TimeSpan/浮点在 FormatValue 里各有分支（日期族不加引号会掉进 IFormattable 出裸串），这里兜住。</summary>
+/// <summary>用多种标量默认值检查样本中的引号、日期时间格式和数值表示。</summary>
 public sealed record ScalarOptions : Section
 {
     public override string SectionName => "scalar";
 
     public char Letter { get; init; } = 'A';
-    public bool Flag { get; init; } // false 走 FormatValue 的 bool 分支（true 已由 Hosting 装回间接锁住）
+    public bool Flag { get; init; } // 确认 false 在样本中写成小写且不带引号。
     public Guid Id { get; init; } = new("0123456789abcdef0123456789abcdef");
     public DateTime Moment { get; init; } = new(2026, 11, 7, 9, 30, 5, DateTimeKind.Utc);
     public DateTimeOffset Shifted { get; init; } = new(2026, 11, 7, 9, 30, 5, TimeSpan.FromHours(8));
@@ -133,17 +134,17 @@ public sealed record ScalarOptions : Section
     public long Big { get; init; } = 9_000_000_000L;
 }
 
-/// <summary>样本侧输出规则的段：null 默认值不进样本、元素复杂的数组整个跳过、空数组出 []。</summary>
+/// <summary>对比空值、空数组和对象数组，检查哪些配置项应保留在样本中。</summary>
 public sealed record SkipOptions : Section
 {
     public override string SectionName => "skip";
 
-    public string? Absent { get; init; } // toml 没有 null：整行不进样本
-    public string[] Tags { get; init; } = []; // 空数组装得下一行，出 []
-    public NodeOptions[] Nodes { get; init; } = [new() { Name = "n1" }]; // 元素是对象装不进一行，整键跳过
+    public string? Absent { get; init; } // TOML 不支持 null，应略去此项。
+    public string[] Tags { get; init; } = []; // 空数组可以写成 []。
+    public NodeOptions[] Nodes { get; init; } = [new() { Name = "n1" }]; // 不支持内联的对象数组应整项略去。
 }
 
-/// <summary>无参构造自己抛的段：与 NoDefaultOptions 凑成一对，锁住 Build 取声明默认值的两条构造退路。</summary>
+/// <summary>模拟无参构造函数存在但调用失败的配置段，验证样本仍能使用现有实例的值。</summary>
 public sealed record ThrowingOptions(string Label) : Section
 {
     public override string SectionName => "throwing";

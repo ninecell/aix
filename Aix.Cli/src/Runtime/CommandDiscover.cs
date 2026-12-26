@@ -4,19 +4,26 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Runtime;
 
-// 一个类型自己声明的命令信息。父类型用类全名记录，不引用类型对象，也不持有建树状态。
+// 记录单个类型声明的命令及其动作。
+// 说明：用类全名表示父命令，不保留类型对象或构建命令树时的临时状态。
 internal sealed record CommandDeclaration(string Name, string Classname, string Desc, IReadOnlyList<ActionInfo> Actions)
 {
+    // 父命令的类全名，根命令为 null。
     internal string? ParentType { get; init; }
+    // 声明该命令的程序集简单名称。
     internal string AsmName { get; init; } = "";
+    // 是否允许其他程序集为此命令添加直接子命令。
     internal bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
+    // 是否由默认动作转发子命令及其参数。
     internal bool ForwardChildren { get; init; }
 }
 
-// 从类型声明构建命令树。扫描完成后只保留命令描述，不持有业务类型。
+// 从程序集中的命令声明构建命令树。
+// 说明：扫描完成后只保留命令描述，不持有命令类型。
 internal static partial class CommandDiscover
 {
-    // 只从本次扫描通过的程序集里发现命令。全部检查通过后才发布，避免留下半张命令表。
+    // 扫描指定程序集中的命令，与内置命令合并后发布命令表。
+    // 注意：全部检查通过后才替换已发布的命令表。
     internal static CommandCatalog Scan(Assemblies assemblies)
     {
         var problems = new List<string>();
@@ -34,7 +41,7 @@ internal static partial class CommandDiscover
         return Commands.Publish(roots, assemblies.Id);
     }
 
-    // 内置命令直接从正在运行的 aix 中取得，和扫描到的命令使用同一套建树规则。
+    // 从当前运行的 aix 程序集构建内置命令树。
     private static Dictionary<string, CommandInfo> BuiltinCommands()
     {
         var commands = new Dictionary<string, CommandDeclaration>();
@@ -45,8 +52,8 @@ internal static partial class CommandDiscover
         return BuildTree(commands);
     }
 
-    // 先按类全名收集命令声明。父子命令可能分属不同程序集，等收集完才能建树。
-    // 遇到错误时记录原因并继续检查，最后一次报告所有问题。
+    // 按类全名收集命令声明，并记录各类型的扫描错误。
+    // 说明：父子命令可能分属不同程序集，须等所有类型检查完毕后再构建命令树。
     internal static void Collect(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands,
         List<string> problems)
     {
@@ -64,7 +71,7 @@ internal static partial class CommandDiscover
             }
             catch (Exception e)
             {
-                // 缺失的依赖可能在读取基类或注解时才暴露，错误里要带上出错的类型和程序集。
+                // 读取基类或特性时才可能发现依赖缺失，提示中需保留类型名和程序集名。
                 problems.Add(
                     $"cannot read type '{type.FullName}' of '{type.Assembly.GetName().Name}': {e.Message}");
                 continue;

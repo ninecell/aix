@@ -4,11 +4,11 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 用法页文本:程序名由调用方给
+// 验证不同命令和动作的用法页准确显示调用路径、选项和说明。
 public class UsageTests
 {
-    // 把测试 dll 里的夹具全部解析、建树(真实 Type 就够:这里只验文本拼法),取指定类的那个节点——可以是子命令,
-    // 所以要整棵树一起建
+    // 根据声明类型查找测试命令在命令树中的节点。
+    // 说明：目标也可能是子命令，必须先构建完整的树才能得到正确的路径。
     private static CommandInfo Node(Type type)
     {
         var commands = new Dictionary<string, CommandDeclaration>();
@@ -19,6 +19,7 @@ public class UsageTests
             .Single(c => c.Classname == type.FullName);
     }
 
+    // 依次枚举当前命令及其全部后代命令。
     private static IEnumerable<CommandInfo> SelfAndSubs(CommandInfo cmd)
     {
         yield return cmd;
@@ -36,15 +37,14 @@ public class UsageTests
         Assert.Contains("Options for 'mytool start-demo Kickoff':", page);
         Assert.DoesNotContain("Run", page);
 
-        // 换个程序名只是换了一个词，包括默认动作和具名动作的选项节头。
+        // 替换程序名时，默认动作和具名动作的选项标题也应使用新名称。
         Assert.Equal(page.Replace("mytool", "aix"), Usage.Build(cmd, "aix"));
     }
 
     [Fact]
     public void 整页_单默认动作命令不列动作节()
     {
-        // 整条命令就是单个默认动作:动作词永远不用敲,Usage 行不占位、不列 Actions;
-        // 命令没写 Desc 拿动作的 Desc 顶上;列宽 = 最宽选项名 + 两格,必填/可重复的尾注都在
+        // 命令未写说明时，唯一默认动作的说明应作为摘要，选项仍需区分必填和可重复。
         Assert.Equal(
             [
                 "Usage: mytool words-demo [options]",
@@ -74,12 +74,12 @@ public class UsageTests
     [Fact]
     public void 整页_Usage行按节点形状落下个词()
     {
-        // 没有默认动作的叶子只能选具名动作；纯分组只能下钻。
+        // 没有默认动作的叶子命令必须指定动作名，纯分组则必须指定子命令。
         Assert.StartsWith("Usage: a no-default <action> [options]",
             Usage.Build(Node(typeof(Fixtures.CmdNoDefault)), "a"));
         Assert.StartsWith("Usage: a group-demo <sub command> ...",
             Usage.Build(Node(typeof(Fixtures.Group)), "a"));
-        // 默认动作不占一个路径词；这一级除了命令本身只可选子命令。
+        // 默认动作不需要方法名，因此此处只有子命令需要额外的路径段。
         Assert.Equal(
             [
                 "Usage: a mixed-demo [options]",
@@ -92,7 +92,6 @@ public class UsageTests
             ],
             Usage.Build(Node(typeof(Fixtures.Mixed)), "a").Split(Environment.NewLine));
 
-        // 分组节点有子命令一节;纯分组(不带动作)没有 Actions 节
         var group = Usage.Build(Node(typeof(Fixtures.Group)), "a");
         Assert.Contains("Sub Commands:", group);
         Assert.DoesNotContain("Actions:", group);
@@ -166,7 +165,7 @@ public class UsageTests
         var cmd = Node(typeof(Fixtures.CmdFull));
         var page = Usage.Build(cmd, cmd.Actions.Single(a => a.Name == "Kickoff"), "mytool");
 
-        // Usage 行直接落到动作;选项节头不带 "for ..." 前缀
+        // 单个动作的用法页无需在选项标题中重复动作路径。
         Assert.StartsWith("Usage: mytool start-demo Kickoff [options]", page);
         Assert.Contains("踢人下线", page);
         Assert.Contains("Options:", page);
@@ -184,8 +183,7 @@ public class UsageTests
     [Fact]
     public void 整页_单个非默认动作的命令_Usage行落动作_选项节头不带动作名()
     {
-        // 只有一个动作又不是默认:动作词要敲,Usage 行落 <action>;动作节照列;
-        // 选项只有一份、没有可消歧的对象,节头不带动作名(与 sole 同一规则);没写 Desc 的选项右列从" (类型"起
+        // 唯一的非默认动作仍须指定动作名，但只有一组选项，标题中无需再写动作名。
         Assert.Equal(
             [
                 "Usage: mytool solo-demo <action> [options]",
@@ -203,21 +201,20 @@ public class UsageTests
     [Fact]
     public void 整页_没有描述就不出描述行()
     {
-        // 命令与动作都没写 Desc:Usage 行之后直接结束,不留空行
         Assert.Equal("Usage: mytool bare [options]", Usage.Build(Node(typeof(Fixtures.CmdBare)), "mytool"));
     }
 
     [Fact]
     public void 整页_选项默认值为null标optional_没有描述的选项右列以空格开头()
     {
-        // 列宽 = 最宽的 --features(10 列) + 两格；描述为空时右列还有一个前导空格。
+        // 最长选项名 --features 占十列，列间再留两格。说明为空时，类型前仍有一个空格。
         var page = Usage.Build(Node(typeof(Fixtures.CmdShape)), "mytool");
         Assert.Contains("  --colors     (Red|Blue[], optional, repeatable)", page);
         Assert.Contains("  --features   (None|Fast|Safe, default: 3)", page);
         Assert.Contains("  --flag      开关 (bool, default: true)", page);
         Assert.Contains("  --ratio     比例 (float, default: 0.5)", page);
 
-        // 默认值为 null 的标量标 optional，不写 default。
+        // 默认值为 null 的标量应标为可选，不显示默认值。
         var nulls = Usage.Build(Node(typeof(Fixtures.Nulls)), "mytool");
         Assert.Contains("  --note  备注 (string, optional)", nulls);
     }

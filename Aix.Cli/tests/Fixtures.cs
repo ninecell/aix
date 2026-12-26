@@ -3,11 +3,11 @@ using Aix.Cmd;
 
 namespace Aix.Cli.Tests;
 
-// 夹具:只活在测试 dll 里的样例命令。aix 启动时扫 exe 旁目录(测试进程里 = 测试输出目录)把它们发现出来,
-// 扫描 + 执行两用,须 public 可构造;动作方法体写得能在输出里认出来,测试按 stdout 断言。
-// 违约命令夹具与本工程隔离，否则正常命令也会在部署扫描时报错
+// 提供命令扫描和执行测试共用的有效命令样例。
+// 说明：各动作通过输出和退出码区分执行结果。无效声明放在独立的样例程序集中，以免阻止正常启动。
 public static class Fixtures
 {
+    // 提供带默认参数的动作、必填选项和抛出异常的动作。
     [Command("start-demo", Desc = "演示命令")]
     public sealed class CmdFull(CommandContext ctx) : Command(ctx)
     {
@@ -25,14 +25,14 @@ public static class Fixtures
             return Task.FromResult(0);
         }
 
-        // 演示运行错:动作执行中抛异常,由入口(Aix.Main)兜底收口
+        // 抛出单行异常，验证入口能报告原始错误。
         [Action]
         public int Boom()
         {
             throw new InvalidOperationException("boom");
         }
 
-        // 演示多行的运行错:消息里带换行(长得和扫描的问题清单一样),类型名不能因此被吃掉
+        // 抛出多行异常，验证错误信息仍包含异常类型名。
         [Action]
         public int BoomLines()
         {
@@ -40,7 +40,8 @@ public static class Fixtures
         }
     }
 
-    // 模拟接手启动信息后长期运行的命令。动作本身不跨 await 保存启动信息。
+    // 模拟取走启动信息后仍长时间运行的命令。
+    // 注意：动作本身不能在异步等待期间保留启动信息，否则无法验证旧程序集集合能否回收。
     [Command("startup")]
     internal sealed class Startup(CommandContext ctx) : Command(ctx)
     {
@@ -60,7 +61,7 @@ public static class Fixtures
         }
     }
 
-    // 两个动作都没标默认:裸调用会报"缺动作词"并附用法页(用法错场景)
+    // 提供两个具名动作，验证省略动作名时会提示选择动作并附上用法。
     [Command("no-default", Desc = "无默认动作")]
     public sealed class CmdNoDefault(CommandContext ctx) : Command(ctx)
     {
@@ -77,7 +78,7 @@ public static class Fixtures
         }
     }
 
-    // string[] 数组选项夹具:值走重复键 --words=a --words=b
+    // 接收重复指定的 --words 选项，验证数组元素的顺序和边界。
     [Command("words-demo")]
     public sealed class CmdWords(CommandContext ctx) : Command(ctx)
     {
@@ -89,7 +90,8 @@ public static class Fixtures
         }
     }
 
-    // 类型面夹具:enum/long/double 三种参数;ratio 用不变文化打印,断言不被机器区域带偏
+    // 提供枚举、整数数组、长整数和浮点数选项。
+    // 说明：按固定区域格式输出 ratio，避免测试结果受系统区域设置影响。
     [Command("types-demo")]
     public sealed class CmdTypes(CommandContext ctx) : Command(ctx)
     {
@@ -102,16 +104,15 @@ public static class Fixtures
         [Action("类型演示", Default = true)]
         public int Run(int[] ids, Mode mode = Mode.Release, long count = 2, double ratio = 0.5)
         {
-            // ids 故意不带默认值:数组天然可选(没给 = 空数组),标量的"没默认值 = 必填"不适用于它
+            // ids 未声明默认值，用于区分数组和标量的必填规则。
             WriteLine(
                 $"mode={mode} count={count} ratio={ratio.ToString(CultureInfo.InvariantCulture)} ids={string.Join(",", ids)}");
             return 0;
         }
     }
 
-    // 静态容器:纯分组节点,不带动作、永不实例化、没有构造函数。
-    // 关了扩展(Extensible = false):只拦别的 dll 往它下面直接挂,同 dll 的 Parented 照样挂得上;
-    // 不往下继承,它的子命令 leaf-a/leaf-b 仍是开放的
+    // 提供只包含子命令的静态分组，验证它无需构造函数。
+    // 说明：禁止跨程序集扩展不影响同一程序集中的 Parented，也不改变子命令自身的扩展设置。
     [Command("group-demo", Desc = "分组", Extensible = false)]
     public static class Group
     {
@@ -126,7 +127,7 @@ public static class Fixtures
             }
         }
 
-        // 嵌套与 Parent 同时指向 Group，仍是同一个父命令。
+        // 验证嵌套关系和 Parent 同时指向 Group 时只登记一次子命令。
         [Command("leaf-b", Parent = typeof(Group))]
         public sealed class LeafB(CommandContext ctx) : Command(ctx)
         {
@@ -138,7 +139,7 @@ public static class Fixtures
         }
     }
 
-    // 不住在 Group 身体里,靠 Parent 挂进它的树(跨 dll 挂树在同一个测试 dll 里的等价姿势)
+    // 通过 Parent 将独立声明的命令归入 Group，验证它不再作为根命令出现。
     [Command("parented", Desc = "挂靠", Parent = typeof(Group))]
     public sealed class Parented(CommandContext ctx) : Command(ctx)
     {
@@ -150,11 +151,11 @@ public static class Fixtures
         }
     }
 
+    // 提供派生的命令上下文，验证构造函数选择不随实参类型变化。
     internal sealed class DerivedCommandContext(string[] args, Dictionary<string, CommandInfo> commands)
         : CommandContext(args, commands);
 
-    // 构造函数抛异常夹具:Runner 造实例走反射,异常会被裹进 TargetInvocationException,
-    // 须拆开还原成业务自己的异常(与动作里的异常同一处理)
+    // 在命令构造函数中抛出异常，验证错误信息保留原始异常而不是反射调用的包装异常。
     [Command("ctor-boom")]
     internal sealed class CmdCtorBoom : Command
     {
@@ -163,7 +164,7 @@ public static class Fixtures
             throw new InvalidOperationException("ctor boom");
         }
 
-        // 其他重载不是命令的构造契约。
+        // 提供派生上下文重载，验证执行器只选择接收 CommandContext 的构造函数。
         public CmdCtorBoom(DerivedCommandContext ctx) : base(ctx)
         {
             throw new InvalidOperationException("wrong constructor");
@@ -176,7 +177,7 @@ public static class Fixtures
         }
     }
 
-    // 两个同名动作靠默认标记区分，未标注的重载不参与扫描和执行。
+    // 提供同名的默认动作和具名动作，验证未标记的重载不参与扫描和执行。
     [Command("overload")]
     public sealed class CmdOverload(CommandContext ctx) : Command(ctx)
     {
@@ -205,6 +206,7 @@ public static class Fixtures
         }
     }
 
+    // 提供名称仅大小写不同的默认动作和具名动作，验证执行时能找到对应的方法。
     [Command("case-demo")]
     public sealed class CmdCaseOverload(CommandContext ctx) : Command(ctx)
     {
@@ -221,7 +223,7 @@ public static class Fixtures
         }
     }
 
-    // 普通容器:自己的动作与嵌套子命令并存(裸敲走默认动作,给了子命令名就下钻)
+    // 提供同时带有默认动作和嵌套子命令的父命令，验证两种调用路径互不干扰。
     [Command("mixed-demo", Desc = "混合")]
     public sealed class Mixed(CommandContext ctx) : Command(ctx)
     {
@@ -244,18 +246,18 @@ public static class Fixtures
         }
     }
 
-    // 一行一个带界标的参数：空串、重复值和参数边界都可在输出里断言。
+    // 逐行输出带边界标记的原始参数，以便检查空字符串、重复值和参数边界。
     private static int PrintArguments(CommandContext ctx, string[] args)
     {
         foreach (var arg in args) ctx.WriteLine($"[{arg}]");
         return Command.Ok;
     }
 
-    // 退出码夹具:动作返回的 int / Task<int> 就是退出码,0 以外的值原样往上传
+    // 提供同步和异步动作，验证非零退出码原样返回。
     [Command("exit-demo", Desc = "退出码")]
     public sealed class CmdExit(CommandContext ctx) : Command(ctx)
     {
-        // Forward 是显式动作；选中后才把后续词原样交给它。
+        // 原样接收指定 Forward 后的参数，不再解析动作名。
         [Action(Raw = true)]
         public int Forward(string[] args)
         {
@@ -281,7 +283,7 @@ public static class Fixtures
         }
     }
 
-    // 有子命令、动作又都不是默认动作:裸敲两条路都没选,报"要子命令或动作";敲的词两边都对不上就是敲错
+    // 提供没有默认动作的父命令，验证缺少或找不到名称时同时提示子命令和动作。
     [Command("gate-demo", Desc = "二选一")]
     public sealed class Gate(CommandContext ctx) : Command(ctx)
     {
@@ -320,11 +322,11 @@ public static class Fixtures
         }
     }
 
-    // 三层嵌套:下钻循环要走第二轮(根 → mid-demo → leaf-d)
+    // 提供三层嵌套命令，验证执行和帮助都能逐级找到叶子命令。
     [Command("deep-demo", Desc = "三层")]
     public sealed class Deep(CommandContext ctx) : Command(ctx)
     {
-        // Forward 与子命令并列，两条路径都要点名。
+        // 接收原始参数，验证指定 Forward 后不再匹配同级子命令。
         [Action(Raw = true)]
         public int Forward(string[] args)
         {
@@ -347,11 +349,11 @@ public static class Fixtures
         }
     }
 
-    // 子命令自带必填参数:缺了/敲错了选项,报错定位带子命令的完整路径
+    // 提供带必填选项的子命令，验证绑定错误指向完整的子命令路径。
     [Command("svc-demo", Desc = "服务")]
     public static class Svc
     {
-        // 普通类只组织代码：发现 Start 时越过 Middle，直接挂到 Svc 下。
+        // 在两级命令之间插入普通类，验证命令路径中不会出现 Middle。
         public static class Middle
         {
             [Command("start", Desc = "启动")]
@@ -367,7 +369,7 @@ public static class Fixtures
         }
     }
 
-    // 只有一个动作、又不是默认动作:动作词必须敲(与 bare 正相反)
+    // 提供唯一的非默认动作，验证即使只有一个动作也必须指定动作名。
     [Command("solo-demo", Desc = "单动作")]
     public sealed class CmdSolo(CommandContext ctx) : Command(ctx)
     {
@@ -379,7 +381,7 @@ public static class Fixtures
         }
     }
 
-    // 默认值为 null 的参数:可选,不给就按默认值绑 null(数组显式写 = null 也是 null,不是空数组)
+    // 为标量和数组显式指定 null 默认值，验证省略数组时不会改用空数组。
     [Command("null-demo", Desc = "空默认")]
     public sealed class Nulls(CommandContext ctx) : Command(ctx)
     {
@@ -391,8 +393,8 @@ public static class Fixtures
         }
     }
 
-    // 开关与浮点、枚举数组:bool 默认 true(不给就是开,--flag=false 才关);float 按不变文化解析;
-    // 枚举数组走重复键,每个值按名字绑(大小写不敏感)。继承走业务基类(隔一跳也是命令)
+    // 提供通过基类间接继承 Command 的命令，验证布尔开关、浮点数和枚举数组的绑定。
+    // 说明：开关默认开启，枚举数组按重复选项的顺序绑定，各元素按名称匹配且忽略大小写。
     [Command("shape-demo", Desc = "形状")]
     public sealed class CmdShape(CommandContext ctx) : CommandBase(ctx)
     {
@@ -410,7 +412,8 @@ public static class Fixtures
             Safe = 2
         }
 
-        // 数组天然可选；组合枚举默认值没有对应的成员名，用法页显示底层数值。
+        // 输出绑定后的选项值，验证省略数组和使用组合枚举默认值的结果。
+        // 说明：没有对应名称的组合枚举值在帮助页中显示为数字。
         [Action(Default = true)]
         public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f,
             Features features = Features.Fast | Features.Safe)
@@ -421,7 +424,7 @@ public static class Fixtures
         }
     }
 
-    // 消息里带 Windows 行尾(\r\n)的运行错:入口按 \n 切行逐行写,行尾多出来的 \r 要削掉,不然每行后面跟着一个回车
+    // 抛出含 Windows 换行符的异常，验证按行输出时不会重复写入 \r。
     [Command("crlf-boom", Desc = "回车")]
     public sealed class CrlfBoom(CommandContext ctx) : Command(ctx)
     {
@@ -432,7 +435,7 @@ public static class Fixtures
         }
     }
 
-    // 业务基类:自己不是命令(没标 [Command]),命令继承它,它再继承 Command
+    // 提供未标记为命令的中间基类，验证扫描能识别间接继承 Command 的类型。
     public abstract class CommandBase(CommandContext ctx) : Command(ctx)
     {
     }

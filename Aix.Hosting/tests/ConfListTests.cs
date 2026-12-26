@@ -3,7 +3,7 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
-// ConfList.Include:纯记账,只管收路径、按书写顺序留着;装载/去重都是 Booter+Config 的事
+// 配置文件清单应保留路径的添加顺序，拒绝空路径时不能留下无效条目。
 public class ConfListTests
 {
     [Fact]

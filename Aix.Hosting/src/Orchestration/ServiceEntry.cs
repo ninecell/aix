@@ -1,13 +1,10 @@
 namespace Aix.Hosting.Orchestration;
 
-// 清单里的一项:一个服务 kind + 条目级补充
-// kind 只用字符串、不引用服务类:清单会被长期持有,一旦引用业务类型,
-// 旧程序集就被钉在内存里,热更每换一版漏一版。
-// 写 kind 的三种姿势:s.Add<Agent>()(类型直装,最常用)、裸串 s.Add("game.Agent")、
-// Kind.Of<Agent>()(凡是要"字符串"的位置用它:depends 数组)。
-// 三者在编排器里都经手即焚,清单里落下的永远是字符串,不钉业务程序集
+// 记录一种服务的名称、依赖、启动权重和实例数。
+// 注意：清单会长期保留，只记录服务名称，不引用业务类型，以免阻止旧程序集卸载。
 public sealed class ServiceEntry
 {
+    // 按服务名称创建编排条目。
     public ServiceEntry(string kind)
     {
         if (string.IsNullOrWhiteSpace(kind))
@@ -15,21 +12,22 @@ public sealed class ServiceEntry
         Kind = kind;
     }
 
-    // 服务 kind(登记表里的名字)
+    // 服务登记时使用的名称。
     public string Kind { get; }
 
-    // 条目级补依赖:替换该服务 [Service(Depends)] 里声明的依赖,极少用
+    // 该服务启动前需要先启动的单例服务名称。
+    // 说明：编排时为 null 表示沿用声明，空数组表示取消依赖；排序后的清单记录实际使用的依赖。
     public string[]? Depends { get; internal set; }
 
-    // 条目级权重(种子):覆盖 [Service(Weight)] 的声明值;null = 没写,用声明值。
-    // 种子最小 1,启动排序时门口拦
+    // 决定服务启动顺序的权重。
+    // 说明：编排时可指定不小于 1 的自身权重，为 null 时沿用服务声明值。排序后的清单记录累计权重。
     public long? Weight { get; internal set; }
 
-    // 实例数([Service] 声明值)的复写:Expand 展开时填上,启动顺序表从这里读,
-    // 不用再回登记表查。清单书写侧没有这个覆盖口(要改实例数去改 [Service] 声明)
+    // 该服务要启动的实例数。
+    // 说明：补齐依赖时从服务声明中读取，不能通过编排条目覆盖。
     public int? Amount { get; internal set; }
 
-    // 纯字符串就是一个条目:清单里 c.Add("ems") 能直接装
+    // 将服务名称转换为清单条目。
     public static implicit operator ServiceEntry(string kind)
     {
         return new ServiceEntry(kind);

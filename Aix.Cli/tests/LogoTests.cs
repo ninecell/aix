@@ -2,16 +2,16 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证启动字符画在重定向时不显示，着色时保留原文和换行。
 public class LogoTests
 {
-    // stdout 被重定向时不打 logo:管道/文件/命令替换拿走的是数据,字符画混进去就脏了。
+    // 重定向后的输出可能由脚本读取，不应混入字符画。
     [Fact]
     public void 渲染_stdout重定向时不输出()
     {
         Assert.Null(Logo.Render());
     }
 
-    // 上色只允许插入颜色序列:把所有颜色序列删掉后必须一字不差还原
     [Fact]
     public void 上色_删除颜色序列后与原文一字不差()
     {
@@ -47,8 +47,7 @@ public class LogoTests
         Assert.Equal(" \n", Logo.Colorize(" \n", [(0, Logo.Color256(51))]));
     }
 
-    // 到了下一种颜色的起始列直接换成它(中间不插复位);换行后列号从 0 重新数。
-    // 字符画的换行跟源文件走,Windows 检出时是 \r\n,这里用 \r\n
+    // 使用 Windows 的 \r\n 换行验证下一行从第零列开始着色，直接换色时不插入复位序列。
     [Fact]
     public void 上色_笔画按所在列用对应的颜色()
     {
@@ -60,7 +59,6 @@ public class LogoTests
             colored);
     }
 
-    // 第一种颜色的起始列之前的笔画不着色,保持终端默认色
     [Fact]
     public void 上色_第一种颜色的起始列之前不上色()
     {
@@ -69,7 +67,7 @@ public class LogoTests
         Assert.Equal("a\x1b[38;5;51mb\x1b[0m", colored);
     }
 
-    // 列平均分给各种颜色:第 k 种(k 和列都从 0 数)从第 k × 宽度 ÷ 颜色数 列开始,除不尽时向下取整
+    // 列宽不能整除颜色数时，各色的起始列向下取整。
     [Fact]
     public void 铺开_按宽度把列平均分给各种颜色()
     {

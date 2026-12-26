@@ -2,11 +2,10 @@ using Aix.Hosting.Orchestration;
 
 namespace SampleBoot;
 
-// 样例编排器:服务桶只报入口 sample.Agent
-// (Agent 依赖的 sample.Counter 不在清单里,由依赖补全拉起)
-// 类型直装(s.Add<Agent>):类改名/删类这里编译期就红
+// 为测试节点提供一份省略依赖的启动清单。
 public sealed class Orchestrator : IOrchestrator
 {
+    // 只列出 Agent，让节点自行补齐 Counter，且不启动无关的 Hub。
     public Orchestration Orchestrate() =>
         new Orchestration()
             .Services(s => s.Add<Agent>());

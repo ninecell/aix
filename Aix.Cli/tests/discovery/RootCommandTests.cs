@@ -4,10 +4,10 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 登记命令表:同一条命令登记两次不算事(留先登记的那份),同名的不同命令才是重名
+// 验证合并根命令时保留首次登记的相同命令，并拒绝同名的不同命令。
 public class RootCommandTests
 {
-    // 手搓一条命令:只填身份三样(名字/类名/所在程序集),动作表给一个空壳动作免得它是空节点
+    // 用命令名、类全名和程序集简单名称创建可用于比较的命令。
     private static CommandInfo Node(string name, string className, string asmName)
     {
         return new CommandInfo(name, className, "", [new ActionInfo("Run", "", [])]) { AsmName = asmName };
@@ -20,7 +20,6 @@ public class RootCommandTests
         var first = Node("demo", "Ns.A", "asm");
         CommandDiscover.Merge(roots, new() { [first.Name] = first });
 
-        // 另一份命令表里再次出现相同身份，保留原先的对象
         CommandDiscover.Merge(roots, new() { ["demo"] = Node("demo", "Ns.A", "asm") });
 
         Assert.Single(roots);
@@ -33,7 +32,7 @@ public class RootCommandTests
         var roots = new Dictionary<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
         CommandDiscover.Merge(roots, new() { ["demo"] = Node("demo", "Ns.A", "asm") });
 
-        // 名字仅大小写不同、类和程序集都不同:重名。名字取 ordinal 小的拼写,类名排好
+        // 名称仅大小写不同时也算重名，错误中的拼写和类名顺序应固定。
         var e = Assert.Throws<Exception>(() => CommandDiscover.Merge(roots, new() { ["Demo"] = Node("Demo", "Ns.B", "other") }));
         Assert.Equal("duplicate command 'Demo' found in Ns.A and Ns.B", e.Message);
     }
@@ -42,7 +41,7 @@ public class RootCommandTests
     public void 身份_ToString给人看_Equals只认命令()
     {
         var a = Node("demo", "Ns.A", "asm");
-        // ToString = 名字/类名/描述三样;比较只认 CommandInfo:同一个、值相同的认,别的对象(含 null)一律不等
+        // 字符串表示包含说明，但相等性只比较命令名、类全名和程序集简单名称。
         Assert.Equal("{Name:demo, Type:Ns.A, Desc:}", a.ToString());
         Assert.True(a.Equals(a));
         Assert.True(a.Equals(Node("demo", "Ns.A", "asm")));

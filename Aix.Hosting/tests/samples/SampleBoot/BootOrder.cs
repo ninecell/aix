@@ -1,7 +1,9 @@
 namespace SampleBoot;
 
-// 记录服务实例的创建顺序;测试不引用本工程,用反射读它来断言启动顺序
+// 记录当前加载上下文内创建示例服务的顺序。
+// 注意：不同加载上下文各有一份记录，不能据此推断整个节点的启动顺序。
 public static class BootOrder
 {
+    // 按实例创建顺序记录的服务名称。
     public static List<string> Order { get; } = [];
 }

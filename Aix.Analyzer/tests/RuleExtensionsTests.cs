@@ -2,12 +2,13 @@ using Aix.Hot;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
-// 单独检查通用转换，避免把 Task.Run 的实验开关当成所有规则的默认行为。
+// 验证规则转换后的默认设置，不受 Task.Run 实验开关影响。
 
 namespace Aix.Analyzer.Tests;
 
 public class RuleExtensionsTests
 {
+    // 诊断应沿用规则编号和影响说明，禁止项报错，待核实项警告。
     [Theory]
     [InlineData(Severity.Forbidden, DiagnosticSeverity.Error)]
     [InlineData(Severity.Attention, DiagnosticSeverity.Warning)]
@@ -22,6 +23,7 @@ public class RuleExtensionsTests
         Assert.True(descriptor.IsEnabledByDefault);
     }
 
+    // 遇到未定义的严重程度应指出规则参数无效，避免错误分级。
     [Fact]
     public void 未知严重程度不能默认为警告()
     {

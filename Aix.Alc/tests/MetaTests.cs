@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
-// Metadata.Read: 只读元数据不加载。名字/Mvid/引用表都取自程序集内部, 与文件名无关。
+// 验证从文件中读取的程序集标识和直接依赖。
 public class MetaTests
 {
     public MetaTests()
@@ -14,7 +14,7 @@ public class MetaTests
     [Fact]
     public void 读表_名字取自程序集内部_不看文件名()
     {
-        // 把 SampleB.dll 复制成别的文件名, 条目名仍是程序集自己的名字
+        // 更改文件名不会改变程序集内部声明的名称。
         var renamed = Path.Combine(TempDir.Create(), "Renamed.dll");
         File.Copy(Samples.B, renamed, true);
 
@@ -26,7 +26,7 @@ public class MetaTests
     {
         var refs = Metadata.Read(Samples.A).Refs.Select(r => r.Name).ToList();
 
-        // 名册内的依赖 + 框架件都在, 原样不过滤: 哪些算名册里的, 由使用方对着名册判断
+        // 读取引用表时不筛选依赖，业务库和运行时程序集都应保留。
         Assert.Contains("SampleB", refs);
         Assert.Contains("System.Runtime", refs);
     }
@@ -34,7 +34,7 @@ public class MetaTests
     [Fact]
     public void 读表_Mvid是编译器产物_非空()
     {
-        // Module Version Id: 每次编译现生成, 同名同版本的不同编译产物也能分辨
+        // 模块版本标识来自文件中的模块声明。
         Assert.NotEqual(Guid.Empty, Metadata.Read(Samples.A).Guid);
     }
 
@@ -48,8 +48,7 @@ public class MetaTests
     [Fact]
     public void 读表_文件不存在_报错()
     {
-        // 用系统临时目录拼不存在的全路径, 不写死盘符。打不开的文件原生异常直穿
-        //(目录缺失/文件缺失都在 IOException 家族), 由扫描侧统一收口成问题文字
+        // 目录不存在和文件不存在都会抛出 IOException 的子类。
         var missing = Path.Combine(Path.GetTempPath(), "aix-no-such", "NoSuch.dll");
         Assert.ThrowsAny<IOException>(() => Metadata.Read(missing));
     }

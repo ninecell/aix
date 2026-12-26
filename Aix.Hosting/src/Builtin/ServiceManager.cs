@@ -7,26 +7,27 @@ using Aix.Service.Runtime;
 
 namespace Aix.Hosting.Builtin;
 
-// service manager
+// 按启动清单管理业务服务，停服时按相反顺序关闭实例。
 
 [ServiceDescriptor("Aix.ServiceManager")]
 // ReSharper disable once ClassNeverInstantiated.Global
 internal class ServiceManager : Service.Service
 {
     private static readonly Microsoft.Extensions.Logging.ILogger Log = LoggerFactory.Create<ServiceManager>();
+    // 按启动顺序记录已成功初始化的服务实例。
     private readonly List<ServiceReference> _started = [];
+    // 等待单个服务响应初始化或停止请求的最长时间。
     private readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
 
-    // 从 booter 传过来的，排好序的服务列表
+    // 已补齐依赖并排好启动顺序的服务清单。
     private List<ServiceEntry> _services = [];
 
-    // ServiceManager 初始化: 根据节点编排策略，生成需要启动的服务列表，并计算权重
+    // 按传入的清单启动所有业务服务，失败时依次关闭已启动的实例。
     public override async Task<InitResponse> Init(InitRequest req)
     {
         if (req.Args is [List<ServiceEntry> args])
         {
             _services = args;
-            // 最终编排结果打出来:顺序/累计权重/实例数/有效依赖一目了然
             Log.Info(
                 """
                 service to start in order:
@@ -42,7 +43,7 @@ internal class ServiceManager : Service.Service
             throw new Exception($"ServiceManager.Init expects List<ServiceEntry>, got: [{got}]");
         }
 
-        // Start 是无回信的自投递消息；必须在 Init 中等到子服务初始化完成，将失败传回 Booter。
+        // 必须在初始化完成前等所有服务启动成功，否则节点无法从初始化结果得知启动失败。
         try
         {
             await StartServices();
@@ -50,7 +51,7 @@ internal class ServiceManager : Service.Service
         }
         catch (Exception failure)
         {
-            // 本管理器 Init 失败后也会退出，不能再依靠它接收 Stop 或等待人工重试。
+            // 初始化失败后管理器也会退出，不能等后续停止请求再清理。
             var errors = new List<Exception> { failure };
             for (var i = _started.Count - 1; i >= 0; i--)
             {
@@ -71,6 +72,8 @@ internal class ServiceManager : Service.Service
         }
     }
 
+    // 按清单指定的顺序和实例数逐个启动服务。
+    // 说明：清单不提供单个实例的启动参数。
     private async Task StartServices()
     {
         Log.Info("Starting service, count: {Count}", _services.Count);
@@ -84,7 +87,6 @@ internal class ServiceManager : Service.Service
             for (var i = 0; i < amount; i++)
             {
                 var svc = (ServiceReference)New(entry.Kind, amount == 1 ? null : (i + 1).ToString());
-                // service manager 托管的服务，没法传启动参数
                 await Booter.Initialize(svc, new InitRequest(), _timeout);
                 _started.Add(svc);
             }
@@ -95,13 +97,12 @@ internal class ServiceManager : Service.Service
         Log.Info("All services started, count: {Count}", _services.Count);
     }
 
-    // 按启动顺序的倒序，停止服务
+    // 按启动顺序的逆序停止服务，并等待每个实例退出。
     public override async Task<StopResponse> Stop(StopRequest request)
     {
         var count = _started.Count;
         Log.Info("stopping services, count: {count}", count);
 
-        // 停止顺序表:启动表的同款样式,列的是本节点起过的实例
         Log.Info(
             """
             service to stop in order:
@@ -122,10 +123,8 @@ internal class ServiceManager : Service.Service
         return new StopResponse(true);
     }
 
-    // 停止顺序表:_started 是启动序追加的,倒着排就是停止序(与上面循环的遍历一致)。
-    // Weight/Depends 不在 Reference 上,按 kind 从编排清单带出来(_started 的实例
-    // 全是从 _services 起出来的,kind 必在表上;Amount>1 时同 kind 实例共用一条)。
-    // 重试轮里已退场的实例也照列:表是"这一轮按什么顺序走"的图纸,跳过发生在逐个停的地方
+    // 按停止顺序列出服务实例及其累计权重和依赖。
+    // 说明：重试时表中仍包含已退出的实例，实际发送停止请求时会跳过它们。
     private static string StopTable(List<ServiceReference> started, List<ServiceEntry> services)
     {
         var entries = services.ToDictionary(s => s.Kind);

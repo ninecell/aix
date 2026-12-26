@@ -1,40 +1,39 @@
 namespace Aix.Core;
 
 /// <summary>
-///     用来将一个 `普通类` 声明为 `Service`。
-///     在 Aix 框架中，每个`服务`都是一个 `proto.Actor` 实例。
-///     `actor`是 `Service` 运行时容器，每个 `actor message` 会由 `ServiceDispatcher` 投递给对应的 `Service` 进行处理
-///     注意：为了更好的支持热更, 需要每个`Service`不能被实例化
+///     将类声明为服务，指定服务名称、依赖、实例数和启动权重。
+///     注意：服务类必须继承 Service，能直接实例化，并提供公共无参构造函数。
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class ServiceDescriptorAttribute(string kind) : Attribute
 {
     /// <summary>
-    ///     服务类型。
-    ///     唯一，不允许两个不同的 service class 使用同一个 kind。
+    ///     标识服务种类的唯一名称。
+    ///     注意：名称不能为空或包含空白字符，多个服务类不能使用同一名称。
     /// </summary>
     public string Kind { get; } = kind;
 
     /// <summary>
-    ///     本服务依赖的服务类型，只能依赖单例服务。
+    ///     列出本服务依赖的单例服务的 Kind。
     /// </summary>
     public string[]? Depends { get; init; }
 
     /// <summary>
-    ///     服务实例数量。
-    ///     0: 不限，1: 单例，大于1: 多实例。
+    ///     声明服务实例数，默认为 1（单例）。
+    ///     说明：大于 1 表示多实例，0 表示不限定数量。列入自动启动清单的服务必须指定正数。
     /// </summary>
     public int Amount { get; init; } = DefaultAmount;
 
-    // 元数据中只有显式写出的参数，扫描时也要使用相同的默认值。
+    // 未指定实例数时按单例处理。
     private const int DefaultAmount = 1;
+    // 未指定启动权重时使用的初始值。
     private const long DefaultWeight = 1;
 
-    // 启动顺序权重(累计的种子):依赖它的服务会把这个数吃进自己的累计,累计大的先起。
-    // 权重是启动顺序的唯一指标,默认 1、最小 1:负数/零会把自己排到依赖前面,门口就拒
+    // 指定计算启动顺序时使用的初始权重，最小值和默认值均为 1。
+    // 说明：服务的累计权重还包括所有直接依赖它的服务的累计权重，累计权重越大越先启动。
     public long Weight { get; init; } = DefaultWeight;
 
-    // 本服务的配置参数, 类型为 Aix.Config > Section 子类
-    // 比如: database 服务，需要不少参数来进行配置
+    // 指定服务需要的配置节类型，未指定表示不需要配置。
+    // 注意：配置类型须继承 Aix.Conf.Section，并提供公共无参构造函数。
     public Type? Conf { get; init; }
 }

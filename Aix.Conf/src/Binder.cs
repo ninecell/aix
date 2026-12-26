@@ -5,12 +5,11 @@ using System.Reflection;
 namespace Aix.Conf;
 
 /// <summary>
-/// 配置树与对象互转（Config 内部使用）：Decompose 把写入值分解为标量、数组或嵌套表，
-/// Merge 做段合并（同键后写胜出，返回新表、不改入参），Bind 把段内容填到实例属性上，
-/// ConvertValue 把树里的一个值转成想要的类型。
+/// 在配置树和调用者使用的对象之间转换数据，并按键合并配置段。
 /// </summary>
 internal static class Binder
 {
+    // 把要写入的值转成配置树能保存的形式：单个值、数组或嵌套的表。
     public static object Decompose(object value, string path)
     {
         switch (value)
@@ -31,6 +30,8 @@ internal static class Binder
         }
     }
 
+    // 把 source 中的键合并到 target 的副本中，不修改原表。
+    // 说明：同名子表逐层合并，其他同名键以 source 为准。
     public static Dictionary<string, object> Merge(Dictionary<string, object> target, Dictionary<string, object> source)
     {
         var merged = new Dictionary<string, object>(target, StringComparer.OrdinalIgnoreCase);
@@ -44,6 +45,8 @@ internal static class Binder
         return merged;
     }
 
+    // 按配置键给实例的同名属性赋值，未配置的属性保持原值。
+    // 注意：只有 Section 会把未知键保存在 Extra 中，其他对象遇到未知键会报错。
     public static void Bind(Dictionary<string, object> values, object instance, string path)
     {
         var type = instance.GetType();
@@ -67,9 +70,6 @@ internal static class Binder
 
         if (rest is null) return;
 
-        // 类型继承 Section 时，对不上的键收进 Extra（这个类型声明过允许带自定义参数）；
-        // 不继承的类型对不上的键直接报错（多半是配置写错了，越早报越好）。
-        // 按属性配对象、按字典配字典，各走各的：字典形状的段把目标类型写成字典属性就行
         if (instance is Section section)
         {
             foreach (var key in rest) section.Extra[key] = values[key];
@@ -80,12 +80,12 @@ internal static class Binder
             $"Unknown config keys in section \"{path}\": {string.Join(", ", rest)}", path);
     }
 
-    // Config.Get<T> 的转换出口：把树里的一个值转成想要的类型
+    // 将配置值转换为指定类型。
+    // 说明：类型已匹配时直接返回原值。修改这样取得的原始字典或数组会改变配置。
     internal static object ConvertValue(object value, Type target, string path)
     {
         var type = Nullable.GetUnderlyingType(target) ?? target;
 
-        // 目标类型装得下当前值就原样返回（object 装任何值、long 装已经是 long 的数）
         if (type.IsInstanceOfType(value)) return value;
 
         if (value is Dictionary<string, object> table)
@@ -100,7 +100,7 @@ internal static class Binder
                 return result;
             }
 
-            // 段配到了标量类型上，报个能看懂的错，别往下走出一堆反射异常
+            // 先指出配置路径和类型不匹配，避免反射异常掩盖原因。
             if (type.IsPrimitive || type.IsEnum || type == typeof(string))
                 throw new ConfigException(
                     $"Value for config path \"{path}\" is a table and cannot convert to {type.Name}", path);
@@ -146,6 +146,7 @@ internal static class Binder
         }
     }
 
+    // 把列表转成配置数组，遇到 null 时在错误消息中标明元素下标。
     private static object DecomposeSequence(IList sequence, string path)
     {
         var items = new object[sequence.Count];
@@ -160,6 +161,7 @@ internal static class Binder
         return items;
     }
 
+    // 把字符串键字典转成配置段，保留每个键对应的完整路径用于报错。
     private static object DecomposeDictionary(IDictionary source, string path)
     {
         var table = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -174,6 +176,7 @@ internal static class Binder
         return table;
     }
 
+    // 把对象的公共可读属性转成配置项，跳过索引属性。
     private static object DecomposeObject(object value, string path)
     {
         var type = value.GetType();
@@ -182,8 +185,7 @@ internal static class Binder
         foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
-            // 段名是类型声明的元数据（SectionName 只读），不进树：
-            // 写进去读取端会因"不可写属性"拒绝整段，这段就再也读不回来了
+            // SectionName 是只读属性，写进配置后再读取整段就会因无法赋值而失败。
             if (value is Section && prop.Name == nameof(Section.SectionName)) continue;
             var childPath = $"{path}.{prop.Name}";
             var propValue = prop.GetValue(value);
@@ -195,6 +197,7 @@ internal static class Binder
         return table;
     }
 
+    // 判断能否按字符串键字典读取配置段，只支持 Dictionary 和 IDictionary。
     private static bool IsStringKeyDictionary(Type type)
     {
         if (!type.IsGenericType || type.GetGenericArguments()[0] != typeof(string)) return false;
@@ -202,6 +205,7 @@ internal static class Binder
         return def == typeof(Dictionary<,>) || def == typeof(IDictionary<,>);
     }
 
+    // 判断能否按列表读取配置数组，只支持 List 和 IList。
     private static bool IsList(Type type)
     {
         if (!type.IsGenericType) return false;

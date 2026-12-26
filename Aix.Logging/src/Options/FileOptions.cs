@@ -1,22 +1,24 @@
 namespace Aix.Logging.Options;
 
 /// <summary>
-/// 文件输出设置。日志文件每天换一个；配了 <see cref="MaxSizeMB"/> 时，单个文件写满也会换新文件接着写，不会停写。
-/// 文件名里会插入日期：路径写 logs/game-.log，实际写的是 logs/game-20261013.log，
-/// 同一天写满上限后依次是 logs/game-20261013_001.log、logs/game-20261013_002.log……
-/// 进程重启后接着往当天最新的那个文件末尾追加。
+/// 设置日志文件的路径、大小上限和保留天数。
+/// 说明：每天更换文件，达到大小上限时在当天的文件名后追加序号。
+/// 例如 logs/game-.log 会生成 logs/game-20261013.log、logs/game-20261013_001.log 等文件。
+/// 进程重启后继续向当天最新的文件追加日志。
 /// </summary>
 public sealed record FileOptions
 {
-    /// <summary>日志文件路径，为空表示不写文件。相对路径按进程的当前目录算；目录不存在会自动创建。</summary>
+    /// <summary>日志文件路径，留空表示不写文件。
+    /// 说明：相对路径从进程的当前目录算起，目录不存在时会自动创建。</summary>
     public string Path { get; init; } = "";
 
-    /// <summary>单个日志文件的大小上限，单位 MB，配了至少为 1。写满就换新文件接着写；不配（默认）不按大小换，只按天换。</summary>
+    /// <summary>单个日志文件的大小上限，单位为兆字节。
+    /// 注意：设置时至少为 1，未设置时只按天更换文件。</summary>
     public int? MaxSizeMB { get; init; }
 
     /// <summary>
-    /// 旧日志文件保留多少天，至少为 1：按文件名里的日期判断，每次换新文件时（包括进程启动时）删除超期的文件。
-    /// 不设置表示一个都不删。
+    /// 日志文件的保留天数，不设置则不删除旧文件。
+    /// 注意：设置时至少为 1。启动或切换文件时，按文件名中的日期清理过期日志。
     /// </summary>
     public int? RetainDays { get; init; }
 }

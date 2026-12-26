@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Aix.Cmd.Tests;
 
+// 验证参数和根命令不受外部修改影响，且启动信息只能成功取出一次。
 public class CommandContextTests
 {
     [Fact]

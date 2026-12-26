@@ -5,6 +5,7 @@ namespace Aix.Logging.Tests;
 
 public sealed class LevelControlTests : LogTestBase
 {
+    // 应用测试配置并返回在内存中记录日志的输出实例。
     private static CapturingProvider Configure(TestOptions? options = null)
     {
         var provider = new CapturingProvider();
@@ -72,7 +73,7 @@ public sealed class LevelControlTests : LogTestBase
         LoggerFactory.ClearLevel("Game.Room");
         logger.Log(LogLevel.Trace, "t3");
 
-        // t1 不写：配置的 Game.Room=warn 比运行时的 Game=trace 更长，赢；t3 不写：运行时条目删掉，露回配置的 warn
+        // Game.Room 比 Game 更具体，因此三条 Trace 日志中，只有用同名设置覆盖配置后的 t2 能写入。
         Assert.Equal(new[] { "w1", "t2" }, provider.Messages);
     }
 
@@ -158,11 +159,11 @@ public sealed class LevelControlTests : LogTestBase
         Configure();
         Assert.Throws<ArgumentException>(() => LoggerFactory.SetLevel(Level.None));
 
-        // 配置里写数字也能读成枚举值：比 None 还大的同样等于全关，负数也不是合法级别，都要拦
+        // 数字也能转换为枚举值，因此还要检查低于 Trace 和高于 None 的值。
         Assert.Throws<ArgumentException>(() => LoggerFactory.SetLevel((Level)7));
         Assert.Throws<ArgumentException>(() => LoggerFactory.SetLevel((Level)(-1)));
 
-        // 单个类别设 None 照样可以：整类静音
+        // None 只禁止用作默认级别，仍可用于关闭指定类别的日志。
         LoggerFactory.SetLevel("Noisy", Level.None);
         Assert.Equal(Level.None, LoggerFactory.GetLevel("Noisy.A"));
     }
@@ -184,7 +185,7 @@ public sealed class LevelControlTests : LogTestBase
         try
         {
             var logger = LoggerFactory.Create("Game");
-            // 两种级别下 Info 都放行，500 条必须全部写出且顺序不变
+            // 两种设置都允许 Info 日志，切换级别不应改变这 500 条日志的数量和顺序。
             for (var i = 0; i < 500; i++) logger.Info("info {Seq}", i);
         }
         finally

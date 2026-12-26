@@ -6,15 +6,14 @@ namespace Aix.Service.Runtime;
 
 internal sealed partial class ServiceActor
 {
-    // 找到这条消息的处理方法, 调用它; 有人在等回信, 就把返回值回给它。
-    // 这里不接异常: 出错交给 ReceiveAsync 统一处理
+    // 处理当前请求，在需要回复时将处理结果发给请求方。
+    // 说明：返回 NoRet 表示不自动回复，处理异常由 ReceiveAsync 统一报告。
     private async Task Dispatch(IContext actorContext)
     {
         if (actorContext.Message is not IRequest request) return;
         _serviceContext.BeginRequest();
 
-        // 业务 stop 已成功、退出已在走: 业务消息不再处理,立刻回"正在退出"
-        // 框架自己的命令照常放行(重复的 stop 指令必须能进来)
+        // 停止已获同意，仍须允许退出请求和重复的停止请求进入。
         if (_stopping && request is not ILifecycleRequest)
         {
             if (request is ReloadRequest reload) reload.Transaction.Failed();
@@ -28,6 +27,7 @@ internal sealed partial class ServiceActor
 
         if (request is EncodedRequest encoded)
         {
+            // 编码后的业务请求不能冒充由框架直接发送的生命周期请求。
             var message = Codec?.Decode(encoded.Id, encoded.Bytes);
             request = message is IRequest decoded and not ILifecycleRequest
                 ? decoded : throw new InvalidOperationException($"Invalid request: {encoded.Id}");
@@ -37,7 +37,7 @@ internal sealed partial class ServiceActor
         if (reply is NoRet) return;
 
         var sender = actorContext.Sender;
-        // Send 发来的: 没人等回信, 返回值直接丢掉
+        // Send 不等待响应，即使处理方法返回了结果也不发送。
         if (sender is null) return;
 
         if (reply is null)
@@ -50,7 +50,7 @@ internal sealed partial class ServiceActor
         _serviceContext.Respond(reply);
     }
 
-    // 生命周期和换代由邮箱串行调度，业务处理表只属于当代。
+    // 将生命周期和热更新请求交给 Actor 处理，其余请求交给当前版本的服务对象。
     private async Task<IResponse?> Handle(IContext actorContext, IRequest request)
     {
         return request switch

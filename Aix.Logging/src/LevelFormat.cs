@@ -2,11 +2,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Logging;
 
-// {Level} 字段的格式化，规则对齐 Serilog 4.4.0 的 LevelOutputFormat：
-// u/w/t 后跟 1~2 位宽度取定长缩写（u 全大写、w 全小写、t 首字母大写），宽度超过全名长度给全名，宽度 0 给空串；
-// 其余写法（不写格式、只写宽度、u/w/t 不带宽度）都渲染完整级别名，其中单独的 u 转全大写、单独的 w 转全小写。
+// 按输出模板中的 {Level} 格式显示日志级别。
 internal static class LevelFormat
 {
+    // 按级别和宽度排列的大写名称，最后一项是全名。
     private static readonly string[][] Upper =
     [
         ["V", "VB", "VRB", "VERB", "VERBO", "VERBOS", "VERBOSE"],
@@ -17,6 +16,7 @@ internal static class LevelFormat
         ["F", "FA", "FTL", "FATL", "FATAL"]
     ];
 
+    // 首字母大写的级别名称。
     private static readonly string[][] Title =
     [
         ["V", "Vb", "Vrb", "Verb", "Verbo", "Verbos", "Verbose"],
@@ -27,9 +27,13 @@ internal static class LevelFormat
         ["F", "Fa", "Ftl", "Fatl", "Fatal"]
     ];
 
+    // 全小写的级别名称。
     private static readonly string[][] Lower =
         Title.Select(row => row.Select(name => name.ToLowerInvariant()).ToArray()).ToArray();
 
+    // 返回指定格式的级别名或缩写。
+    // 说明：u 表示大写，w 表示小写，t 表示首字母大写，后面可加一到两位数字指定宽度。
+    // 说明：宽度为 0 时返回空字符串；省略宽度或宽度超过全名长度时返回全名。
     public static string Format(LogLevel level, string? format)
     {
         var index = (int)level;

@@ -4,8 +4,10 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证外部命令的选项按构造函数声明绑定，显示帮助或输入无效时不创建选项对象。
 public partial class AixTests
 {
+    // 在临时目录中运行包含外部样例命令的程序，结束后删除该目录。
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunHot(params string[] args)
     {
         var dir = HotDeployDir();

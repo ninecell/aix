@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
+// 检查每次管理请求能否使用同一版本的命令目录和程序集加载方案。
 [Collection(nameof(BootNode))]
 public sealed class NodeCommandScopeTests(BootNode node)
 {
@@ -13,6 +14,7 @@ public sealed class NodeCommandScopeTests(BootNode node)
     {
         var assembly = typeof(AdminConsole).Assembly;
         var action = new ActionInfo("List", "", []);
+        // 管理控制台来自已命名的 Aix.Hosting 程序集。
         var command = new CommandInfo("alc", "AlcCommand", "", [action]) { AsmName = assembly.GetName().Name! };
         using var scope = new NodeCommandScope();
         Assert.Same(assembly, scope.Resolve(command));
@@ -27,7 +29,9 @@ public sealed class NodeCommandScopeTests(BootNode node)
         using var old = new NodeCommandScope();
         var first = node.Assemblies;
         var commands = old.Commands;
+        // 测试节点启动时已登记 SampleBoot，测试结束时要用原始方案恢复节点。
         var original = new NodeAssemblies(first, commands, new HashSet<string> { first.Get("SampleBoot")!.Dll });
+        // 移除示例程序集后，新请求不应再找到示例命令，但已开始的请求仍能执行它。
         var next = first.Update([], ["SampleBoot"]);
         var empty = new HashSet<string>();
         Assert.Throws<InvalidOperationException>(() => new NodeAssemblies(next, commands, empty));

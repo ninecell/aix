@@ -2,7 +2,8 @@ namespace Aix.Service.Runtime;
 
 internal sealed partial class ServiceActor
 {
-    // 等待决定期间不取下一条消息。排队的请求仍是字节，提交后才由新一代解码。
+    // 准备新版本并等待提交决定，取消或提交失败时释放候选环境。
+    // 说明：等待期间邮箱不会处理下一条消息。已编码的请求留在队列中，提交后由新版解码。
     private async Task<ReloadResponse> Reload(ReloadRequest request)
     {
         var tx = request.Transaction;
@@ -15,7 +16,7 @@ internal sealed partial class ServiceActor
                 return new ReloadResponse(false);
             }
 
-            // 排队期间可能已有别的换代提交，过期请求不能再触发业务迁移。
+            // 排队期间可能已经切换过版本，不能用过期的定义再次迁移状态。
             ServiceRegistry.CheckBaseline(Identity.Kind, request.Baseline);
             var previous = _runtime;
             candidate = previous.Prepare(request.Definition, _serviceContext, ++_generation);
@@ -23,6 +24,7 @@ internal sealed partial class ServiceActor
             if (!await tx.Decision) return new ReloadResponse(false);
 
             ServiceRegistry.Commit(Self, request, ref _runtime, candidate);
+            // 提交成功后候选环境已在使用，不能在 finally 中释放。
             candidate = null;
             Retire(previous);
             return new ReloadResponse(true);

@@ -1,6 +1,6 @@
 namespace SampleB;
 
-// 样例: 被 SampleA 引用的程序集
+// 提供 SampleA 调用的示例方法，用于验证依赖装载。
 public class Beta
 {
     public string Name() => "beta";

@@ -3,13 +3,13 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
-// [node] 段的校验：必填缺的、范围不对的，一次全报出来，不抛异常，由调用方决定怎么报
+// 节点配置有多处错误时，应一次返回所有缺失项和超出范围的值。
 public sealed class NodeSectionTests
 {
     [Fact]
     public void 校验_必填缺失和范围不对_一次报全()
     {
-        // name 没写; id、adminPort 没写就是 0, 不合法
+        // 未填写的整数默认为 0，因此这份配置同时存在必填项缺失和数值越界。
         var ok = new NodeSection { Type = "game", Manifest = "manifest.toml" }.Validate(out var messages);
 
         Assert.False(ok);

@@ -6,61 +6,61 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
-// StartupOrder: 编排清单展开成启动顺序(依赖补全 + 累计权重排序 + 对账)
-// 用内嵌类型的声明构造排序输入，只读特性，不登记服务实例。
+// 检查服务依赖能否自动补齐，启动顺序是否符合累计权重，并验证无效声明的报错。
 public class StartupOrderTests
 {
-    // 链:a → b → c
+    // 只列出 a 时，节点应沿依赖链补齐 b 和 c。
     [ServiceDescriptorAttribute("a", Depends = ["b"])] private sealed class A;
     [ServiceDescriptorAttribute("b", Depends = ["c"])] private sealed class B;
     [ServiceDescriptorAttribute("c")] private sealed class C;
 
-    // 菱形:d → [e, f],e/f 都依赖 g
+    // d 通过 e 和 f 共同依赖 g，g 只启动一次，但两条路径都影响它的权重。
     [ServiceDescriptorAttribute("d", Depends = ["e", "f"])] private sealed class D;
     [ServiceDescriptorAttribute("e", Depends = ["g"])] private sealed class E;
     [ServiceDescriptorAttribute("f", Depends = ["g"])] private sealed class F;
     [ServiceDescriptorAttribute("g")] private sealed class G;
 
-    // 最小依赖对:r 依赖 q
+    // r 只依赖 q，便于区分自动补齐的依赖与显式指定的条目。
     [ServiceDescriptorAttribute("r", Depends = ["q"])] private sealed class R;
     [ServiceDescriptorAttribute("q")] private sealed class Q;
 
-    // 互不相干的三个,z 声明大权重
+    // 三个服务互不依赖，z 权重较大，x 和 y 权重相同。
     [ServiceDescriptorAttribute("x")] private sealed class X;
     [ServiceDescriptorAttribute("y")] private sealed class Y;
     [ServiceDescriptorAttribute("z", Weight = 9)] private sealed class Z;
 
-    // 声明的权重小于 1
+    // 声明的权重为 0，应在读取声明时被拒绝。
     [ServiceDescriptorAttribute("w0", Weight = 0)] private sealed class W0;
 
-    // n 声明大权重
+    // n 的声明权重用于检查编排条目能否覆盖默认取值。
     [ServiceDescriptorAttribute("n", Weight = 9)] private sealed class N;
 
-    // m 依赖一个不存在的 kind
+    // m 依赖未登记的服务，错误信息应指出双方名称。
     [ServiceDescriptorAttribute("m", Depends = ["missing"])] private sealed class M;
 
-    // p 依赖多实例 multi
+    // multi 有两个实例，不能作为 p 的单例依赖。
     [ServiceDescriptorAttribute("p", Depends = ["multi"])] private sealed class P;
     [ServiceDescriptorAttribute("multi", Amount = 2)] private sealed class Multi;
 
-    // 环:u → v → w → u
+    // 循环依赖应按实际依赖方向报告完整路径：u → v → w → u。
     [ServiceDescriptorAttribute("u", Depends = ["v"])] private sealed class U;
     [ServiceDescriptorAttribute("v", Depends = ["w"])] private sealed class V;
     [ServiceDescriptorAttribute("w", Depends = ["u"])] private sealed class W;
 
-    // 自依赖
+    // 服务依赖自身也属于循环依赖。
     [ServiceDescriptorAttribute("s", Depends = ["s"])] private sealed class S;
 
-    // 重复依赖边
+    // 同一服务重复声明依赖 q，不应重复累计权重。
     [ServiceDescriptorAttribute("dd", Depends = ["q", "q"])] private sealed class Dd;
 
+    // 根据测试类型上的服务声明创建独立的登记表。
     private static Dictionary<string, ServiceDescriptor> Registry(params Type[] types)
     {
         var registry = new Dictionary<string, ServiceDescriptor>();
         foreach (var type in types)
         {
             var meta = ServiceDescriptor.Resolve(type);
-            // 撞 kind 当场报,别让被遮蔽的类以"not registered"的面目绕远
+            // 如果同名声明互相覆盖，后续报错就会掩盖测试数据本身的问题。
             if (!registry.TryAdd(meta.Kind, meta))
                 throw new Exception($"duplicate kind in test registry: {meta.Kind}");
         }
@@ -99,7 +99,7 @@ public class StartupOrderTests
     [Fact]
     public void 条目级依赖_替换声明()
     {
-        // 声明 a 依赖 b;条目上写了依赖 c,以条目为准,b 不再拉起
+        // a 原本依赖 b，改为依赖 c 后，b 不应再出现在启动清单中。
         var entry = new ServiceEntry("a") { Depends = ["c"] };
 
         var order = StartupOrder.Expand([entry], Registry(typeof(A), typeof(B), typeof(C)));
@@ -113,14 +113,14 @@ public class StartupOrderTests
         var order = StartupOrder.Expand([Entry("d")], Registry(typeof(D), typeof(E), typeof(F), typeof(G)));
 
         Assert.Equal(["g", "e", "f", "d"], order.Select(e => e.Kind));
-        // 累计权重:g 把 e、f 两支都吃进来(1+2+2=5);e、f 各吃 d(1+1=2);d 自己 1
+        // 排序结果已有累计权重。e 和 f 各计入 d 的权重后均为 2，g 的权重为 1 + 2 + 2 = 5。
         Assert.Equal([5L, 2L, 2L, 1L], order.Select(e => e.Weight!.Value));
     }
 
     [Fact]
     public void 显式条目被依赖补全重复拉到_去重()
     {
-        // r 显式列出且带条目级空依赖(替换声明的 [q]):只起一次,显式那份的补充保留
+        // 空数组取消了 r 对 q 的依赖，但 q 已单独列出，仍应保留。
         var explicitEntry = new ServiceEntry("r") { Depends = [] };
 
         var order = StartupOrder.Expand([Entry("q"), explicitEntry], Registry(typeof(R), typeof(Q)));
@@ -131,8 +131,7 @@ public class StartupOrderTests
     [Fact]
     public void 显式条目的种子_去重后照进累计()
     {
-        // r 被显式列出且带条目级种子 7(覆盖声明的默认 1);q 吃进 r 的累计 = 1 + 7 = 8,
-        // 依赖天然在前,r 的累计就是种子本身(无人依赖它)
+        // r 的权重从 1 改为 7，已列出的 q 只应计入一次 r 的权重，累计为 8。
         var withWeight = new ServiceEntry("r") { Weight = 7 };
 
         var order = StartupOrder.Expand([Entry("q"), withWeight], Registry(typeof(R), typeof(Q)));
@@ -145,8 +144,7 @@ public class StartupOrderTests
     [Fact]
     public void 累计大的先起()
     {
-        // 三个互不相干的服务,谁也不依赖谁,全靠累计分先后:
-        // z 的种子 9 最大先起;x、y 同为 1,按发现序 x 在前
+        // z 权重最高，应先启动；x 和 y 同权重，应保留原顺序。
         var order = StartupOrder.Expand(
             [Entry("x"), Entry("y"), Entry("z")], Registry(typeof(X), typeof(Y), typeof(Z)));
 
@@ -156,7 +154,7 @@ public class StartupOrderTests
     [Fact]
     public void 条目种子覆盖声明值()
     {
-        // 声明 n 种子 9;条目写 3,以条目为准,n 的累计 3 压过种子 1 的 c,排前面
+        // n 的权重应从声明的 9 改为 3，仍高于 c 的 1。
         var entry = new ServiceEntry("n") { Weight = 3 };
 
         var order = StartupOrder.Expand([entry, Entry("c")], Registry(typeof(N), typeof(C)));
@@ -168,7 +166,7 @@ public class StartupOrderTests
     [Fact]
     public void 声明的权重小于1_报错()
     {
-        // 负数/零的种子会把自己排到依赖前面去,登记时就拦
+        // 声明本身不合法时，读取服务特性就应失败，无需等到排序。
         var e = Assert.Throws<Exception>(() => Registry(typeof(W0)));
 
         Assert.Equal($"'Weight' must be at least 1, service '{typeof(W0).FullName}'", e.Message);
@@ -241,7 +239,7 @@ public class StartupOrderTests
     [Fact]
     public void 依赖写重了_报错()
     {
-        // 同一条边列两次会让累计把被依赖方吃两遍,门口报
+        // 重复依赖会使 q 多计一次 dd 的权重，因此要在计算前拒绝。
         var e = Assert.Throws<Exception>(() =>
             StartupOrder.Expand([Entry("dd")], Registry(typeof(Dd), typeof(Q))));
 
@@ -253,16 +251,13 @@ public class StartupOrderTests
     public void 启动顺序表_标题表头与各行依序排出()
     {
         var registry = Registry(typeof(A), typeof(B), typeof(C));
-        // 条目级种子 5 覆盖声明值 1;a 声明依赖 b。
-        // 累计:a = 种子 5;b = 1 + 5 = 6;c = 1 + 6 = 7(被依赖的吃依赖方的质量)
+        // a 的权重改为 5 后，沿依赖链累计得到 b 为 6、c 为 7。
         var order = StartupOrder.Expand([new ServiceEntry("a") { Weight = 5 }], registry);
 
         var table = StartupOrder.Table(order);
 
         var lines = table.Split('\n');
-        // 表自带标题行(表头即首行,不再有前置引子),之后是分隔行,再之后每行按空白切开逐列对:
-        // 序号, kind, 累计权重, 实例数, 有效依赖(没有依赖的行没有第五列)。
-        // 多依赖列是 "x, y",按空白切会得到 "x," 与 "y" 两截,断言多依赖行时按此预期
+        // 按空白拆分数据行后，c 因为没有依赖而只有四列。
         Assert.Equal(["#", "Kind", "Weight", "Amount", "Depends"],
             lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries));
         var rows = lines.Skip(2)
@@ -276,8 +271,7 @@ public class StartupOrderTests
     [Fact]
     public void 展开条目_实例数声明值复写进输出条目()
     {
-        // 多实例服务直接列进清单(依赖边只能挂单例,multi 不能走 [ServiceDescriptorAttribute(Depends)] 进依赖补全):
-        // 声明的 Amount = 2 复写进输出条目,表里照排,不回登记表查
+        // 多实例服务不能作为依赖自动补齐，必须显式列出，启动表应保留声明的实例数。
         var order = StartupOrder.Expand([Entry("multi")], Registry(typeof(Multi)));
 
         var entry = Assert.Single(order);

@@ -7,6 +7,7 @@ namespace Aix.Http;
 
 public partial class HttpServer
 {
+    // 依次接收和处理请求，直到服务器停止或监听器关闭。
     private async Task RunLoop(IServiceReference owner)
     {
         var stop = _stopping.Token;
@@ -35,6 +36,7 @@ public partial class HttpServer
         }
     }
 
+    // 处理一次请求，在超时、停服或读写失败时中断连接。
     private async Task Handle(HttpListenerContext http, IServiceReference owner, byte[] buffer, CancellationToken stop)
     {
         var response = http.Response;
@@ -60,6 +62,7 @@ public partial class HttpServer
         }
     }
 
+    // 中断当前响应，连接已关闭等异常只记入日志。
     private void Abort(HttpListenerResponse response)
     {
         try
@@ -72,6 +75,7 @@ public partial class HttpServer
         }
     }
 
+    // 校验并读取请求，交给服务处理；无效或超限的请求直接返回错误。
     private async Task<HttpResponse> Process(HttpListenerRequest request, IServiceReference owner, byte[] buffer,
         CancellationTokenSource deadline)
     {
@@ -110,7 +114,8 @@ public partial class HttpServer
         }
     }
 
-    // 关停时不能让监听循环等服务邮箱的回信。即使 HTTP 已经放弃等待，也要接住迟到的调用异常。
+    // 将请求转给指定服务，超时返回 504，其他可处理的异常返回 500。
+    // 注意：停服时监听循环会放弃等待，仍需在这里处理迟到的服务异常。
     private async Task<HttpResponse> Dispatch(IServiceReference owner, HttpRequest message)
     {
         try
@@ -128,6 +133,7 @@ public partial class HttpServer
         }
     }
 
+    // 将状态码和响应头写回客户端，仅在请求方法和状态码允许时发送正文。
     private static async Task WriteResponse(HttpListenerContext http, HttpResponse reply, CancellationToken token)
     {
         var response = http.Response;

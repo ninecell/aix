@@ -3,11 +3,12 @@ using System.Text;
 
 namespace Aix.Logging;
 
-// 模板解析：把模板串切成字面段和字段段。
-// 支持 {{ / }} 转义字面大括号、{字段名} / {字段名:格式} / {字段名,宽度} / {字段名,宽度:格式}；
-// 写坏了的占位符（名字不合法、对齐宽度不合法、没写完的 {）原样当文本输出，不报错。
+// 将输出模板拆分为普通文本和字段。
 internal sealed partial class OutputTemplate
 {
+    // 解析并返回可重复使用的输出模板。
+    // 说明：用 {{ 和 }} 表示大括号，字段可写成 {字段名,宽度:格式}，宽度和格式均可省略。
+    // 注意：无法解析的占位符会按原文输出。
     public static OutputTemplate Parse(string template)
     {
         var tokens = new List<Token>();
@@ -21,6 +22,7 @@ internal sealed partial class OutputTemplate
         return new OutputTemplate([.. tokens]);
     }
 
+    // 读取一个字符、转义符或占位符，返回下一次读取的位置。
     private static int ReadNext(string template, int index, List<Token> tokens, StringBuilder literal)
     {
         var ch = template[index];
@@ -36,10 +38,10 @@ internal sealed partial class OutputTemplate
         return index + 1;
     }
 
+    // 读取占位符并返回下一个字符的位置，遇到无效占位符时保留原文。
     private static int ReadPlaceholder(string template, int open, List<Token> tokens, StringBuilder literal)
     {
         var close = template.IndexOf('}', open + 1);
-        // 没写完的 { 到结尾都当文本
         if (close < 0)
         {
             literal.Append(template, open, template.Length - open);
@@ -60,6 +62,7 @@ internal sealed partial class OutputTemplate
         return close + 1;
     }
 
+    // 把累积的普通文本合并成一段，保留它与字段的先后顺序。
     private static void FlushLiteral(List<Token> tokens, StringBuilder literal)
     {
         if (literal.Length == 0) return;
@@ -67,13 +70,13 @@ internal sealed partial class OutputTemplate
         literal.Clear();
     }
 
-    // 写坏了的占位符返回 null，由调用方原样当文本输出
+    // 解析大括号内的字段定义，名称或对齐宽度无效时返回 null。
     private static Token? ParsePlaceholder(ReadOnlySpan<char> tag)
     {
         if (!TrySplit(tag, out var name, out var format, out var alignment)) return null;
         if (name.Length == 0 || !IsName(name)) return null;
 
-        // 对齐宽度：可带负号的整数；不认正号，且拒绝 int.MinValue（取反会溢出）
+        // 宽度允许负号但不允许正号；对齐时需要取反，因此不能接受 int.MinValue。
         var width = 0;
         if (!alignment.IsEmpty &&
             (alignment[0] == '+' ||
@@ -95,7 +98,7 @@ internal sealed partial class OutputTemplate
         return new Token(kind, name.ToString(), format.IsEmpty ? null : format.ToString(), width);
     }
 
-    // 括号里的内容拆成字段名、对齐宽度、格式三段；{名字,} 和 {名字,:格式} 属于写坏了，返回 false
+    // 拆出字段名、格式和对齐宽度，逗号后缺少对齐宽度时返回 false。
     private static bool TrySplit(
         ReadOnlySpan<char> tag,
         out ReadOnlySpan<char> name,
@@ -109,6 +112,7 @@ internal sealed partial class OutputTemplate
         alignment = ReadOnlySpan<char>.Empty;
 
         if (formatAt < 0 && alignAt < 0) return true;
+        // 冒号后的逗号属于格式的一部分，不能当作对齐宽度的分隔符。
         if (alignAt < 0 || (formatAt >= 0 && alignAt > formatAt))
         {
             name = tag[..formatAt];
@@ -130,7 +134,8 @@ internal sealed partial class OutputTemplate
         return true;
     }
 
-    // 字段名：字母或下划线开头，后面接字母、数字、下划线，可以用点号连成多段；纯数字（位置参数）也算
+    // 判断字段名是否合法，纯数字的位置参数也有效。
+    // 说明：名称可用点号分段，每段以字母或下划线开头，后面还可使用数字。
     private static bool IsName(ReadOnlySpan<char> name)
     {
         if (char.IsDigit(name[0])) return name.IndexOfAnyExcept("0123456789") < 0;

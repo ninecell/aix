@@ -3,13 +3,20 @@ using Aix.Core;
 
 namespace Aix.Http;
 
-// 请求数据独立于连接；即使客户端已超时，服务仍可能在处理这条消息。
+// 保存交给服务处理的请求数据。
+// 说明：请求数据不依赖连接，客户端超时后服务仍可继续读取。
 public sealed class HttpRequest : IRequest<HttpResponse>
 {
+    // 客户端使用的请求方法。
     public required string Method { get; init; }
+    // 客户端发送的原始请求地址，保留查询字符串。
     public required string RawUrl { get; init; }
+    // 请求地址中的绝对路径，不含查询字符串。
     public required string Path { get; init; }
+    // 解析后的查询参数，同名参数可有多个值。
     public NameValueCollection Query { get; init; } = new();
+    // 随请求发送的头字段。
     public NameValueCollection Headers { get; init; } = new();
+    // 请求正文的原始字节，不与后续请求共用缓冲区。
     public byte[] Body { get; init; } = [];
 }

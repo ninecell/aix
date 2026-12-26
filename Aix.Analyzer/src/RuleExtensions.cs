@@ -7,6 +7,7 @@ namespace Aix.Analyzer;
 
 internal static class RuleExtensions
 {
+    // 生成规则的诊断描述，默认启用。禁止项对应错误，待核实项对应警告。
     internal static DiagnosticDescriptor ToDescriptor(this Rule rule, bool enabledByDefault = true)
     {
         var severity = rule.Severity switch

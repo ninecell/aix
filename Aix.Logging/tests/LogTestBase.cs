@@ -4,12 +4,12 @@ using FileOptions = Aix.Logging.Options.FileOptions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-// LoggerFactory和 Console.Out 都是进程级共享状态，关闭并行防止不同测试类互相串扰
+// 各测试类共用 LoggerFactory 和 Console.Out，并行执行会互相改写配置和输出。
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Logging.Tests;
 
-// ILoggerOptions 的测试桩：库不替调用方持有配置默认值，测试按需造数
+// 提供可按测试需要调整的日志配置。
 public sealed record TestOptions : ILoggerOptions
 {
     public Dictionary<string, Level> Level { get; init; } = [];
@@ -21,6 +21,7 @@ public sealed record TestOptions : ILoggerOptions
     public FileOptions File { get; init; } = new();
 }
 
+// 保存一条日志及写入时生效的作用域属性。
 internal sealed record CapturedLog(
     string Category,
     LogLevel Level,
@@ -28,17 +29,19 @@ internal sealed record CapturedLog(
     Exception? Exception,
     IReadOnlyDictionary<string, object?> Scopes);
 
-// 内存捕获实现：零磁盘 IO，精确记录经 GatedLogger 放行的日志、scope 和 Dispose 状态
+// 在内存中记录收到的日志、作用域和释放状态。
 internal sealed class CapturingProvider : ILoggerProvider
 {
     private readonly ConcurrentQueue<CapturedLog> _entries = new();
 
     public bool Disposed { get; private set; }
 
+    // 累计创建过的作用域数量，包括已结束的作用域。
     public int ScopeCount => _scopeCount;
 
     private int _scopeCount;
 
+    // 返回按写入顺序排列的日志快照。
     public IReadOnlyList<CapturedLog> Entries => _entries.ToArray();
 
     public string[] Messages => _entries.Select(e => e.Message).ToArray();
@@ -76,6 +79,7 @@ internal sealed class CapturingProvider : ILoggerProvider
         {
             var merged = new Dictionary<string, object?>();
             if (_scopes.Value is { Count: > 0 } stack)
+                // 从外到内合并，让内层作用域的同名属性优先。
                 foreach (var item in stack.Reverse())
                     if (item is IEnumerable<KeyValuePair<string, object>> pairs)
                         foreach (var (k, v) in pairs)
@@ -94,7 +98,7 @@ internal sealed class CapturingProvider : ILoggerProvider
     }
 }
 
-// xUnit 每个用例创建一个测试实例，即使用例失败也会释放，避免配置、级别和模板统计影响下一例。
+// 每个测试结束后重置日志工厂，避免配置、级别和模板统计影响后续测试。
 public abstract class LogTestBase : IDisposable
 {
     public void Dispose()
@@ -105,6 +109,7 @@ public abstract class LogTestBase : IDisposable
 
 internal static class ConsoleCapture
 {
+    // 执行指定操作并返回期间的标准输出，操作失败时也会恢复原来的输出。
     public static string Run(Action action)
     {
         var output = new StringWriter();

@@ -7,6 +7,7 @@ namespace Aix.Hot.Tests;
 
 public class DependencyTests
 {
+    // 不应出现在规则库运行时依赖中的程序集及其子项。
     private static readonly string[] ForbiddenFamilies =
     [
         "Aix.Dev", "Aix.Analyzer", "Aix.Cli", "Aix.Core", "Aix.Hosting",
@@ -21,6 +22,7 @@ public class DependencyTests
         Assert.DoesNotContain(names, IsForbidden);
     }
 
+    // 启动器及其引用程序集应被排除，但不能误排 Aix.Alc 之类的普通类库。
     [Theory]
     [InlineData("aix", true)]
     [InlineData("aix.Reference", true)]
@@ -31,6 +33,7 @@ public class DependencyTests
         Assert.Equal(forbidden, IsForbidden(name));
     }
 
+    // 从规则库的依赖清单提取不含版本号的库名。
     private static string[] RuntimeLibraries()
     {
         // 只读类库自己的清单，避免把测试框架的依赖也算进去。
@@ -41,6 +44,7 @@ public class DependencyTests
             .Select(library => library.Name.Split('/')[0]).ToArray();
     }
 
+    // 判断依赖是否属于启动器、开发工具或服务运行时。
     private static bool IsForbidden(string name)
     {
         // 启动器的程序集名是 aix，按前缀匹配会把所有 Aix.* 都算进去。

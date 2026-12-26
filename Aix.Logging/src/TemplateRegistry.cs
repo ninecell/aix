@@ -4,34 +4,34 @@ using System.Runtime.CompilerServices;
 namespace Aix.Logging;
 
 /// <summary>
-/// 模板登记簿：按消息模板串计数。模板串就是日志的身份（xis 那边 md5(格式串) 的等价物，
-/// 这里直接用原文，还能拿它 grep 回代码），按量优化日志（删哪条、调哪个级别）时哪句模板吵一目了然。
-/// GatedLogger 每放行一条日志就把它的模板带过来 +1。每条日志管道一份，随管道建（LoggerFactory.Config 切换管道后从头计数）。
-/// 同时记着各模板的 {MessageTemplate} 属性值，供输出模板渲染用（桥不自带这个字段，靠推 scope 补上）。
+/// 统计当前日志管道中各消息模板的使用次数，并提供输出模板原文所需的属性。
+/// 说明：只统计通过级别检查的日志，切换管道后重新计数。
 /// </summary>
 internal sealed class TemplateRegistry(bool wantsMessageTemplate)
 {
+    // 按模板原文分别累计使用次数。
     private readonly ConcurrentDictionary<string, StrongBox<long>> _counts = new(StringComparer.Ordinal);
+    // 缓存每个模板对应的作用域属性。
     private readonly ConcurrentDictionary<string, Dictionary<string, object>> _scopes = new(StringComparer.Ordinal);
 
-    // 输出模板配了 {MessageTemplate}（带 :l 这类格式后缀也算）才给日志挂模板属性
-    // （每次日志要推一个 scope，见 GatedLogger），没配不掏这份钱
+    // 输出格式是否需要 {MessageTemplate} 属性。
     public bool WantsMessageTemplate { get; } = wantsMessageTemplate;
 
-    // 给一个模板 +1；计数加在各自的盒子上（Interlocked），不加锁，并发下也精确
+    // 将指定模板的使用次数加一，忽略没有模板的日志。
     public void Count(string? template)
     {
         if (template is null) return;
         Interlocked.Increment(ref _counts.GetOrAdd(template, static _ => new StrongBox<long>()).Value);
     }
 
-    // 这个模板的 {MessageTemplate} 属性值：同一个模板反复用同一个字典（内容不可变，跨线程共享安全）
+    // 返回包含模板原文的作用域属性。
+    // 注意：同一模板的字典会被多个线程共用，取出后不要修改。
     public Dictionary<string, object> ScopeOf(string template)
     {
         return _scopes.GetOrAdd(template, static t => new Dictionary<string, object> { ["MessageTemplate"] = t });
     }
 
-    // 各模板从当前管道启用以来的条数，多的排前面，同数按模板串排稳定
+    // 返回各模板的使用次数，按次数降序排列，次数相同时按模板原文升序排列。
     public IReadOnlyList<(string Template, long Count)> Snapshot()
     {
         return

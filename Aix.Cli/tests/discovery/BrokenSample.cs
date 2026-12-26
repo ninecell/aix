@@ -1,11 +1,12 @@
 namespace Aix.Cli.Tests;
 
-// SampleBroken 只按路径读取，不把它引进正常启动会扫描的测试输出目录。
+// 提供无效命令样例的文件路径和预期错误。
+// 说明：按路径读取 SampleBroken，不把它引入正常启动时会扫描的测试输出目录。
 internal static class BrokenSample
 {
     internal static string DllPath => SampleFiles.Dll("SampleBroken");
 
-    // 以完整类型名为键，Resolve / Scan / CLI 三层对照同一份独立的契约清单。
+    // 按类全名记录预期错误，供单个类型解析、批量扫描和程序入口测试核对。
     internal static readonly IReadOnlyDictionary<string, string> Contracts = new Dictionary<string, string>
     {
         ["SampleBroken.Broken"] = "SampleBroken.Broken.Run: parameter 'address' type System.Uri is not supported",

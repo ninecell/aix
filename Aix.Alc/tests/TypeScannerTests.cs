@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证类型扫描的范围、依赖版本和扫描结果的有效期。
 public class TypeScannerTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-types-");
@@ -114,7 +115,7 @@ public class TypeScannerTests : IDisposable
     public void 名册中的其他程序集只用来解析依赖()
     {
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
-        // 其他测试释放的上下文可能还没回收，只检查本次扫描有没有装入新的运行时程序集。
+        // 其他测试留下的环境可能尚未回收，因此只检查这次扫描新增的程序集。
         var before = AppDomain.CurrentDomain.GetAssemblies();
         using var types = assemblies.ScanTypes([Samples.A]);
         var names = types.Select(type => type.FullName).ToArray();
@@ -153,6 +154,7 @@ public class TypeScannerTests : IDisposable
         Assert.Equal(target, types.SourceFile(child));
     }
 
+    // 生成含有指定基类的程序集，返回基类以便构造派生类型。
     private static Type WriteBase(string file, string name)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("BaseLibrary"), typeof(object).Assembly);
@@ -237,6 +239,7 @@ public class TypeScannerTests : IDisposable
         GC.KeepAlive(types);
     }
 
+    // 释放扫描结果后保留类型数组，用弱引用检查无关的程序集内容能否回收。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (Type[], WeakReference) Inspect()
     {

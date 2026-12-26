@@ -7,12 +7,13 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证命令执行时使用匹配的程序集和命令表，并在结束或转交后释放相应资源。
 public partial class AixTests
 {
     [Fact]
     public async Task 无关程序集和命令碰巧叫Hosting和server_普通动作仍用临时环境且失败释放()
     {
-        // 用空程序集走到类解析这一步，不把整个服务器引入测试进程。
+        // 空程序集足以触发命令类解析失败，无需引入服务器实现。
         var dir = Directory.CreateTempSubdirectory("aix-hosting-");
         try
         {
@@ -109,7 +110,7 @@ public partial class AixTests
         int code;
         try
         {
-            // 启动和交接都是同步的。等调用栈退回来，再检查异步状态机和命令上下文是否还留着旧集合。
+            // 启动信息在首次异步等待前就已取走。此时命令仍在运行，旧程序集集合应已可回收。
             Assert.False(running.IsCompleted);
             Assert.NotNull(old);
             GC.Collect();

@@ -6,15 +6,18 @@ namespace Aix.Service;
 
 public sealed partial record ServiceDescriptor
 {
+    // 从服务类 T 的声明中读取服务描述。
     public static ServiceDescriptor Resolve<T>() where T : Service => Resolve(typeof(T));
 
+    // 读取并校验指定类型的服务声明，缺少声明时抛出异常。
     public static ServiceDescriptor Resolve(Type type)
     {
         return TryResolve(type, typeof(ServiceDescriptorAttribute), typeof(Section))
                ?? throw new Exception($"Type '{type.FullName}' is not a service: missing service descriptor");
     }
 
-    // 扫描时三个类型都来自同一个元数据上下文，不能和执行环境中的 typeof 混用。
+    // 从类型的特性元数据中解析服务描述，未声明服务时返回 null。
+    // 注意：扫描程序集时，三个类型须来自同一元数据上下文，不能与运行时类型混用。
     internal static ServiceDescriptor? TryResolve(Type type, Type attributeType, Type sectionType)
     {
         var attr = type.GetCustomAttributesData().SingleOrDefault(a => a.AttributeType == attributeType);
@@ -24,7 +27,7 @@ public sealed partial record ServiceDescriptor
         if (string.IsNullOrWhiteSpace(kind) || kind.Any(char.IsWhiteSpace))
             throw new Exception($"Invalid service kind: {type.FullName}");
 
-        // 只读框架自己的默认值，不实例化扫描到的业务注解。
+        // 元数据只包含显式赋值的参数，省略的参数沿用框架特性的默认值。
         var defaults = new ServiceDescriptorAttribute(kind);
         var descriptor = new ServiceDescriptor
         {
@@ -44,6 +47,7 @@ public sealed partial record ServiceDescriptor
         return descriptor;
     }
 
+    // 解析服务声明中的一个具名参数，并校验配置类型。
     private static void ReadArgument(ServiceDescriptor descriptor, CustomAttributeNamedArgument arg, Type sectionType)
     {
         var value = arg.TypedValue.Value;
@@ -59,13 +63,14 @@ public sealed partial record ServiceDescriptor
                 descriptor.Depends = value is null ? [] : ReadDepends((IList<CustomAttributeTypedArgument>)value, descriptor.Kind);
                 break;
             case nameof(ServiceDescriptorAttribute.Conf):
-                // 配置类型只用于核对声明，不随描述留在登记表里。
+                // 描述不保存配置类型，避免长期引用扫描时的程序集。
                 if (value is Type conf && !sectionType.IsAssignableFrom(conf))
                     throw new Exception($"Invalid service config: {descriptor.ClassName}");
                 break;
         }
     }
 
+    // 读取服务依赖列表并检查每个名称是否有效。
     private static string[] ReadDepends(IList<CustomAttributeTypedArgument> items, string service)
     {
         var depends = new string[items.Count];

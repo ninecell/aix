@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 显示宽度与垫宽:CJK/全角占 2 列,帮助页的列对齐全靠它
+// 验证中英文混排时的终端显示宽度和补空格规则。
 public class DisplayTests
 {
     [Theory]
@@ -12,19 +12,19 @@ public class DisplayTests
     [InlineData("分组", 4)]
     [InlineData("分组demo", 8)]
     [InlineData("！", 2)] // 全角标点
-    [InlineData("、", 2)] // CJK 标点
+    [InlineData("、", 2)] // 中日韩标点
     [InlineData("￥", 2)] // 全角符号
     [InlineData("A１", 3)] // 半角字母 + 全角数字
-    [InlineData("🎮", 2)] // 代理对按 2 列近似
+    [InlineData("🎮", 2)] // 代理对按两列估算。
     [InlineData("ᄀ", 2)] // 谚文字母
     [InlineData("あ", 2)] // 平假名
-    [InlineData("㐀", 2)] // CJK 扩展 A
+    [InlineData("㐀", 2)] // 中日韩统一表意文字扩展 A
     [InlineData("ꀀ", 2)] // 彝文
     [InlineData("가", 2)] // 谚文音节
-    [InlineData("豈", 2)] // CJK 兼容汉字
-    [InlineData("︰", 2)] // CJK 兼容形式
+    [InlineData("豈", 2)] // 中日韩统一表意文字
+    [InlineData("︰", 2)] // 中日韩兼容形式
     [InlineData("aあ", 3)] // 半角与宽字符混排
-    [InlineData("\u0301", 1)] // 组合字符不在区段表里:按 1 列算(不追究)
+    [InlineData("\u0301", 1)] // 组合字符不在宽字符表内，按一列估算。
     public void 宽度_按显示列计(string s, int expected)
     {
         Assert.Equal(expected, Display.Width(s));
@@ -36,7 +36,7 @@ public class DisplayTests
         Assert.Equal("a  ", Display.Pad("a", 3));
         Assert.Equal("分 ", Display.Pad("分", 3));
         Assert.Equal("abcd", Display.Pad("abcd", 2));
-        // 列宽为零/负数是调用方算错的形状:只保证不炸、不多垫
+        // 列宽为零或负数时仍应保留原文，不额外补空格。
         Assert.Equal("ab", Display.Pad("ab", 0));
         Assert.Equal("ab", Display.Pad("ab", -1));
     }

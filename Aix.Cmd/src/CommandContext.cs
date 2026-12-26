@@ -2,22 +2,28 @@ using System.Collections.Immutable;
 
 namespace Aix.Cmd;
 
-// 一次调用的只读输入。参数按传入顺序原样保留。
+// 保存一次命令调用的参数、命令表和输出目标。
 public class CommandContext
 {
-    // 命令只依赖自己的上下文，不需要引用负责装载程序集的库。
+    // 保存同一次扫描得到的程序集和命令表。
+    // 说明：用 object 引用程序集集合，避免命令库依赖程序集加载库。
     private sealed record Startup(object Assemblies, CommandCatalog Commands);
+    // 尚未取走的启动信息，未提供或已取走时为 null。
     private Startup? _startup;
 
+    // 创建保留启动信息的命令上下文，供动作按需取用。
     internal CommandContext(string[] args, object assemblies, CommandCatalog commands) : this(args, commands.Roots)
     {
         _startup = new Startup(assemblies, commands);
     }
 
-    // 解析命令时只借用，动作接手后，上下文就不再持有整份程序集。
+    // 读取启动时的程序集集合，不取走启动信息。
+    // 注意：启动信息被取走后不能再读取。
     internal T StartupAssemblies<T>() where T : class => Volatile.Read(ref _startup)?.Assemblies as T
         ?? throw new InvalidOperationException("Startup assemblies are not available");
 
+    // 取出启动时的程序集集合和命令表，并解除上下文对启动信息的引用。
+    // 注意：只有一次调用能成功取出，类型不匹配不会消耗这次机会。
     internal (T Assemblies, CommandCatalog Commands) TakeStartup<T>() where T : class
     {
         var startup = Volatile.Read(ref _startup);
@@ -29,8 +35,10 @@ public class CommandContext
         return (assemblies, startup.Commands);
     }
 
+    // 用原始参数和当前已发布的根命令创建调用上下文。
     public CommandContext(string[]? args) : this(args, Cmd.Commands.Current.Roots) { }
 
+    // 为本次调用绑定参数和已经建好的命令表。
     internal CommandContext(string[]? args, ImmutableDictionary<string, CommandInfo> commands)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -38,18 +46,24 @@ public class CommandContext
         Commands = commands;
     }
 
+    // 用原始参数和指定的根命令创建调用上下文。
     public CommandContext(string[] args, Dictionary<string, CommandInfo> commands)
         : this(args, commands.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase)) { }
 
+    // 按原始顺序保存的命令行参数副本。
     public IReadOnlyList<string> Args { get; }
 
-    // 每次调用独立指定输出。同一个动作里的多个异步任务可以并行写行。
+    // 本次调用的标准输出，支持并发写入整行。
     public TextWriter Output { get; init => field = TextWriter.Synchronized(value); } = Console.Out;
+    // 本次调用的错误输出，支持并发写入整行。
     public TextWriter Error { get; init => field = TextWriter.Synchronized(value); } = Console.Error;
 
+    // 向本次调用的标准输出写一行。
     public void WriteLine(string? text = null) => Output.WriteLine(text);
+    // 向本次调用的错误输出写一行。
     public void WriteError(string? text) => Error.WriteLine(text);
 
-    // 已建好的根命令按名称查找；调用方之后修改传入的集合，不会改变本次调用看到的命令。
+    // 按名称查找本次调用可用的根命令，不区分大小写。
+    // 说明：修改传入的字典不会改变这里的命令表。
     public IReadOnlyDictionary<string, CommandInfo> Commands { get; }
 }

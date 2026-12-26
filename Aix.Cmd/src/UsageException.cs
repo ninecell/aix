@@ -1,4 +1,5 @@
 namespace Aix.Cmd;
 
-// 命令自行检查输入时抛出，程序入口按用法错误退出，不当作执行失败。
+// 表示命令行输入不符合用法要求。
+// 说明：命令自行校验输入时也可抛出此异常，以区别于执行失败。
 public class UsageException(string message) : Exception(message);

@@ -6,7 +6,8 @@ namespace Aix.Cli.Runtime;
 
 internal static partial class CommandDiscover
 {
-    // 声明只描述单个类型；建树用的索引都是本次调用私有的，失败后也能拿同一份声明重试。
+    // 根据命令声明建立命令树，返回按名称索引的根命令。
+    // 说明：构建过程中不修改声明，失败后可用同一组声明重试。
     public static Dictionary<string, CommandInfo> BuildTree(CommandDictionary commands)
     {
         var roots = new CommandDictionary(StringComparer.OrdinalIgnoreCase);
@@ -18,7 +19,7 @@ internal static partial class CommandDiscover
             .ToDictionary(n => n.Name, n
                     => BuildNode(n, n.Name, children, seen),
                 StringComparer.OrdinalIgnoreCase);
-        // 孤儿已在分组时拦住，剩下从根走不到的节点必定有成环的父链。
+        // 已排除父命令缺失的情况；仍无法从根到达的命令，其父级关系必然包含循环。
         if (seen.Count == commands.Count) return tree;
 
         var lost = commands.Values
@@ -28,6 +29,7 @@ internal static partial class CommandDiscover
         throw new Exception($"command parent cycle involving: {string.Join(", ", lost)}");
     }
 
+    // 按父命令将声明分组，检查父命令、扩展权限和同级名称冲突。
     private static void MakeIndex(CommandDictionary commands, CommandDictionary roots,
         Dictionary<string, CommandDictionary> children)
     {
@@ -57,6 +59,7 @@ internal static partial class CommandDiscover
         }
     }
 
+    // 在同级命令中登记一个命令，重名时报告冲突双方。
     private static void Register(CommandDictionary siblings, CommandDeclaration node, string? parent)
     {
         if (siblings.TryAdd(node.Name, node)) return;
@@ -64,6 +67,7 @@ internal static partial class CommandDiscover
         throw new Exception(DuplicateMessage((node.Name, node.Classname), (other.Name, other.Classname), parent));
     }
 
+    // 检查命令的动作组合，递归创建带完整路径的命令及其子命令。
     private static CommandInfo BuildNode(CommandDeclaration node, string path,
         Dictionary<string, CommandDictionary> children,
         HashSet<string> seen)
@@ -93,7 +97,8 @@ internal static partial class CommandDiscover
         };
     }
 
-    // 名字拼写与类名都按 ordinal 排，报错不随收集顺序变化。
+    // 生成包含两个冲突类名的命令重名提示。
+    // 说明：按字符编码顺序确定命令名的拼写和类名顺序，使提示不依赖收集顺序。
     private static string DuplicateMessage((string Name, string Classname) a, (string Name, string Classname) b,
         string? parent)
     {
@@ -104,7 +109,8 @@ internal static partial class CommandDiscover
         return $"duplicate {kind} '{shown}'{under} found in {first.Classname} and {second.Classname}";
     }
 
-    // 自加载和部署扫描可能找到同一条命令：同一身份留第一份，不同身份同名则报错。
+    // 将新发现的根命令合并到已有命令表。
+    // 说明：重复发现相同命令时保留第一份；同名但声明类或程序集不同则报错。
     internal static void Merge(Dictionary<string, CommandInfo> roots, Dictionary<string, CommandInfo> incoming)
     {
         foreach (var (name, cmd) in incoming)

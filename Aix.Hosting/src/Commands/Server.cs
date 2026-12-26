@@ -9,10 +9,12 @@ using Aix.Serilog;
 
 namespace Aix.Hosting.Commands;
 
+// 提供节点的启动和停止命令。
 [Command("server", Desc = "server control")]
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed class Server(CommandContext ctx) : Command(ctx)
 {
+    // 取得节点基准目录的绝对路径，未设置 BASEDIR 时使用当前目录。
     internal static string ResolveBasedir()
     {
         return Environment.GetEnvironmentVariable("BASEDIR") is { Length: > 0 } dir
@@ -20,6 +22,7 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
             : Directory.GetCurrentDirectory();
     }
 
+    // 加载节点配置，设置启动模式并初始化日志。
     private static void Prepare(string basedir, string name, string mode, string? conf = null)
     {
         var cnf = conf ?? $"conf/{name}.toml";
@@ -28,15 +31,15 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         config.TryGet<NodeSection>(out var cfg);
         if (cfg is null) throw new Exception("config is required, section: [node].");
 
-        // mode 只从命令行来:写进配置,后面所有地方统一从配置读
+        // 启动模式以命令行参数为准，覆盖配置文件中的值后各处只需读取配置。
         Node.SetMode(mode);
         config.TryGet<LoggerSection>(out var section);
         var logging = section ?? LoggerSection.Default;
-        // 输出实例的类型在 Aix.Serilog（约定不热更），交给 LoggerFactory.Config 后被门面长期持有也不牵连 Aix.Hosting
+        // 日志工厂会长期引用输出对象，因此使用无需热更新的 Aix.Serilog 实现。
         LoggerFactory.Config(logging, new SerilogProvider(logging));
     }
 
-    // 启动服务器
+    // 按指定配置启动节点，并等待节点停止。
     [Action("start server")]
     public async Task<int> Start(
         [Desc("server name")] string name,
@@ -45,12 +48,10 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         string? conf = null
     )
     {
-        // --mode= 传成空串在这拦,别把空值写进配置
         if (string.IsNullOrWhiteSpace(mode)) throw new Exception("mode is required");
         var basedir = ResolveBasedir();
         Prepare(basedir, name, mode, conf);
 
-        // Run 管节点的一辈子(boot → 挂住等停止信号 → 收尾);这里只管把日志冲干净
         try
         {
             var booter = new Booter(basedir, name);
@@ -58,12 +59,13 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         }
         finally
         {
-            // 文件输出有自己的写线程:不管正常停还是起挂了,把没落盘的冲完再退
+            // 日志文件由后台线程写入，即使启动失败也要等剩余日志写完再退出。
             LoggerFactory.Dispose();
         }
     }
 
-    // 停止服务器
+    // 提供停止指定节点的命令入口。
+    // 注意：停止操作尚未实现，加载配置后会抛出 NotImplementedException。
     [Action("stop server")]
     public Task<int> Stop(
         [Desc("server name")] string name,

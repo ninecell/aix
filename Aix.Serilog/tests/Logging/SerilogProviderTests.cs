@@ -6,12 +6,11 @@ using Microsoft.Extensions.Logging;
 using LoggerFactory = Aix.Logging.LoggerFactory;
 using Xunit;
 
-// LoggerFactory 门面是进程级的，本类测试都会 Dispose / Config 它，测试类之间不并行
+// 测试共用进程内的 LoggerFactory，并行执行会互相替换或关闭日志输出。
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Serilog.Tests.Logging;
 
-// Serilog 输出实现的端到端验证：实例传给 LoggerFactory.Config 接进门面、并发异步队列不丢不乱、滚动切分、模板与 scope 渲染
 public sealed partial class SerilogProviderTests : IDisposable
 {
     private const string FileTemplate =
@@ -28,12 +27,13 @@ public sealed partial class SerilogProviderTests : IDisposable
         _dir.Delete(true);
     }
 
-    // 与 Server.Prepare 同一步：按配置建好 Serilog 输出实例，交给 LoggerFactory.Config
+    // 让日志工厂按指定配置使用 Serilog 输出。
     private static void UseSerilog(TestOptions options)
     {
         LoggerFactory.Config(options, new SerilogProvider(options));
     }
 
+    // 返回只向当前测试的临时目录写文件的日志配置。
     private TestOptions FileOnly(string template = FileTemplate, int? maxSizeMB = null)
     {
         return TestOptions.Default with
@@ -44,6 +44,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         };
     }
 
+    // 按文件名顺序返回本次测试生成的日志文件。
     private FileInfo[] Files()
     {
         return _dir.GetFiles("test-*.log").OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
@@ -54,6 +55,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         return Files().SelectMany(f => File.ReadAllLines(f.FullName)).ToArray();
     }
 
+    // 逐行校验日志格式并返回匹配结果。
     private List<Match> ReadLines()
     {
         var lines = new List<Match>();
@@ -73,6 +75,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         return line.Groups["message"].Value;
     }
 
+    // 写入并关闭日志输出，返回去掉首行启动记录后的日志内容。
     private string[] WriteViaLoggerAndReadBody(TestOptions options, Action<ILogger> write)
     {
         LoggerFactory.Dispose();
@@ -93,7 +96,6 @@ public sealed partial class SerilogProviderTests : IDisposable
     public void Config前拿到的Logger_Config后自动切换到Serilog文件输出()
     {
         LoggerFactory.Dispose();
-        // 先在未 Config 时拿 logger，模拟起服前低层模块缓存的 ILogger
         var early = LoggerFactory.Create("Early.Service");
 
         UseSerilog(FileOnly());
@@ -118,7 +120,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         const int writers = 100;
         const int perWriter = 200;
 
-        // 队列只有 16 格，100 个线程一起写必然排满，排满时写日志的调用要等而不是丢
+        // 缩小队列容量，让并发写入时更容易出现队列已满的情况。
         using (var provider = new SerilogProvider(FileOnly(), 16))
         {
             using var go = new ManualResetEventSlim();
@@ -141,6 +143,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         AssertPerWriterOrder(ReadLines(), writers, perWriter);
     }
 
+    // 检查日志总数以及每个写入线程的消息顺序，允许不同线程的消息交错。
     private static void AssertPerWriterOrder(List<Match> lines, int writers, int perWriter)
     {
         Assert.Equal($"Logging started in process {Environment.ProcessId}", Message(lines[0]));
@@ -251,7 +254,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         ], lines);
     }
 
-    // 测试用的配置：只给这里用得到的几项，默认值与服务端的 LoggerSection 一致（只输出控制台、默认行格式、不写文件）
+    // 提供测试用的日志配置，默认只输出到控制台。
     private sealed record TestOptions : ILoggerOptions
     {
         public static TestOptions Default => new();

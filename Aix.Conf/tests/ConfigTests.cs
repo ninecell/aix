@@ -3,23 +3,26 @@ using Xunit;
 
 namespace Aix.Conf.Tests;
 
+// 用节点配置和独立的配置片段验证加载、读写、校验及样本生成。
 public class ConfigTests
 {
-    // 仓库 tests/ 下的真实节点配置文件（csproj 里 CopyToOutputDirectory 随测试部署）
+    // 测试项目会把 tests/server.toml 复制到输出目录，供文件加载测试使用。
     private static string ServerTomlPath => Path.Combine(AppContext.BaseDirectory, "server.toml");
 
+    // 每次从同一份节点配置创建独立空间，避免写入操作影响其他测试。
     private static Space LoadServer(LoadOptions? options = null)
     {
         return Config.Load(ServerTomlPath, options);
     }
 
+    // 从内存加载配置片段，便于单独构造边界情况和错误输入。
     private static Space LoadTOML(string toml, LoadOptions? options = null)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(toml));
         return Config.Load(stream, options);
     }
 
-    // 空间装载要认真实文件路径（挡同一个文件装两遍），测试往临时目录写
+    // 把配置写到独立的临时目录，便于按完整路径判断是否重复加载。
     private static string WriteTemp(string name, string toml)
     {
         var dir = Path.Combine(Path.GetTempPath(), $"aix-conf-{Guid.NewGuid():N}");
@@ -29,7 +32,7 @@ public class ConfigTests
         return path;
     }
 
-    // 每个空间测试用自己的空间名，互不干扰（登记表是进程级静态的，测完也没法摘掉）
+    // 为每个测试生成独立的空间名。空间表由整个进程共享，测试结束后无法注销。
     private static string NewSpace()
     {
         return $"s{Guid.NewGuid():N}";
@@ -102,8 +105,8 @@ public class ConfigTests
         Assert.Same(config, Config.Space(space));
         Assert.Same(config, Config.Space(space.ToUpperInvariant()));
         Assert.Equal("game", Config.Space(space).Get<string>("node.name"));
-        Assert.Equal(space, config.Name); // 容器带着自己的空间名
-        Assert.Equal(new[] { Path.GetFullPath(file) }, config.Files); // 来源文件按装载顺序记着
+        Assert.Equal(space, config.Name);
+        Assert.Equal(new[] { Path.GetFullPath(file) }, config.Files);
         Assert.Contains(space, Config.Spaces());
     }
 
@@ -118,10 +121,10 @@ public class ConfigTests
         var merged = Config.Load(space, nodeFile);
 
         Assert.Same(config, merged);
-        Assert.Equal("game", config.Get<string>("node.name")); // 先装文件里没被盖的键还在
-        Assert.Equal(2, config.Get<int>("node.id")); // 后装的盖掉同键
-        Assert.Equal(8080, config.Get<int>("node.admin")); // 后装文件没写的键不动
-        Assert.Equal("0.0.0.0:1", config.Get<string>("gateway.addr")); // 新段并进来
+        Assert.Equal("game", config.Get<string>("node.name"));
+        Assert.Equal(2, config.Get<int>("node.id"));
+        Assert.Equal(8080, config.Get<int>("node.admin"));
+        Assert.Equal("0.0.0.0:1", config.Get<string>("gateway.addr"));
         Assert.Equal(new[] { Path.GetFullPath(baseFile), Path.GetFullPath(nodeFile) }, config.Files);
     }
 
@@ -142,6 +145,7 @@ public class ConfigTests
         var space = NewSpace();
         Config.Load(space, file);
 
+        // WriteTemp 返回带目录的完整路径。多加一层当前目录，文件本身不变。
         var alias = Path.Combine(Path.GetDirectoryName(file)!, "." + Path.DirectorySeparatorChar, "dup2.toml");
         Assert.Throws<ConfigException>(() => Config.Load(space, alias));
     }
@@ -155,10 +159,10 @@ public class ConfigTests
     [Fact]
     public void 空间_临时装载不进空间表()
     {
-        var config = LoadServer(); // 只给文件名：临时容器，谁装载谁拿着
+        var config = LoadServer();
 
-        Assert.Equal("", config.Name); // 名字是空串
-        Assert.DoesNotContain("", Config.Spaces()); // 不在空间表里，Config.Space("") 取不到它
+        Assert.Equal("", config.Name);
+        Assert.DoesNotContain("", Config.Spaces());
         Assert.Throws<ConfigException>(() => Config.Space(""));
     }
 
@@ -229,7 +233,7 @@ public class ConfigTests
 
         config.Set("extra", new ExtraOptions { Name = "y" });
 
-        var extra = config.Get<ExtraOptions>("extra"); // 若段名进了树，这里会抛 not writable
+        var extra = config.Get<ExtraOptions>("extra"); // SectionName 是只读属性，若写进配置，整段就无法读回。
         Assert.Equal("y", extra.Name);
         Assert.Equal("extra", extra.SectionName);
     }
@@ -239,7 +243,7 @@ public class ConfigTests
     [Fact]
     public void 校验_必填缺失_一次报全()
     {
-        // Name 是空串、Host 是纯空白：两种"缺"都要报，且一次报全
+        // Name 保留空字符串，Host 只填空格，确认一次校验能指出两处问题。
         var ok = new TemplateOptions { Host = "   " }.Validate(out var messages);
 
         Assert.False(ok);
@@ -249,7 +253,7 @@ public class ConfigTests
     [Fact]
     public void 校验_必填齐全_通过()
     {
-        // Connections 是值类型，标了 Required 也不查——给 0（若被查就必挂）锁死这个语义
+        // 特意把必填的连接数设为 0，区分缺少配置和数值范围检查。
         var ok = new TemplateOptions { Name = "game", Host = "10.0.0.1", Connections = 0 }
             .Validate(out var messages);
 
@@ -260,8 +264,8 @@ public class ConfigTests
     [Fact]
     public void 样本_注释加声明默认值_子表后置()
     {
-        // 传入实例的 Name 故意覆盖过：样本要的是声明时的默认值，不是实例值
-        // 行尾归一化：样本用平台行尾，比较用 LF
+        // 特意改掉实例的 Name，以区分属性默认值和当前值。
+        // 样本和多行字符串的换行可能来自不同平台，比较前统一换行。
         var text = new TemplateOptions { Name = "被覆盖的值" }.Sample()
             .Replace("\r\n", "\n").TrimEnd('\n');
 
@@ -293,7 +297,6 @@ public class ConfigTests
     [Fact]
     public void 样本_无参构造缺失_退回实例值()
     {
-        // 只有带参构造的类型造不出"声明默认值"，退回当前实例的值，样本照样出
         var text = new NoDefaultOptions("v").Sample().Replace("\r\n", "\n");
         Assert.Contains("[nodefault]", text);
         Assert.Contains("label = \"v\"", text);
@@ -304,12 +307,12 @@ public class ConfigTests
     {
         var sample = new ChineseOptions().Sample();
 
-        // 中文默认值原样落进样本：toml 基本串只禁控制字符，中文不该被转成 \uXXXX
+        // 中文可以直接写进字符串，不必转成 \uXXXX。
         Assert.Contains("name = \"游戏服一区\"", sample);
-        Assert.Contains("\"中心\" = \"10.0.0.1\"", sample); // 中文键不是合法裸键，加引号后仍是合法 toml
-        Assert.Contains("# 服务器名，中文照常", sample); // 说明注释行也照常出中文
+        Assert.Contains("\"中心\" = \"10.0.0.1\"", sample); // 中文键必须加引号。
+        Assert.Contains("# 服务器名，中文照常", sample);
 
-        // 样本本身是合法 toml：装回来整段绑定，值一字不差
+        // 重新加载样本，确认引号没有改变中文键名。
         var back = LoadTOML(sample).Get<ChineseOptions>();
         Assert.Equal("游戏服一区", back.Name);
         Assert.Equal("10.0.0.1", back.Cluster["中心"]);
@@ -318,8 +321,7 @@ public class ConfigTests
     [Fact]
     public void 样本_多行Desc_逐行加井号_空行只出井号()
     {
-        // Desc 值带换行（源文件是 CRLF 时 raw string 会原样带 \r\n）：逐行加 # 前缀，空行只出一个 #，
-        // 否则第二行起裸进 toml 就不是注释了；整份样本先归一 \r\n 再比，期望串用显式 \n
+        // 说明中夹着空行，检查空行前的注释标记是否也保留。
         var text = new MultilineOptions().Sample().Replace("\r\n", "\n");
 
         Assert.Contains("# first line\n#\n# last line\nname = \"v\"", text);
@@ -328,7 +330,7 @@ public class ConfigTests
     [Fact]
     public void 样本_显式回车换行Desc_归一后逐行注释()
     {
-        // 归一完的整份样本里不允许再出现 \r（值里的 \r 由 Quote 转义成字面 \\r，注释走这里的归一）
+        // 排除平台换行后，若还有回车符，说明原文中的回车被重复写入。
         var text = new CrlfOptions().Sample().Replace("\r\n", "\n");
 
         Assert.Contains("# first\n# second\nname = \"v\"", text);
@@ -338,8 +340,7 @@ public class ConfigTests
     [Fact]
     public void 样本_标量类型全族_各自按toml写法输出()
     {
-        // char/Guid/日期时间族/TimeSpan 出带引号串（"O"/"c" 格式），数值裸出；
-        // DateOnly/TimeOnly 不加引号的裸串要么不是合法 toml 值，要么被解析成本地日期/时间而非字符串，往返就断了
+        // 日期和时间不加引号时可能被解析成日期或时间值，而不是字符串。
         var text = new ScalarOptions().Sample().Replace("\r\n", "\n").TrimEnd('\n');
 
         Assert.Equal("""
@@ -366,13 +367,13 @@ public class ConfigTests
         Assert.Equal("""
             [skip]
             tags = []
-            """.Replace("\r\n", "\n"), text); // Absent 是 null 没出，Nodes 元素是对象整键没出
+            """.Replace("\r\n", "\n"), text);
     }
 
     [Fact]
     public void 样本_无参构造抛异常_退回实例值()
     {
-        // "没有无参构造"退路已有 NoDefaultOptions 锁；这条锁的是"无参构造存在但自己抛了"
+        // 用带参构造函数创建实例，确保只有生成样本时调用的无参构造函数会抛出异常。
         var text = new ThrowingOptions("v").Sample().Replace("\r\n", "\n");
 
         Assert.Contains("[throwing]", text);
@@ -408,7 +409,7 @@ public class ConfigTests
         var minor = sources["minor"];
         Assert.Equal("sqlite:minor", minor.Database);
         Assert.Equal("minor.db", minor.DataFile);
-        // minor 没写 host/connections → 类型默认值补上
+        // minor 未配置 host 和 connections，应保留属性默认值。
         Assert.Equal("", minor.Host);
         Assert.Equal(8, minor.Connections);
     }
@@ -465,14 +466,14 @@ public class ConfigTests
         Assert.Equal(2L, extra.Extra["weight"]);
         Assert.Equal(2, extra.Get<int>("weight"));
         Assert.Equal("a,b", extra.Get<string>("tags"));
-        Assert.Equal(9, extra.Get("missing", 9)); // key 不存在走默认
+        Assert.Equal(9, extra.Get("missing", 9));
     }
 
     [Fact]
     public void 段读取_无路径重载_段名从类型上取()
     {
         var config = LoadTOML("[extra]\nname = \"x\"\n");
-        var extra = config.Get<ExtraOptions>(); // 不传路径，读 ExtraOptions 声明的 "extra" 段
+        var extra = config.Get<ExtraOptions>();
         Assert.Equal("x", extra.Name);
     }
 
@@ -481,7 +482,7 @@ public class ConfigTests
     {
         var config = LoadTOML("");
         var e = Assert.Throws<ConfigException>(() => config.Get<ExtraOptions>());
-        Assert.Equal("extra", e.Path); // 报错里的路径就是类型声明的段名
+        Assert.Equal("extra", e.Path);
     }
 
     [Fact]
@@ -492,7 +493,7 @@ public class ConfigTests
         Assert.Null(extra);
     }
 
-    // 故意声明空段名的类型：只在下面一条测试里用
+    // 用空段名区分类型声明错误和配置缺段。
     private sealed record EmptyNameOptions : Section
     {
         public override string SectionName => "";
@@ -504,22 +505,21 @@ public class ConfigTests
     public void 段读取_无路径重载_空段名门口拦下()
     {
         var config = LoadTOML("");
-        // 段名按类型缓存，首次访问就把空段名拦下；外层是静态字段初始化的固定包装
+        // 段名在静态字段首次初始化时校验，因此具体的配置错误会被包装在类型初始化异常中。
         var e = Assert.Throws<TypeInitializationException>(() => config.Get<EmptyNameOptions>());
         var inner = Assert.IsType<ConfigException>(e.InnerException);
-        Assert.Contains("EmptyNameOptions", inner.Message); // 错误要点名是哪个类型
+        Assert.Contains("EmptyNameOptions", inner.Message);
     }
 
     [Fact]
     public void 装载_点路径存成嵌套表_不是平键()
     {
-        // 存储形状的契约:树按段逐层嵌套,A.B.C 落成 A→B→C 三层,
-        // 不存在 "A.B" 这样的合成键——Sections 能逐层走下去就是证明
+        // 只读 A.B.C 无法判断键是否分层存储，还要确认每一层都能列出直接子段。
         var config = LoadTOML("A.B.C = 1\nA.B.D = 2\nZ.X.Y = 3\nA.K = 4\n");
 
         Assert.Equal(new[] { "A", "Z" }, config.Sections().OrderBy(n => n).ToArray());
-        Assert.Equal(new[] { "B" }, config.Sections("A")); // K 是标量,不算段
-        Assert.Empty(config.Sections("A.B")); // B 下面全是标量,没有更深的段
+        Assert.Equal(new[] { "B" }, config.Sections("A")); // K 是标量，不算子段。
+        Assert.Empty(config.Sections("A.B"));
         Assert.Equal(new[] { "X" }, config.Sections("Z"));
         Assert.Equal(1L, config.Get<long>("A.B.C"));
         Assert.Equal(4L, config.Get<long>("A.K"));
@@ -544,7 +544,7 @@ public class ConfigTests
         Assert.Throws<ConfigException>(() => config.Sections("no.such"));
     }
 
-    // ---- 变量展开与语法错误（合成内容，覆盖真实文件覆盖不到的分支）----
+    // ---- 变量展开与语法错误 ----
 
     [Fact]
     public void 装载_字符串里的变量替换成变量值()
@@ -578,7 +578,7 @@ public class ConfigTests
     [Fact]
     public void 装载_同一个键写两遍_报错带出处行列()
     {
-        // TOML 规范不许同一个键定义两次；直接读成表时 Tomlyn 只留后写的那个，语法校验这一关要拦下
+        // Tomlyn 直接读表会保留后写的值。这里要确认能定位到第二次定义的位置。
         var file = WriteTemp("dup.toml", "[apps]\ngame = [\"a.dll\"]\ngame = [\"b.dll\"]\n");
 
         var e = Assert.Throws<ConfigException>(() => Config.Load(file));
@@ -589,16 +589,14 @@ public class ConfigTests
     [Fact]
     public void 装载_同一层只差大小写的两个键_报错()
     {
-        // TOML 里是两个合法的键，配置树按键查不分大小写会合成一个（后写的赢），装载时拦下
+        // TOML 区分大小写，配置查找却不区分。若不报错，两个合法的键就会互相覆盖。
         var e = Assert.Throws<ConfigException>(() => LoadTOML("[apps]\ngame = [\"a.dll\"]\nGame = [\"b.dll\"]\n"));
-        // 两种写法都报出来，改哪一个一眼看得到
         Assert.Contains("\"apps.Game\" differs only in case from \"apps.game\"", e.Message);
     }
 
     [Fact]
     public void 装载_不同层里大小写写法不同的键_照常装载()
     {
-        // 只拦同一层：不同段里的同名键各住各的，互不相干
         var config = LoadTOML("[a]\nport = 1\n[b]\nPort = 2\n");
         Assert.Equal(1, config.Get<int>("a.port"));
         Assert.Equal(2, config.Get<int>("b.port"));
@@ -607,15 +605,15 @@ public class ConfigTests
     [Fact]
     public void 装载_一处错误连带多条_只报第一条加条数()
     {
-        // 校验器遇到错误后还会接着往下报，报错只留第一条，后面的给个数
+        // 故意漏掉段名的右括号，让同一处笔误触发多条诊断。
         var e = Assert.Throws<ConfigException>(() => LoadTOML("[node\nname = 1\n"));
         Assert.Matches(@"\(and \d+ more\)$", e.Message);
     }
 
     [Theory]
-    // 嵌套超过解析器上限（64 层）：解析器直接抛 TomlException
+    // 嵌套超过解析器的 64 层上限时，Tomlyn 会直接抛出 TomlException。
     [InlineData("deep")]
-    // 字符串里的反斜杠正好落在文件末尾：Tomlyn 的 bug，抛 ArgumentOutOfRangeException
+    // 字符串中的反斜杠位于文件末尾时，Tomlyn 会抛出 ArgumentOutOfRangeException。
     [InlineData("tail")]
     public void 装载_解析器自己抛的错_也包成ConfigException(string kind)
     {
@@ -626,9 +624,9 @@ public class ConfigTests
     }
 
     [Theory]
-    // 存成 GBK 的配置文件：中文字节不是合法 UTF-8，直接说清楚，不让替换字符流进解析器
+    // 用“中”的 GBK 编码字节模拟错误编码，避免解码器用替换字符掩盖问题。
     [InlineData(false)]
-    // 同上，开头还带着 UTF-8 的 BOM：BOM 不能让严格解码失效
+    // 加上 UTF-8 字节序标记后，同样的非法字节仍应被拒绝。
     [InlineData(true)]
     public void 装载_不是UTF8的文件_报错说清楚(bool bom)
     {
@@ -642,7 +640,7 @@ public class ConfigTests
     [Fact]
     public void 装载_UTF16的文件_报错说清楚()
     {
-        // TOML 规范要求 UTF-8：存成 UTF-16（带 BOM）的不认，说清楚
+        // 即使字节序标记能识别出 UTF-16，也不能自动切换编码。
         byte[] utf16 = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("[node]\nname = 1\n")];
         using var stream = new MemoryStream(utf16);
 
@@ -653,7 +651,6 @@ public class ConfigTests
     [Fact]
     public void 装载_带BOM的UTF8文件_照常装载()
     {
-        // Windows 记事本等存出来的 UTF-8 常带 BOM：读的时候去掉，内容照常
         using var stream = new MemoryStream([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("[node]\nname = \"中文\"\n")]);
         Assert.Equal("中文", Config.Load(stream).Get<string>("node.name"));
     }
@@ -676,6 +673,7 @@ public class ConfigTests
     public void 线程安全_并发写与读不丢数据不抛错()
     {
         var config = LoadServer();
+        // 各线程更新同一段中的不同键，避免正常的同键覆盖掩盖并发写入丢失。
         const int writers = 4;
         const int iterations = 200;
         var threads = new Thread[writers];
@@ -697,7 +695,7 @@ public class ConfigTests
         }
 
         foreach (var t in threads) t.Start();
-        // 写线程跑的同时主线程持续读路径与整段，读写全程并发
+        // 读取本次写入不涉及的配置，便于判断并发更新是否影响其他段。
         while (threads.Any(t => t.IsAlive))
         {
             Assert.Equal("127.0.0.1:3306", config.Get<string>("datasource.main.host"));

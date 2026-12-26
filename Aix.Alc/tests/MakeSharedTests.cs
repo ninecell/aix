@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证临时环境转为共享环境时的实例身份、访问凭证和并发约束。
 public sealed class MakeSharedTests
 {
     [Fact]

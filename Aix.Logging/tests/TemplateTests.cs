@@ -3,7 +3,6 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// 模板即身份的端到端行为：{MessageTemplate} scope 推送与渲染 + TemplateStats 按模板计数
 public sealed class TemplateTests : LogTestBase
 {
     [Fact]

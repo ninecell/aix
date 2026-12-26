@@ -3,14 +3,13 @@ using Aix.Logging;
 using Aix.Serilog;
 using Xunit;
 
-// 这些测试共享进程级的状态(Metadata 名册/主配置空间/AppContext 全局数据),
-// 没法隔离, 关掉 xunit 的并行, 串行跑
+// 测试共用主配置空间、服务登记表和 AppContext 数据，并行执行会相互干扰。
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Aix.Hosting.Tests;
 
-// 样例 dll 的位置。样例工程不被测试工程引用(一引用, 样例 dll 就拷进测试输出目录、进测试进程的依赖清单 TPA,
-// 默认 ALC 按名字就能解析到它, 测不出"业务 dll 只在名册里"的情形), 产物在 artifacts 里, 按相对路径拿
+// 提供测试用的示例程序集路径。
+// 注意：测试工程不直接引用示例工程，否则默认加载上下文就能找到示例程序集，无法验证按节点方案加载的行为。
 internal static class Samples
 {
 #if DEBUG
@@ -19,25 +18,24 @@ internal static class Samples
     private const string Config = "release";
 #endif
 
+    // 当前构建配置对应的 SampleBoot 程序集路径。
     public static string Boot => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleBoot", Config, "SampleBoot.dll");
 
-    // 样例没编译出来时给一句能看懂的报错, 不让测试死在找不到文件
+    // 检查示例程序集是否存在，缺失时提示先构建解决方案。
     public static void RequireAll()
     {
         Assert.True(File.Exists(Boot), $"sample dll not found: {Boot}, build the solution first");
     }
 }
 
-// BooterTests 直构 Booter 起真进程链(正路是 Server.Prepare: 配好 LoggerFactory 再进 Booter),
-// 测试里也统一经这里走同样的那一步: 带着 Serilog 输出实例 LoggerFactory.Config 切到正式管道。
-// LoggerFactory.Config 进程只许一次: 已配置时再 Config 抛"called more than once", 只吞这一个(别的异常照抛)。
-// 不缓存"配过了": LoggerSectionTests 结束时会把门面 Dispose 回默认控制台态,
-// 缓存会让下一个碰 LoggerFactory 的类停在默认控制台态
+// 为直接启动节点的测试配置与命令行启动时相同的日志输出。
 internal static class TestLog
 {
+    // 确保测试进程已配置日志，仅忽略重复配置的错误。
+    // 说明：其他测试可能已释放日志工厂，因此不能缓存先前的配置状态。
     public static void Ensure()
     {
-        // 每次都新建实例: 被拒的那次由 LoggerFactory.Config 当场释放, 不留后台线程
+        // 重复配置时日志工厂会释放新传入的输出实例，不能复用旧实例。
         var options = LoggerSection.Default;
         try
         {
@@ -49,11 +47,11 @@ internal static class TestLog
     }
 }
 
-// 测试写盘用的临时目录, 全套测试共用这个命名。
-// 名字用"日期-时分"方便人翻看(不用 GUID); 同一分钟里的测试会撞进同一个目录,
-// 反正都是写完当场读, 复用无害, 但拷贝文件时一律可覆盖, 防快速连跑两轮撞上旧文件
+// 为需要读写文件的测试提供临时目录。
 internal static class TempDir
 {
+    // 创建按分钟命名的测试目录并返回路径。
+    // 注意：同一分钟的测试会复用目录，复制同名文件时应允许覆盖。
     public static string Create()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"aix-hosting-{DateTime.Now:yyyyMMdd-HHmm}");

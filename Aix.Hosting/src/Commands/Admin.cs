@@ -6,16 +6,19 @@ using Aix.Hosting.Configs;
 
 namespace Aix.Hosting.Commands;
 
+// 列出可用的管理命令，或将命令发给本机正在运行的节点。
 [Command("admin", Desc = "run a command on a running node", ForwardChildren = true)]
 public sealed class Admin(CommandContext ctx) : Command(ctx)
 {
-    // 管理请求只能发给配置指定的本机端口，不能经代理或重定向转发到别处。
+    // 向本机管理端口发送请求的客户端。
+    // 注意：禁用代理和自动重定向，防止管理请求被转发到别处。
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         UseProxy = false,
         AllowAutoRedirect = false
     }) { Timeout = TimeSpan.FromSeconds(35) };
 
+    // 列出管理子命令的完整调用路径和说明。
     [Action("list available admin commands")]
     public int List()
     {
@@ -23,6 +26,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
+    // 按层级输出指定命令下的所有子命令及其操作。
     private void ListChildren(CommandInfo parent, string prefix)
     {
         foreach (var child in parent.Children)
@@ -38,6 +42,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         }
     }
 
+    // 读取指定节点的管理端口，将其余参数原样发给该节点。
     [Action("aix admin --node=<node> <command> [arguments...]", Default = true, Raw = true)]
     public async Task<int> Run(string[] args)
     {
@@ -58,6 +63,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         return await Send(port, args[1..]);
     }
 
+    // 发送管理命令并转发节点返回的输出和退出码。
     private async Task<int> Send(int port, string[] args)
     {
         try
@@ -94,5 +100,6 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         return Error;
     }
 
+    // 记录节点返回的命令执行结果。
     private sealed record Reply(int? ExitCode, string? Output, string? Error, bool? Ok);
 }

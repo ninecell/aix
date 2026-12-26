@@ -15,19 +15,24 @@ using Serve = Aix.Service.Service;
 
 namespace Aix.Hosting.Tests;
 
-// Booter: 从配置到起服务的启动链端到端。
-// main 空间的配置是整个进程共用一份(同一个配置文件装第二遍会报错), 所以整条链只能起一遍
+// 让需要运行节点的测试共用一次启动过程。
+// 说明：主配置空间由进程共享，重复加载同一配置文件会报错。
 [CollectionDefinition(nameof(BootNode))]
 public sealed class BootCollection : ICollectionFixture<BootNode>;
 
-// HTTP 测试与启动顺序测试共用同一个真实节点。最后一条测试结束才关闸，顺序无关。
+// 启动供管理命令、服务编排和重载测试共用的节点，并在所有测试结束后关闭它。
 public sealed class BootNode : IAsyncLifetime
 {
+    // 从节点启动到退出的任务，启动提前失败时不再等待它停服。
     private Task<int>? _run;
+    // 测试节点监听管理命令的端口。
     internal int Port { get; } = FreePort();
-    // 测试只在 InitializeAsync 完成后才会拿到夹具。
+    // 测试节点启动时扫描到的程序集集合。
+    // 说明：InitializeAsync 会在测试取得节点前完成赋值。
     internal Assemblies Assemblies { get; private set; } = null!;
 
+    // 返回系统临时分配的本机端口号。
+    // 注意：返回前已解除监听，不保证端口一直空闲。
     internal static int FreePort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -35,24 +40,23 @@ public sealed class BootNode : IAsyncLifetime
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    // 在启动前一次性提供样例命令，管理请求不再重建清单。
+    // 创建与本次启动的程序集版本对应的示例管理命令目录。
     private CommandCatalog SampleCommands()
     {
         var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
             [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
+        // Admin 是已定义的非泛型命令类型，具有完整类型名。
         var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
         var roots = ImmutableDictionary.Create<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
         return new CommandCatalog(Assemblies.Id, roots.Add(root.Name, root));
     }
 
+    // 准备示例节点的配置和程序集，启动节点并等待 Agent 出现。
     public async Task InitializeAsync()
     {
         Samples.RequireAll();
-        // 部署形状: 业务 dll 放在 basedir 的 apps/ 下, 框架件只有测试进程里(相当于 aix.exe 旁)那一份,
-        // 所以只拷 SampleBoot.dll, 它产物目录里带着的整套 Aix.*.dll 拷贝不拷(部署约定同一个 dll 不放多份)。
-        // 注意测试进程的 TPA 清单比生产大得多(测试工程的全部依赖都在里面), 名字在 TPA 里的程序集部署里另带一份扫描就报错,
-        // 生产上 aix.exe 的 TPA 只有 aix 自己那几个: libs 层(Aix.Core/Hosting 等)的登记和撞名行为这里测不到。
-        // basedir 用共用临时目录下的子目录: 下面要递归扫它, 不把共用目录里别的东西扫进来
+        // 只复制示例程序集，避免框架程序集与测试进程已加载的副本重名。
+        // 扫描会遍历子目录，单独创建启动目录可避免读到其他测试留下的文件。
         var dir = Path.Combine(TempDir.Create(), "boot");
         Directory.CreateDirectory(Path.Combine(dir, "apps"));
         File.Copy(Samples.Boot, Path.Combine(dir, "apps", "SampleBoot.dll"), true);
@@ -65,24 +69,20 @@ public sealed class BootNode : IAsyncLifetime
                                                                    adminPort = {Port}
                                                                    manifest = "manifest.toml"
                                                                    """);
-        // SampleBoot 里有编排器(服务桶只报 sample.Agent)
-        // 和一对服务(sample.Agent 依赖 sample.Counter)
+        // 示例编排器只列出 Agent，节点必须自行补齐它依赖的 Counter。
         File.WriteAllText(Path.Combine(dir, "manifest.toml"), """
                                                               [apps]
                                                               boot = ["apps/SampleBoot.dll"]
                                                               """);
 
-        // 和命令行启动一样，宿主和业务目录只扫一次。
         Assemblies = Alc.Assemblies.Scan([AppContext.BaseDirectory, dir]);
 
         ConfigSpaces.LoadMain(dir, "conf/node.toml");
-        // 正路是 Server.Start 的 PrepareConfig:配好 LoggerFactory 再进 Booter;
-        // 这里直构 Booter, LoggerFactory 用测试进程统一配好的那份默认(见 TestSetup 的 TestLog)
+        // 测试直接启动节点，绕过了命令行入口中的日志配置。
         TestLog.Ensure();
         var booter = new Booter(dir, "boot");
 
-        // 全链:装载 → 扫 [ServiceDescriptor] 登记 → 找编排器 → Orchestrate → 依赖补全、按累计权重排序 → 逐个起服务。
-        // Run 起完会挂住等停止信号，测试完成后由 DisposeAsync 喊停。
+        // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
         var run = booter.Run((Assemblies, SampleCommands()));
         var agent = new ServiceIdentity("sample.Agent", "main");
         _run = run;
@@ -95,25 +95,27 @@ public sealed class BootNode : IAsyncLifetime
         }
     }
 
+    // 请求节点停止并检查服务和加载上下文是否已退出。
     public async Task DisposeAsync()
     {
         if (_run is null) return;
         StopGate.Stop("test");
         Assert.Equal(0, await _run.WaitAsync(TimeSpan.FromSeconds(10)));
-        // Run 返回就是退出屏障；不能再靠测试轮询掩盖管理器、监听服务或业务环境仍然活着。
+        // 节点退出后应立即查不到活动服务，继续轮询会掩盖清理尚未完成的问题。
         Assert.Empty(RunningSamples());
         Assert.Null(Serve.GetReference<ServiceManager>());
         Assert.Null(Serve.GetReference<AdminConsole>());
         Assert.DoesNotContain(ContextRegistry.List(), c => c.Kind == ContextKind.Service && c.State == ContextState.Active);
     }
 
+    // 按创建顺序返回仍在运行的示例服务的加载上下文。
     internal static ContextInfo[] RunningSamples() => ContextRegistry.FindByAssembly("SampleBoot")
         .Where(c => c.Kind == ContextKind.Service && c.State == ContextState.Active)
         .OrderBy(c => c.Id).ToArray();
 
+    // 等待节点满足指定条件，约十秒后仍未满足则报错。
     private static async Task WaitFor(Func<bool> done)
     {
-        // 10 秒(200 拍 × 50ms)还不成立就是真出事了
         for (var i = 0; i < 200; i++)
         {
             if (done()) return;
@@ -124,13 +126,14 @@ public sealed class BootNode : IAsyncLifetime
     }
 }
 
+// 检查节点启动时的依赖顺序，以及部分实例初始化失败后的清理过程。
 [Collection(nameof(BootNode))]
 public class BooterTests
 {
     [Fact]
     public void 启动到喊停_装载编排起服务走通_依赖在前()
     {
-        // 两个实例有独立的静态字段，不能从任意一份 SampleBoot 读取全节点的构造顺序。
+        // 不同服务各有一份静态字段，必须通过加载上下文的创建顺序判断哪个服务先启动。
         var business = BootNode.RunningSamples();
         Assert.Equal(["sample.Counter:main", "sample.Agent:main"], business.Select(c => c.Owner));
         Assert.All(business, c => Assert.Contains(c.Assemblies, a => a.Name == "SampleBoot" && a.SourceId == c.Id));

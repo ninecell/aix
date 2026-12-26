@@ -3,8 +3,8 @@ using Aix.Hosting.Booting;
 
 namespace Aix.Hosting.Tests;
 
-// StopGate: 挂住进程等三源停止信号
-// Ctrl+C/SIGTERM 由系统发,单测走 Trigger 和静态 Stop 两个口
+// 检查首次停止请求能否通知等待者，以及后续信号是否会覆盖停止原因。
+// 说明：直接触发停止请求，不向测试进程发送系统信号。
 public class StopGateTests
 {
     [Fact]
@@ -51,7 +51,7 @@ public class StopGateTests
     [Fact]
     public void Dispose后Trigger_不炸()
     {
-        // 信号线程晚到一拍的等价物:闸拆了才喊停
+        // 模拟信号处理已开始，但直到解除监听后才执行回调的情况。
         var gate = new StopGate();
         gate.Dispose();
 

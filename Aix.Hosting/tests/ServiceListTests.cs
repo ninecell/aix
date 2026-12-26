@@ -4,10 +4,10 @@ using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Tests;
 
-// ServiceList.Add<T>:类型直装,kind 从 [ServiceDescriptor] 特性读,补充走具名参数
+// 按类型添加服务时，应从特性读取服务名称，并保留显式指定的依赖和权重。
 public class ServiceListTests
 {
-    // 测试内嵌类不进任何 manifest,不会被装载扫描,只当特性载体用
+    // 这些类型只提供服务声明，不加入节点清单，也不需要创建服务实例。
     [ServiceDescriptor("test.Alpha")]
     private sealed class Alpha;
 

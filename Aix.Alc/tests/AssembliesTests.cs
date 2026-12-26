@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证程序集集合的查询、独立装载和版本更新。
 public sealed class AssembliesTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-assemblies-");
@@ -16,6 +17,7 @@ public sealed class AssembliesTests : IDisposable
 
     public void Dispose() => _dir.Delete(true);
 
+    // 将样例复制到测试目录，返回副本路径。
     private string Copy(string source)
     {
         var path = Path.Combine(_dir.FullName, Path.GetFileName(source));
@@ -258,6 +260,7 @@ public sealed class AssembliesTests : IDisposable
         Assert.NotNull(active.Get("SampleC"));
     }
 
+    // 切换到新版 SampleC，返回新集合以及旧集合和旧文件内容的弱引用。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (Assemblies, WeakReference, WeakReference) Replace(string file)
     {

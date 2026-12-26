@@ -7,6 +7,7 @@ namespace Aix.Analyzer.Tests;
 
 public class AnalyzerLoadTests : IDisposable
 {
+    // 隔离每个样例的工具文件、编译配置和输出。
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-analyzer-");
 
     public void Dispose()
@@ -14,6 +15,7 @@ public class AnalyzerLoadTests : IDisposable
         _dir.Delete(true);
     }
 
+    // 默认配置下应只输出样例程序集。启用规则后应报告源码问题，缺少规则库时应指出缺失文件。
     [Theory]
     [InlineData(true, false, null)]
     [InlineData(true, true, "AIX_HOT_TASK_RUN")]
@@ -38,6 +40,7 @@ public class AnalyzerLoadTests : IDisposable
         Assert.Equal("Sample.dll", Assert.Single(files).Name);
     }
 
+    // 编译被配置为跳过分析时，应报 AIXBUILD001，而不是源码诊断。
     [Theory]
     [InlineData("Game.Sample", "Debug", "-p:RunAnalyzers=false")]
     [InlineData("Aix.Sample", "Release", "-p:RunAnalyzers=false")]
@@ -54,6 +57,7 @@ public class AnalyzerLoadTests : IDisposable
         Assert.DoesNotContain("AIX_HOT_TASK_RUN", output);
     }
 
+    // 多个开关同时设置时，以编译器是否实际运行分析为准，不能误报跳过检查。
     [Theory]
     [InlineData("-p:RunAnalyzers=true", "-p:RunAnalyzersDuringBuild=false")]
     [InlineData("-p:IsImplicitlyTriggeredBuild=true", "-p:OptimizeImplicitlyTriggeredBuild=false")]
@@ -66,6 +70,7 @@ public class AnalyzerLoadTests : IDisposable
         Assert.DoesNotContain("AIXBUILD001", output);
     }
 
+    // 只提取参数并不编译源码，关闭分析器也应成功。
     [Fact]
     public async Task 设计期只获取编译参数_不要求运行分析器()
     {
@@ -75,12 +80,14 @@ public class AnalyzerLoadTests : IDisposable
         Assert.True(code == 0, output);
     }
 
+    // 准备独立编译的样例，可控制是否提供规则库和启用实验诊断。
     private void PrepareSample(string name = "Sample", bool includeHot = true, bool enabled = true)
     {
         CopyTools(_dir, includeHot);
         WriteSample(_dir, enabled, name);
     }
 
+    // 复制分析器的交付文件，可省略规则库来模拟缺少依赖。
     private static void CopyTools(DirectoryInfo dir, bool includeHot)
     {
         var output = new DirectoryInfo(AppContext.BaseDirectory);
@@ -93,6 +100,7 @@ public class AnalyzerLoadTests : IDisposable
         }
     }
 
+    // 生成显式导入分析器的样例工程，并按需将实验诊断设为错误。
     private static void WriteSample(DirectoryInfo dir, bool enabled, string name)
     {
         // 临时目录不在仓库内，使用与测试工程一致的开发工具版本。
@@ -119,6 +127,7 @@ public class AnalyzerLoadTests : IDisposable
         File.WriteAllText(Path.Combine(dir.FullName, ".editorconfig"), config);
     }
 
+    // 在独立进程中编译样例，返回退出码和完整输出。
     private async Task<(int Code, string Output)> Build(params string[] args)
     {
         using var process = new Process();

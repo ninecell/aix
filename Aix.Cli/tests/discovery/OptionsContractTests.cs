@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证扫描会拒绝不符合要求的选项类型、构造函数和动作参数组合。
 public class OptionsContractTests
 {
     [Options] private readonly record struct Leaf(int count);
@@ -23,7 +24,8 @@ public class OptionsContractTests
         public Empty() { }
     }
 
-    // 不标 [Command]，正常的命令扫描不应被这些无效签名影响。
+    // 提供无效的动作签名，供测试单独检查。
+    // 说明：不标记 [Command]，避免影响正常的命令扫描。
     private sealed class Signatures
     {
         [Action] public int Mixed(string name, Leaf options) => 0;

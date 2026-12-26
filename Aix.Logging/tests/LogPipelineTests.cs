@@ -5,7 +5,6 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// 按配置建管道：级别表怎么读、配置不合法时拦下、内置控制台输出
 public sealed class LogPipelineTests : LogTestBase
 {
     [Fact]
@@ -70,7 +69,7 @@ public sealed class LogPipelineTests : LogTestBase
     [Fact]
     public void 模板留空或全是空白_直接抛出_不替默认格式兜底()
     {
-        // 默认值归调用方管；留空说明配置写错了，要默认格式就把 template 这行删掉
+        // 显式指定空白模板属于配置错误，不能当作未指定模板。
         Assert.Throws<ArgumentException>(() => LoggerFactory.Config(new TestOptions { Template = "" }));
         Assert.Throws<ArgumentException>(() => LoggerFactory.Config(new TestOptions { Template = "   " }));
     }

@@ -2,26 +2,28 @@ using System.Runtime.InteropServices;
 
 namespace Aix.Hosting.Booting;
 
-// 挂住进程等停止信号:三个来源汇到这一处——
-//   Ctrl+C(控制台)、SIGTERM(Linux 上 systemd/kill 的常规停法)、Stop(框架内部,管理口以后从这进)
-// 谁先来听谁的;Booter.Run 起服务前挂上、退出前拆掉,当前这张闸在 StopGate.Current 上
+// 接收节点的停止信号，通知等待停服的代码。
+// 说明：每轮只接受第一个信号，来源可以是 Ctrl+C、Linux 终止信号或程序内的停止请求。
 internal sealed class StopGate : IDisposable
 {
+    // 解除各个信号监听时要执行的操作。
     private readonly List<Action> _unwire = [];
+    // 收到本轮停止信号时取消的令牌源。
     private CancellationTokenSource _cts = new();
 
+    // 用于通知本轮所有等待者已收到停止信号。
     private TaskCompletionSource _stopped =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // 0=还没人喊停;Interlocked 换成 1 的那一次是第一枪
+    // 标记本轮是否已收到停止信号，防止并发请求覆盖首次停止的原因。
     private int _triggered;
 
+    // 开始接收控制台和操作系统发出的停服信号。
     internal StopGate()
     {
         Console.CancelKeyPress += OnCancelKeyPress;
         _unwire.Add(() => Console.CancelKeyPress -= OnCancelKeyPress);
 
-        // Windows 上没有 SIGTERM 可注册,不挂这条线(开发机本来就是停了重启,不走信号)
         if (OperatingSystem.IsLinux())
         {
             var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
@@ -35,43 +37,45 @@ internal sealed class StopGate : IDisposable
         Current = this;
     }
 
+    // 当前接收停止信号的实例，未注册时为 null。
     internal static StopGate? Current { get; private set; }
 
-    // 停止一路传下去的令牌:服务收尾握手落地后,各服务拿它协作停
+    // 本轮收到停止信号时取消的令牌。
     internal CancellationToken Token => _cts.Token;
 
-    // 挂住等放行:Trigger 过一次就完成
+    // 在本轮首次收到停止信号时完成的任务。
     internal Task Stopped => _stopped.Task;
 
-    // 先到的那次算数,Reason 记的是它
+    // 最近一次被接受的停止请求的原因。
     internal string Reason { get; private set; } = "";
 
+    // 解除信号监听，若本实例仍是当前实例则清除引用。
     public void Dispose()
     {
         foreach (var unwire in _unwire) unwire();
         _unwire.Clear();
         if (ReferenceEquals(Current, this)) Current = null;
-        // cts 故意不销毁:信号线程可能晚到一拍还在 Trigger 里 Cancel,销毁了当场炸
-        // (没挂定时器的 cts 不占要回收的资源,不销毁不漏)
+        // 解除监听后，已经开始处理的信号仍可能调用 Cancel，不能在这里释放令牌源。
     }
 
-    // 框架内部喊停:管理口命令这类以后从这进
+    // 请求当前节点停止，未注册监听时不做任何操作。
     internal static void Stop(string reason)
     {
         Current?.Trigger(reason);
     }
 
-    // 三个来源共用的入口:第一个到的放行,后来的忽略
+    // 记录本轮第一个停止请求的原因，并通知所有等待者。
     internal void Trigger(string reason)
     {
         if (Interlocked.Exchange(ref _triggered, 1) != 0) return;
-        // 先把状态放好再放行:等着的线程拿到手时 Reason/Token 都得是齐的
+        // 等待者恢复执行时，停止原因和令牌状态必须已经更新。
         Reason = reason;
         _cts.Cancel();
         _stopped.TrySetResult();
     }
 
-    // 重新武装:停服失败后，重置状态，以便后续再次触发停服指令
+    // 停服失败后重新等待停止信号。
+    // 注意：下一轮使用新的令牌和任务，已发出的令牌仍保持取消状态。
     internal void Rearm()
     {
         _triggered = 0;
@@ -79,12 +83,11 @@ internal sealed class StopGate : IDisposable
         _stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
+    // 首次按 Ctrl+C 时请求正常停服，停服期间再次按下则交给系统处理。
     private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
-        // 已经在收尾了还按 Ctrl+C = 嫌收尾慢,不拦了,让系统强杀
         if (Stopped.IsCompleted) return;
 
-        // 拦下"当场杀进程"的默认动作,走我们的收尾:冲日志、按 0 退出
         e.Cancel = true;
         Trigger("ctrl+c");
     }

@@ -1,27 +1,27 @@
 namespace Aix.Cli.Runtime;
 
-// 终端排字按"显示列"算,不按字符数:CJK 汉字/全角标点占 2 列,ASCII 占 1 列。
-// 帮助页的表格靠垫空格对齐列,必须按显示宽度垫,否则中英文混排时列会错位。
-// BMP 里的 emoji(✅⚽ 等)按 1 列算是有意的近似:主流终端渲染成 2 列,真出现了再补区段
+// 按终端显示宽度对齐帮助页中的文字。
+// 说明：这是近似计算。零宽字符、组合字符和部分表情符号的实际宽度可能因终端而异。
 internal static class Display
 {
-    // East Asian Width 的"宽字符"区段(近似);零宽/组合字符不追究,帮助页场景碰不到
+    // 按两列计算的常见东亚宽字符范围。
     private static readonly (int Lo, int Hi)[] Wide =
     [
         (0x1100, 0x115F), // 谚文字母
-        (0x2E80, 0x303E), // CJK 部首/符号/标点(。、「」等)
-        (0x3041, 0x33FF), // 平假名/片假名/注音/CJK 兼容
-        (0x3400, 0x4DBF), // CJK 扩展 A
-        (0x4E00, 0x9FFF), // CJK 统一汉字
+        (0x2E80, 0x303E), // 中日韩文字的部首、符号和标点
+        (0x3041, 0x33FF), // 假名、注音和中日韩兼容字符等
+        (0x3400, 0x4DBF), // 中日韩统一表意文字扩展 A
+        (0x4E00, 0x9FFF), // 中日韩统一表意文字
         (0xA000, 0xA4CF), // 彝文
         (0xAC00, 0xD7A3), // 谚文音节
-        (0xF900, 0xFAFF), // CJK 兼容汉字
-        (0xFE30, 0xFE4F), // CJK 兼容形式
-        (0xFF00, 0xFF60), // 全角形式(全角数字/字母/标点)
-        (0xFFE0, 0xFFE6) // 全角符号(￥等)
+        (0xF900, 0xFAFF), // 中日韩兼容表意文字
+        (0xFE30, 0xFE4F), // 中日韩兼容形式
+        (0xFF00, 0xFF60), // 全角数字、字母和标点等
+        (0xFFE0, 0xFFE6) // 全角符号，如人民币符号
     ];
 
-    // 该串在终端占几列;代理对(emoji 等增补平面字符)按 2 列近似
+    // 估算字符串在终端中占用的列数。
+    // 说明：宽字符和代理对各按两列计算，其他字符按一列计算。
     public static int Width(string s)
     {
         var width = 0;
@@ -39,12 +39,13 @@ internal static class Display
         return width;
     }
 
-    // 垫到指定显示列宽:短了补空格;超宽不截断(列宽由调用方取全表最宽,正常不会超)
+    // 在文本右侧补空格至指定显示宽度，超宽时保留原文。
     public static string Pad(string s, int width)
     {
         return s + new string(' ', Math.Max(0, width - Width(s)));
     }
 
+    // 判断字符在终端中是否按两列计算。
     private static bool IsWide(char c)
     {
         foreach (var (lo, hi) in Wide)

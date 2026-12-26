@@ -4,10 +4,11 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 建树:报错情形为主,外带 Extensible 放行的两条;拿手搓的节点直接喂 BuildTree(这些形状用夹具造不出来——真造出来整个测试 dll 的扫描都得废)
+// 验证命令树的父子关系、名称冲突、动作组合和跨程序集扩展规则。
+// 说明：直接构造命令声明，避免无效样例阻止整个测试程序集的正常扫描。
 public class BuildTreeTests
 {
-    // 手搓一个节点:名字/类名/父类名 + 动作表。所在程序集不写:建树只在"别的程序集往它下面挂子命令"时才看它
+    // 按名称、类型、父命令和动作创建测试用命令声明。
     private static CommandDeclaration Node(string name, string typeName, string? parent = null,
         params ActionInfo[] actions)
     {
@@ -47,7 +48,7 @@ public class BuildTreeTests
             ["Ns.B"] = Node("demo", "Ns.B", null, new ActionInfo("Run", "", []))
         };
         var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
-        // 两个类都报出来、按类名排好:只报一个看不出跟谁撞了;顺序是程序定死的,全文逐字断言
+        // 错误中应按类名顺序列出冲突双方，便于定位两个声明。
         Assert.Equal("duplicate command 'demo' found in Ns.A and Ns.B", e.Message);
     }
 
@@ -71,7 +72,6 @@ public class BuildTreeTests
             ["Ns.B"] = Node("b", "Ns.B", "Ns.A", new ActionInfo("Run", "", []))
         };
         var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
-        // 环里的类名排好再报,全文逐字断言
         Assert.Equal("command parent cycle involving: Ns.A, Ns.B", e.Message);
     }
 
@@ -85,15 +85,14 @@ public class BuildTreeTests
             ["Ns.B"] = Node("x", "Ns.B", "Ns.Group")
         };
         var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(nodes));
-        // 两个类都报出来、按类名排好:挂在同一个开放扩展的父命令下的子命令常来自不同程序集,只报一个看不出是哪两份
+        // 同级命令可能来自不同程序集，错误信息应同时指出两个声明类。
         Assert.Equal("duplicate sub command 'x' under 'demo' found in Ns.A and Ns.B", e.Message);
     }
 
     [Fact]
     public void 建树_根命令仅大小写不同报重名()
     {
-        // 名字匹配全库忽略大小写,仅大小写不同的两条根命令没有共存余地。
-        // 大写拼写的那条故意先给:报错里写哪个拼写、两个类名谁先谁后,都不跟着收集表的枚举顺序走
+        // 特意先提供大写拼写，检查错误中的名称拼写和类名顺序不依赖收集顺序。
         var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.B"] = Node("Demo", "Ns.B", null, new ActionInfo("Run", "", [])),
@@ -106,7 +105,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_兄弟子命令仅大小写不同报重名()
     {
-        // 大写拼写的那条故意先给(理由同根命令那条)
+        // 同级子命令也应按固定顺序报告大小写冲突。
         var nodes = new Dictionary<string, CommandDeclaration>
         {
             ["Ns.Group"] = Node("demo", "Ns.Group"),
@@ -206,7 +205,7 @@ public class BuildTreeTests
         Assert.Contains("has no [Action] method and no sub command", e.Message);
     }
 
-    // ParentAsm 程序集里的 parent 节点(按 extensible 开放或关闭扩展) + 挂在它下面、来自 childAsm 程序集的 child 节点
+    // 创建一对父子命令，分别指定父命令是否允许扩展和子命令所在的程序集。
     private static Dictionary<string, CommandDeclaration> Attach(bool extensible, string childAsm)
     {
         return new Dictionary<string, CommandDeclaration>
@@ -221,7 +220,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_别的程序集往关了扩展的命令下挂子命令报错()
     {
-        // 父命令写了 Extensible = false(如 help/version):别的程序集用 Parent 挂到它下面,扫描期就报,不悄悄丢掉
+        // 禁止扩展时，来自其他程序集的子命令应触发错误，而不是被忽略。
         var e = Assert.Throws<Exception>(() => CommandDiscover.BuildTree(Attach(false, "ChildAsm")));
         Assert.Contains("cannot be attached under 'parent'", e.Message);
     }
@@ -236,7 +235,7 @@ public class BuildTreeTests
     [Fact]
     public void 建树_同一程序集往关了扩展的命令下挂子命令照常()
     {
-        // Extensible 只管别的程序集:同一个程序集里的嵌套/Parent 不受限
+        // Extensible 不限制同一程序集中的嵌套声明或 Parent 指定的父子关系。
         var roots = CommandDiscover.BuildTree(Attach(false, "ParentAsm"));
         Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
     }

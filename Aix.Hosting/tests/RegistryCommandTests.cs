@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
+// 检查管理查询能否准确显示程序集来源和加载状态，并区分参数错误与查无结果。
 public class RegistryCommandTests
 {
     [Fact]

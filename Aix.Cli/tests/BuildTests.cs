@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
+// 验证构建命令保留参数边界和退出码，并在显示帮助或输入无效时跳过构建。
 public class BuildTests
 {
     private static readonly DateTime Now = new(2025, 6, 7, 13, 27, 42, DateTimeKind.Local);
@@ -81,6 +82,7 @@ public class BuildTests
     private const string Project = "probe project.proj";
     private const string Output = "observed.txt";
 
+    // 在临时项目中运行测试，通过项目写出的文件检查实际收到的构建属性。
     private static async Task InProject(Func<Task> test)
     {
         var cwd = Directory.GetCurrentDirectory();
@@ -224,7 +226,7 @@ public class BuildTests
             try
             {
                 Environment.SetEnvironmentVariable("PATH",
-                    ""); // A launch attempt would report the missing SDK instead.
+                    ""); // 清空搜索路径，若误启动构建就会报告找不到 dotnet。
                 Console.SetError(error);
                 Assert.Equal(Command.Invalid, await Run("build", arg));
                 Assert.Contains("try 'aix help build'", error.ToString());
@@ -239,7 +241,7 @@ public class BuildTests
         });
     }
 
-    // BuildOptions 的参数按 C# 命名大写开头(位置记录括号里的参数就是属性),报错里印的是选项名:小写开头
+    // BuildOptions 的位置参数以大写字母开头，错误信息应使用首字母小写的选项名。
     [Theory]
     [InlineData("invalid value 'maybe' for option --noRestore", "--noRestore=maybe")]
     [InlineData("option --target given multiple times", "--target=a", "--target=b")]
@@ -282,7 +284,7 @@ public class BuildTests
                 Assert.Equal(page, stdout.ToString());
                 Assert.False(File.Exists(Output));
 
-                // 根帮助也列出 build，不依赖对齐宽度或描述文案。
+                // 根命令列表只需包含 build，断言不依赖列宽或说明文字。
                 stdout.GetStringBuilder().Clear();
                 Assert.Equal(0, await Run("help"));
                 Assert.Matches(@"(?m)^  build(?:\s|$)", stdout.ToString());

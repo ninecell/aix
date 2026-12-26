@@ -5,13 +5,17 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli;
 
+// 处理命令行输入，执行命令并报告错误。
 internal static class Aix
 {
+    // 控制是否输出完整异常信息的环境变量名。
     private const string DebugEnv = "AIX_DEBUG";
 
-    // 程序名:报错行的前缀、用法页里命令路径开头那个词(形如 "aix help [options]")都用它
+    // 错误提示和用法页中显示的程序名。
     internal const string ProgramName = "aix";
 
+    // 扫描程序目录和工作目录中的命令，执行所选动作并返回退出码。
+    // 说明：用法错误返回 2，其他异常返回 1。
     public static async Task<int> Main(string[] args)
     {
         var logo = Logo.Render();
@@ -20,6 +24,7 @@ internal static class Aix
         CommandScope? scope = null;
         try
         {
+            // 一次性加载所有(aix所在目录 + 当前目录)下的所有程序集，构建程序集清单
             var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
             var commands = CommandDiscover.Scan(assemblies);
             scope = new CommandScope(args, assemblies, commands);
@@ -27,7 +32,7 @@ internal static class Aix
         }
         catch (UsageException e)
         {
-            // 用法错:一行错误加提示;知道是哪条命令出的错,提示指向它的用法页(完整路径)并附在后面。
+            // 已确定出错命令时，才能给出完整的帮助路径和对应的用法页。
             if (e is CommandUsageException { Command: var cmd })
             {
                 Output.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");

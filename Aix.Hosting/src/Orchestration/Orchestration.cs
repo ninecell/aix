@@ -1,40 +1,32 @@
 namespace Aix.Hosting.Orchestration;
 
-// 一份编排 = 两份清单,由编排器的 Orchestrate() 装出来:
-//   服务 = 这个节点跑的业务,条目可以带补充(条目级依赖/权重)
-//   配置 = 要额外装载的配置文件清单(只记账不装载:装载是 Booter 的事,
-//          按书写顺序逐个装,后装的盖先装的)
-// 没有组件桶:组件不进框架词表,它是作者模式——锚服务 + 点前缀 kind + 静态门面,
-// 报名走服务桶(s.Add),配置走配置桶(c.Include)
-//
-// 两个装桶方法都返回 this,链着写是一句,拆成两句各装各的也行:
+// 汇总节点要额外加载的配置文件和要启动的服务。
+// 说明：可以分开填写两份清单，也可以连续调用，例如：
 //     new Orchestration()
 //         .Config(c => c.Include("conf/db.toml"))
 //         .Services(s => s.Add<Agent>());
-// c/s 就是桶本身,使用者不必管它的类型:打点出来的是装的动作,够用了。
-// 条件装载写 if (Node.Mode() == Modes.Run) c.Include("conf/db_prod.toml");
-// 条件增减写 if(Node.Mode() == Modes.Dev) s.Add<Gm>();
-// 条目级补充用具名参数:s.Add<Activity>(depends: [Kind.Of<Alliance>()], weight: 1000000)
 public sealed class Orchestration
 {
     private readonly ConfList _conf = new();
 
-    // 配置:记要额外装载的配置文件(只记账,装载归 Booter)
+    // 向配置文件清单添加条目，并返回当前编排对象。
+    // 说明：这里只记录路径，节点启动时才按添加顺序加载文件。
     public Orchestration Config(Action<ConfList> fill)
     {
         fill(_conf);
         return this;
     }
 
-    // 服务:"demo.Agent" 这类条目
+    // 编辑服务清单，并返回当前编排对象。
     public Orchestration Services(Action<ServiceList> fill)
     {
         fill(ServiceEntries);
         return this;
     }
 
-    // 框架读桶的口子,不进使用者的补全列表
+    // 按加载顺序排列的附加配置文件路径。
     internal IReadOnlyList<string> ConfigFiles => _conf.Files;
 
+    // 编排器指定的服务清单，尚未补齐依赖或排序。
     internal ServiceList ServiceEntries { get; } = new();
 }

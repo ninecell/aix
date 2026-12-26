@@ -3,20 +3,27 @@ using System.Runtime.Loader;
 
 namespace Aix.Alc;
 
-// 固定一次装载可用的内容。同一份计划可以创建多个环境，私有程序集只共享扫描结果。
+// 指定一个装载环境使用哪些程序集，以及每个程序集从哪里加载。
+// 说明：多个环境可以复用同一份计划，各自加载独立的私有程序集实例。
 internal sealed class AssemblyPlan
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
+    // 装载器自身及其依赖的程序集名称，由默认环境提供。
     private static readonly Lazy<HashSet<string>> Infrastructure = new(FindInfrastructure);
 
+    // 当前计划要独立加载的程序集，按简单名查找。
     private readonly Dictionary<string, Metadata> _private = new(NoCase);
+    // 私有程序集的文件路径与简单名的对应关系。
     private readonly Dictionary<string, string> _names = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    // 当前计划借用的程序集及其来源。
     private readonly Dictionary<string, SharedSource> _shared = new(NoCase);
-    // 换代时仍按原来的契约解析。只保留来源编号和契约文件，不保存运行中的程序集或整个启动集合。
+    // 更新计划时可沿用的全部共享契约，包括当前入口暂时没有引用的契约。
     private readonly IReadOnlyDictionary<string, SharedSource> _contracts;
+    // 记录共享程序集的标识、来源环境编号和可用的文件内容。
     private sealed record SharedSource(AssemblyName Name, long Id, Guid Mvid, Metadata? Image);
 
+    // 根据已加载的共享程序集创建计划，并检查提供方是否允许共享。
     private AssemblyPlan(IEnumerable<Assembly> shared, Assemblies? assemblies = null)
     {
         foreach (var assembly in shared)
@@ -37,14 +44,17 @@ internal sealed class AssemblyPlan
         _contracts = _shared;
     }
 
+    // 沿用原计划的契约范围，创建一份尚未选择依赖的计划。
     private AssemblyPlan(IReadOnlyDictionary<string, SharedSource> contracts)
     {
         _contracts = contracts;
     }
 
+    // 按此计划创建一个独立的装载环境。
     internal AssemblyContext CreateContext(string name) => ContextRegistry.CreateTemporary(name, this);
 
-    // 独立输入不修改部署名册，适合准备同名的新版本。所有私有依赖都要显式给出。
+    // 读取指定文件，创建并校验装载计划。
+    // 注意：必须列出入口所需的全部私有依赖。
     public static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared)
     {
         var plan = new AssemblyPlan(shared);
@@ -62,7 +72,8 @@ internal sealed class AssemblyPlan
         return plan;
     }
 
-    // 入口和下行依赖必须来自同一份快照。遇到共享程序集就停，不再收集它的依赖。
+    // 从指定的程序集集合中选取入口及其下行依赖，生成装载计划。
+    // 说明：共享程序集的依赖由提供方负责，不再复制到当前计划中。
     public static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files, params Assembly[] shared)
     {
         var plan = new AssemblyPlan(shared, assemblies);
@@ -70,6 +81,7 @@ internal sealed class AssemblyPlan
         return plan;
     }
 
+    // 沿入口程序集的引用逐层查找依赖，并检查选定的版本是否满足要求。
     private void SelectDependencies(Assemblies assemblies, IEnumerable<string> files)
     {
         var queue = new Queue<Metadata>();
@@ -98,7 +110,7 @@ internal sealed class AssemblyPlan
         Validate();
     }
 
-    // 入口和间接引用同样要核对，否则扫描可能读到新契约而执行时借到旧契约。
+    // 判断程序集是否需要独立加载。若由其他环境提供，则核对实际来源和模块版本。
     private bool IsPrivateSource(Metadata root)
     {
         var name = root.Identity.Name;
@@ -114,6 +126,7 @@ internal sealed class AssemblyPlan
         return false;
     }
 
+    // 把私有程序集加入计划，并记录文件路径和程序集名的对应关系。
     private void Add(Metadata meta)
     {
         var name = meta.Identity.Name;
@@ -121,9 +134,11 @@ internal sealed class AssemblyPlan
         _names.Add(meta.Dll, name);
     }
 
+    // 判断指定程序集是否由本环境独立加载。
     public bool IsPrivate(string name) => _private.ContainsKey(name);
 
-    // 从已核对的内容选取入口及其下行依赖，不再读取磁盘，也不复制程序集字节。
+    // 为指定入口单独生成一份计划，只选取该入口需要的私有程序集和共享来源。
+    // 说明：复用已有文件内容，不重新读盘。
     public AssemblyPlan ForEntry(string name)
     {
         if (!IsPrivate(name)) throw new FileLoadException($"Unknown entry assembly: {name}");
@@ -143,7 +158,8 @@ internal sealed class AssemblyPlan
         return result;
     }
 
-    // 更新从这份计划选中的文件开始，不回到启动版本。新增私有依赖必须随更新提供。
+    // 根据本次改动生成新的程序集集合及入口装载计划。
+    // 注意：未改动的文件沿用本计划中的版本，新增的私有依赖必须一并提供。
     internal (Assemblies Assemblies, AssemblyPlan Plan) Update(string entry, IEnumerable<string> files)
     {
         var previous = new Assemblies(_private.Values);
@@ -162,14 +178,15 @@ internal sealed class AssemblyPlan
         var plan = new AssemblyPlan(_contracts);
         foreach (var pair in _contracts) plan._shared.Add(pair.Key, pair.Value);
         plan.SelectDependencies(combined, [root.Dll]);
-        // 更新文件必须实际被入口使用，不能向调用者报告成功后又丢弃它。
+        // 不能把入口用不到的文件当作更新成功，否则下一次更新时会找不到它。
         foreach (var file in changes)
             if (!plan._names.ContainsKey(Path.GetFullPath(file)))
                 throw new FileLoadException($"Assembly not used by '{entry}': {file}");
         return (combined, plan.ForEntry(entry));
     }
 
-    // 引导依赖由进程里实际运行的装载器决定，不随部署快照变动，也不保留旧快照的内容。
+    // 查找装载器自身及其依赖的程序集名称。
+    // 说明：这些依赖由当前运行的装载器决定，不随业务版本变化。
     private static HashSet<string> FindInfrastructure()
     {
         var root = typeof(ContextRegistry).Assembly;
@@ -185,8 +202,10 @@ internal sealed class AssemblyPlan
         return names;
     }
 
+    // 判断指定名称是否属于 .NET 运行时或装载器的基础程序集。
     internal static bool IsDefault(string name) => RuntimeAssets.Contains(name) || Infrastructure.Value.Contains(name);
 
+    // 从默认环境加载程序集，核对来源和程序集标识。
     private static Assembly LoadDefault(AssemblyName request)
     {
         var assembly = AssemblyLoadContext.Default.LoadFromAssemblyName(request);
@@ -196,6 +215,7 @@ internal sealed class AssemblyPlan
         return assembly;
     }
 
+    // 检查所有私有程序集的直接依赖是否齐全、版本是否兼容。
     private void Validate()
     {
         foreach (var meta in _private.Values)
@@ -209,6 +229,7 @@ internal sealed class AssemblyPlan
         }
     }
 
+    // 检查程序集名称是否匹配、版本是否满足最低要求，以及请求指定的公钥令牌是否一致。
     internal static void CheckIdentity(AssemblyName request, AssemblyName actual)
     {
         var token = request.GetPublicKeyToken();
@@ -217,9 +238,11 @@ internal sealed class AssemblyPlan
             throw new FileLoadException($"Assembly mismatch: '{request}' resolved to '{actual}'");
     }
 
+    // 列出本计划要借用的环境编号，不含无需借用的默认环境。
     internal IEnumerable<long> Sources => _shared.Values.Select(s => s.Id)
         .Where(id => id != ContextRegistry.DefaultId).Distinct();
 
+    // 按简单名获取计划中的程序集标识，未列入计划时抛出异常。
     internal AssemblyName RequireName(string name)
     {
         if (_private.TryGetValue(name, out var meta)) return meta.Name;
@@ -227,6 +250,7 @@ internal sealed class AssemblyPlan
         throw new FileLoadException($"Assembly not in plan: '{name}'");
     }
 
+    // 按文件路径获取私有程序集的标识，未列入计划时抛出异常。
     internal AssemblyName RequireFile(string file)
     {
         if (!_names.TryGetValue(Path.GetFullPath(file), out var name))
@@ -234,7 +258,8 @@ internal sealed class AssemblyPlan
         return _private[name].Name;
     }
 
-    // 显式装载可能直接命中运行时缓存，绕过 Loader.Load。返回前按计划核对实际来源和编译产物。
+    // 加载调用方指定的程序集，核对实际来源和模块版本后返回。
+    // 说明：运行时可能直接返回缓存的实例，跳过依赖解析时的检查。
     internal Assembly LoadExplicit(AssemblyLoadContext context, AssemblyName request)
     {
         var assembly = context.LoadFromAssemblyName(request);
@@ -256,6 +281,7 @@ internal sealed class AssemblyPlan
         throw new FileLoadException($"Loaded assembly does not match the plan: {request}");
     }
 
+    // 按计划解析依赖：私有程序集从内存加载，其他程序集从指定的共享环境或默认环境取得。
     internal Assembly Load(AssemblyLoadContext context, AssemblyName request, IReadOnlyDictionary<long, ContextAccess> sources)
     {
         var name = request.Name!;

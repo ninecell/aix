@@ -5,7 +5,7 @@ namespace Aix.Logging.Tests;
 
 public sealed class LoggerExtensionsTests
 {
-    // 记下每次真正进到 ILogger.Log 的级别、渲染后的消息与异常
+    // 记录传给 ILogger.Log 的级别、格式化后的消息和异常。
     private sealed class CapturingLogger : ILogger
     {
         public LogLevel EnabledFrom { get; set; } = LogLevel.Trace;
@@ -95,8 +95,7 @@ public sealed class LoggerExtensionsTests
     {
         var logger = new CapturingLogger();
 
-        // 单个 null 会被 C# 当成整个参数数组传 null（不是装着 null 的数组），等于没传参数——
-        // CS8625 警告提醒的就是这个，测试故意踩它
+        // 这里故意传入 null 而不是只含一个 null 的数组，因此只对这次调用关闭 CS8625 警告。
 #pragma warning disable CS8625
         logger.Info("a {A} b", null);
 #pragma warning restore CS8625

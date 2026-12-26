@@ -3,7 +3,6 @@ using Xunit;
 
 namespace Aix.Logging.Tests;
 
-// LoggerFactory 的生命周期规则：只许 Config 一次、失败后重试、释放后回到出厂默认、传进来的输出实例归工厂所有
 public sealed class FactoryTests : LogTestBase
 {
     [Fact]
@@ -35,7 +34,6 @@ public sealed class FactoryTests : LogTestBase
             new TestOptions { Level = new Dictionary<string, Level> { ["Early"] = Level.Debug } },
             provider);
 
-        // 同一只 ILogger 引用，无需重新 Create
         Assert.Same(early, LoggerFactory.Create("Early.Mod"));
         early.Debug("after switch");
 
@@ -68,16 +66,15 @@ public sealed class FactoryTests : LogTestBase
         Assert.Equal(["recovered"], provider.Messages);
     }
 
-    // 传进来的实例是调用方在 Config 之前建好的（可能已经开了文件、起了线程），Config 没接住就得替它释放
     [Fact]
     public void Config没接住的输出实例_当场释放()
     {
-        // 配置不合法：管道没建起来
+        // 传入的输出实例可能已经打开文件，即使配置无效也需要释放。
         var rejected = new CapturingProvider();
         Assert.Throws<ArgumentException>(() => LoggerFactory.Config(new TestOptions { Template = "" }, rejected));
         Assert.True(rejected.Disposed);
 
-        // 已经 Config 过：根本没去建管道。被拒的那份当场释放，已接住的那份不动
+        // 重复配置失败时，仍在使用的输出实例不能被一起释放。
         var installed = new CapturingProvider();
         LoggerFactory.Config(new TestOptions(), installed);
         var spare = new CapturingProvider();
@@ -100,11 +97,9 @@ public sealed class FactoryTests : LogTestBase
         LoggerFactory.Dispose();
         Assert.True(first.Disposed);
 
-        // Dispose 后已有 logger 自动退回默认控制台
         var fallback = ConsoleCapture.Run(() => logger.Info("back to default"));
         Assert.Contains("Game: back to default", fallback);
 
-        // Dispose 后带着新的输出实例再 Config
         LoggerFactory.Config(new TestOptions(), second);
         logger.Info("to second");
         Assert.Equal(["to second"], second.Messages);

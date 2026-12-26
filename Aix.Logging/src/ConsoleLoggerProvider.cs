@@ -3,13 +3,16 @@ using Microsoft.Extensions.Logging;
 
 namespace Aix.Logging;
 
-// 内置控制台日志实现：同步按 options.Template 写到标准输出，零外部依赖。
-// LoggerFactory.Config 没传输出实现时用它；不负责写文件，配了 file.path 直接拒绝。
+// 按输出模板把日志同步写到标准输出。
+// 注意：内置控制台不支持文件输出，指定文件路径会抛出异常。
 internal sealed class ConsoleLoggerProvider : ILoggerProvider
 {
+    // 是否启用控制台输出。
     private readonly bool _enabled;
+    // 控制台使用的日志格式。
     private readonly OutputTemplate _template;
 
+    // 根据控制台开关和输出模板创建日志输出器。
     public ConsoleLoggerProvider(ILoggerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -22,16 +25,18 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
         _template = OutputTemplate.Parse(options.Template);
     }
 
+    // 返回指定类别的控制台日志记录器。
     public ILogger CreateLogger(string categoryName)
     {
         return new ConsoleLogger(categoryName, this);
     }
 
+    // 结束控制台日志输出器的使用，不关闭进程的标准输出。
     public void Dispose()
     {
-        // 标准输出归进程所有，不在这里关闭
     }
 
+    // 按模板格式化日志并写入标准输出。
     private void Write<TState>(
         string category,
         LogLevel logLevel,
@@ -43,22 +48,26 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
 
         var entry = new LogEntry<TState>(category, logLevel, state, exception, formatter, DateTimeOffset.Now);
         var line = _template.Render(in entry);
-        // 整行（含异常堆栈）拼成一次 Write 调用；.NET 的 Console.Out 经过 TextWriter.Synchronized 包装，单次 Write 原子不交错
+        // 标准输出会同步每次写入，整条日志一次写完可避免其他线程的内容插入异常堆栈。
         Console.Out.Write(line);
     }
 
+    // 把指定类别的日志交给控制台输出。
     private sealed class ConsoleLogger(string category, ConsoleLoggerProvider owner) : ILogger
     {
+        // 判断级别是否可记录。控制台开关在实际写入时检查。
         public bool IsEnabled(LogLevel logLevel)
         {
             return logLevel != LogLevel.None;
         }
 
+        // 内置控制台不支持日志作用域，返回 null。
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
             return null;
         }
 
+        // 按当前类别输出一条日志。
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)

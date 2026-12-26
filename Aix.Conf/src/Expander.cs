@@ -3,18 +3,17 @@ using System.Text;
 namespace Aix.Conf;
 
 /// <summary>
-/// <c>${VAR}</c> 变量替换：把字符串里的 <c>${VAR}</c> 替换成变量值，
-/// 让 TOML 这类纯数据格式也能引用外部值。
+/// 用指定的变量值替换字符串中的 <c>${VAR}</c> 占位符。
 /// 语法：<c>${VAR}</c> 取变量；<c>${VAR:-默认}</c> 在变量未定义时用默认值（默认可以是空串）；
 /// <c>$$</c> 表示字面上的 <c>$</c>。变量未定义又没有默认值时抛 <see cref="ConfigException"/>。
-/// 只替换一遍：变量值里再出现 <c>${...}</c> 不会继续替换，免得值里藏变量绕圈。
+/// 注意：只展开一遍，变量值里的 <c>${...}</c> 会原样保留，避免循环引用。
 /// </summary>
 public static class Expander
 {
     /// <summary>展开输入字符串中的所有占位符。</summary>
     /// <param name="input">待展开字符串。</param>
-    /// <param name="variables">变量解析链。</param>
-    /// <returns>展开后的字符串；无占位符时原样返回。</returns>
+    /// <param name="variables">按优先级查找变量的来源。</param>
+    /// <returns>展开后的字符串；不含美元符号时返回原字符串。</returns>
     public static string Expand(string input, Variables variables)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -34,7 +33,7 @@ public static class Expander
                 continue;
             }
 
-            // $$ → 字面 $
+            // 先识别转义，避免把 $${A} 中的第二个美元符号当成占位符的开头。
             if (i + 1 < input.Length && input[i + 1] == '$')
             {
                 sb.Append('$');
@@ -60,7 +59,6 @@ public static class Expander
                 continue;
             }
 
-            // 裸 $ 不参与任何语法，按字面处理
             sb.Append('$');
             i++;
         }
@@ -68,6 +66,7 @@ public static class Expander
         return sb.ToString();
     }
 
+    // 从占位符中分出变量名和默认值，区分未指定默认值和默认值为空字符串。
     private static (string Name, bool HasDefault, string Default) SplitBody(string body, string input)
     {
         var sep = body.IndexOf(":-", StringComparison.Ordinal);

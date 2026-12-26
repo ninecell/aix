@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Aix.Alc.Tests;
 
+// 验证装载环境只使用计划选定的程序集和共享来源。
 public class AssemblyContextTests
 {
     public AssemblyContextTests()
@@ -13,7 +14,7 @@ public class AssemblyContextTests
         Samples.RequireAll();
     }
 
-    // SampleA.Alpha.UseBeta 首次执行时才会解析 SampleB。
+    // 调用 SampleA 的 UseBeta，触发对 SampleB 的首次解析。
     private static string InvokeUseBeta(Assembly asmA)
     {
         var alpha = Activator.CreateInstance(asmA.GetType("SampleA.Alpha")!);
@@ -48,6 +49,7 @@ public class AssemblyContextTests
         Assert.Equal("alpha-beta", InvokeUseBeta(context.Require("SampleA")));
     }
 
+    // 创建 SampleA 的装载计划，用弱引用观察原集合、必要依赖和无关文件能否回收。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (AssemblyPlan, WeakReference, WeakReference, WeakReference) SelectEntry()
     {
@@ -124,7 +126,7 @@ public class AssemblyContextTests
     [Fact]
     public void 路由_名字在TPA清单里的_不查名册直接交默认ALC_版本由它核()
     {
-        // 名册里登记了平台文件也不能按路径装载，否则会绕过运行时的版本检查。
+        // 即使集合中有平台程序集，也必须由运行时检查请求的版本。
         var registry = Assemblies.FromFiles([Defaults.FrameworkFile("System.Net.Ping")!, Samples.C]);
         var plan = AssemblyPlan.FromSnapshot(registry, [Samples.C]);
         using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), plan);

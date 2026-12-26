@@ -1,20 +1,22 @@
 ﻿namespace Aix.Cmd;
 
-// 所有 command 的基类:把执行器造实例时递进来的 Context 收下来给动作方法用,
-// 再给子类两条输出能力——动作方法里裸调 WriteLine/WriteError 即可,不用摸静态类
+// 为命令提供调用上下文、输出方法和退出码。
 public abstract class Command(CommandContext ctx)
 {
-    // 正常
+    // 命令执行成功时的退出码。
     public const int Ok = 0;
 
-    // 命令错误
+    // 命令执行失败时的退出码。
     public const int Error = 1;
 
-    // 用法错误
+    // 命令用法错误时的退出码。
     public const int Invalid = 2;
 
+    // 本次命令调用的上下文。
     protected readonly CommandContext CommandContext = ctx;
 
+    // 向本次调用的标准输出写一行。
     protected void WriteLine(string? text = null) => CommandContext.WriteLine(text);
+    // 向本次调用的错误输出写一行。
     protected void WriteError(string? text) => CommandContext.WriteError(text);
 }

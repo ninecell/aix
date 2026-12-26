@@ -2,8 +2,7 @@ using Aix.Cmd;
 
 namespace SampleHot;
 
-// 热侧样例命令: 本 dll 拷进部署目录、从该目录启动时被 aix 扫到,
-// 同一个命令既有普通动作也有启动动作，两者都不进 Default。
+// 提供从部署目录按需加载的外部命令，验证动作名称不会改变程序集的加载位置。
 [Command("hot-demo", Desc = "热侧样例")]
 public sealed class Hot(CommandContext ctx) : Command(ctx)
 {
@@ -15,6 +14,7 @@ public sealed class Hot(CommandContext ctx) : Command(ctx)
         return 0;
     }
 
+    // 模拟异步启动成功或失败，验证两种情况下临时加载上下文都会释放。
     [Action("模拟启动节点")]
     public async Task<int> Launch(bool fail = false)
     {
@@ -23,6 +23,7 @@ public sealed class Hot(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
+    // 输出指定根命令及其子命令的描述，验证外部命令能读取本次调用的命令表。
     [Action("显示命令元数据")]
     public int Inspect(string[] names)
     {
@@ -35,6 +36,7 @@ public sealed class Hot(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
+    // 按命令层级输出路径、声明类型、动作及选项信息。
     private void Describe(CommandInfo command)
     {
         WriteLine($"{command.Path}: {command.Name} ({command.AsmName}/{command.Classname})");

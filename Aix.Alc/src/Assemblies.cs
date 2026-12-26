@@ -5,25 +5,31 @@ using Aix.Utils;
 
 namespace Aix.Alc;
 
-// 一批程序集的文件内容和元数据。每次扫描或更新都返回独立的集合，不会改变已经创建的环境。
+// 保存一组程序集的元数据和文件内容，供类型扫描和代码装载使用。
 public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
 {
+    // 按程序集名查找时忽略大小写。
     private static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
 
+    // 文件路径在 Windows 上忽略大小写，在其他系统上区分大小写。
     private static readonly StringComparer PathsComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
+    // 按程序集简单名查找元数据。
     private readonly FrozenDictionary<string, Metadata> _nameMapping;
+
+    // 按文件绝对路径查找同一份元数据。
     private readonly FrozenDictionary<string, Metadata> _fileMapping;
 
     // 当前程序集集合的唯一标识。
     internal Guid Id { get; } = Guid.NewGuid();
 
-    // Update 生成的新集合只保存原集合的 Id，不保留原集合本身。
-    // 通过 Scan 或 FromFiles 独立创建时为 null。
+    // 创建当前集合时所用的父集合编号。直接扫描目录或读取文件时为 null。
+    // 说明：只保留编号，避免新集合一直引用旧版本的文件内容。
     private readonly Guid? _parentId;
 
+    // 用已有的程序集信息创建集合，并建立名称和路径索引。
     internal Assemblies(IEnumerable<Metadata> entries, Guid? parentId = null)
     {
         _parentId = parentId;
@@ -31,8 +37,10 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         _fileMapping = _nameMapping.Values.ToFrozenDictionary(m => m.Dll, PathsComparer);
     }
 
+    // 集合中的程序集数量。
     public int Count => _nameMapping.Count;
 
+    // 遍历集合中每个程序集的元数据。
     public IEnumerator<Metadata> GetEnumerator()
     {
         return _nameMapping.Values.AsEnumerable().GetEnumerator();
@@ -43,38 +51,44 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return GetEnumerator();
     }
 
-    // 用程序集简单名查找，例如 Game.Player。改动文件名不会改变程序集名。
+    // 按程序集简单名查找元数据，例如 Game.Player。找不到时返回 null。
     public Metadata? Get(string name)
     {
         return _nameMapping.GetValueOrDefault(name);
     }
 
-    // 按读取时的绝对路径查找，不要求文件现在仍在磁盘上。
+    // 按文件的绝对路径查找元数据，找不到时返回 null。
+    // 说明：查找时不再读取磁盘。
     public Metadata? GetByFile(string file)
     {
         return _fileMapping.GetValueOrDefault(Paths.Absolute(file));
     }
 
-    // 指定文件时，每个文件都必须是可用的托管程序集。同一路径只读一次。
+    // 读取指定文件中的程序集信息，创建 Assemblies 实例。
+    // 注意：请传入托管程序集的绝对路径。同一路径只读取一次。
     public static Assemblies FromFiles(IEnumerable<string> files)
     {
         return new Assemblies(ReadFiles(files));
     }
 
-    // 只读取声明，不执行业务代码。返回的类型只能在释放扫描结果之前使用。
+    // 扫描集合中的所有程序集，返回它们声明的类型。
+    // 说明：使用 MetadataLoadContext 读取元数据，不执行程序集中的代码。
+    // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
     public TypeSnapshot ScanTypes()
     {
         return TypeScanner.Scan(this, null);
     }
 
-    // 只扫描选中的入口，解析依赖时仍使用整个集合。
+    // 扫描指定文件中的类型声明，返回类型集合。省略文件列表时扫描全部程序集。
+    // 说明：传入 problems 后，遇到读取错误会记录原因并继续扫描。
     internal TypeSnapshot ScanTypes(IEnumerable<string>? files, List<string>? problems = null)
     {
         return TypeScanner.Scan(this, files, problems);
     }
 
-    // 用入口的简单名选择它和它的下行依赖。调用者负责释放环境，程序集在首次使用时才加载。
-    // 插件需要与宿主使用同一个接口类型时，才传入定义该接口的程序集。
+    // 为指定的入口程序集和它的依赖创建独立的装载环境。
+    // 说明：entry 是程序集简单名。需要复用已有的契约类型时，用 shared 指定它们所在的程序集。
+    // 注意：请用 using 管理返回的环境。
     public AssemblyContext CreateContext(string name, string entry, params Assembly[] shared)
     {
         var root = Find(entry);
@@ -83,13 +97,14 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return plan.CreateContext(name);
     }
 
+    // 按简单名获取程序集的元数据。找不到时抛出异常。
     internal Metadata Find(string name)
     {
         return Get(name) ?? throw new FileLoadException($"Unknown assembly: {name}");
     }
 
-    // files 是新增或更新的文件绝对路径，removed 是要删除的程序集简单名。
-    // 未列出的程序集沿用原来的内容。返回新集合后，由调用者决定何时使用它。
+    // 根据新增、更新和删除的程序集创建新集合，原集合保持不变。
+    // 说明：files 传新增或更新文件的绝对路径，removed 传要删除的程序集简单名。
     public Assemblies Update(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
         var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);
@@ -103,6 +118,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return new Assemblies(entries.Values, Id);
     }
 
+    // 逐个读取指定文件的元数据，拒绝程序集名相同的不同文件。
     private static IEnumerable<Metadata> ReadFiles(IEnumerable<string> files)
     {
         var names = new HashSet<string>(NameComparer);
@@ -115,7 +131,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         }
     }
 
-    // 编译后再修改文件，模块编号可能不变。只有路径和内容都没变时才复用原记录。
+    // 路径和内容都没变时返回原记录，否则返回新记录。
+    // 说明：编译后再修改文件，模块编号可能不变，不能只比较编号。
     private Metadata ReuseIfUnchanged(Metadata meta)
     {
         var previous = Get(meta.Identity.Name);
@@ -123,7 +140,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return previous.SameContent(meta) ? previous : meta;
     }
 
-    // 整批切换时，先检查依赖，再替换调用者持有的版本。期间若已有更新，返回 false。
+    // 校验当前集合的依赖，并用它替换调用方持有的原集合。
+    // 注意：如果 active 已经不是父集合，返回 false。依赖校验失败时抛出异常，active 保持不变。
     internal bool TryPublish(ref Assemblies active)
     {
         var original = Volatile.Read(ref active);

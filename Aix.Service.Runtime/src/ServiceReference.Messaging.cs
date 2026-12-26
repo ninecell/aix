@@ -7,14 +7,15 @@ namespace Aix.Service.Runtime;
 
 internal sealed partial class ServiceReference
 {
-    // 默认超时。TODO: 后续从配置读
+    // 未指定超时时间时等待响应的时长。
+    // TODO: 后续从配置读
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
-    // 计时器能接受的最长时间(约 49.7 天); 再长, proto 新建计时器时会抛参数越界
+    // 请求计时器支持的最长等待时间，约为 49.7 天。
     private static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    // 把 proto 返回的原始结果变成 Task<T>: 要么是 T, 要么带着 CallException。
-    // 没拿到结果的四种情况统一成 CallException, 调用方只需要认这一种异常。
+    // 取得请求声明的响应，必要时使用发起请求时的编解码器还原消息。
+    // 说明：等待超时、目标不可用、错误响应和无效响应都会转换为 CallException。
     private async Task<T> Unwrap<T>(Task<MessageEnvelope> raw, IMessageCodec? codec) where T : IResponse
     {
         object? msg;
@@ -51,17 +52,15 @@ internal sealed partial class ServiceReference
         };
     }
 
-    // 超时翻译成 proto 的两种调用: Timeout.InfiniteTimeSpan 不挂计时器、一直等; 其余到点抛 TimeoutException。
-    // internal: 测试直接调它
+    // 按指定的等待时限发送请求，返回尚未解码的响应。
+    // 注意：有限时长须在 1 毫秒到约 49.7 天之间，Timeout.InfiniteTimeSpan 表示一直等待。
     internal static Task<MessageEnvelope> RequestRaw(ISenderContext sender, PID pid, IRequest req, TimeSpan timeout)
     {
-        // 注意: proto 那个不带超时参数的 RequestAsync 并不是不限时, 它用 ActorSystem 配置里的默认请求超时(默认 5 秒)。
-        // 要一直等, 得走带 CancellationToken 的重载、传 None: 不挂计时器, 回信不来就一直等
+        // 省略超时参数会使用系统默认时限。传入 CancellationToken.None 才不会启动超时计时器。
         if (timeout == Timeout.InfiniteTimeSpan)
             return sender.RequestAsync<MessageEnvelope>(pid, req, CancellationToken.None);
 
-        // 有限值只能在 1 毫秒到约 49.7 天之间: 不到 1 毫秒(含负数)和太长的值, 到了 proto 里
-        // 要么抛参数越界, 要么变成立即超时或永不超时, 都在门口拦下, 报个看得懂的错
+        // 过短的时限可能被截断为零，过长的时限会超过计时器范围。
         if (timeout < TimeSpan.FromMilliseconds(1) || timeout > MaxTimeout)
             throw new ArgumentOutOfRangeException(nameof(timeout), timeout,
                 "Timeout must be between 1 ms and about 49.7 days, or Timeout.InfiniteTimeSpan to wait without a limit.");
@@ -69,15 +68,18 @@ internal sealed partial class ServiceReference
         return sender.RequestAsync<MessageEnvelope>(pid, req, timeout);
     }
 
+    // 向服务发送请求，不等待响应。
     public void Send(IRequest request)
     {
         System.Root.Send(Pid, Encode(request, out _));
     }
 
+    // 将私有业务请求编码为字节，保留原请求的优先级。
+    // 说明：来自默认环境、服务基类或运行时所在环境的请求直接发送。其他请求由发起服务编码，回信也由它解码。
     private static IRequest Encode(IRequest request, out IMessageCodec? codec)
     {
         codec = null;
-        // 框架自身也可能在可回收的共享环境中运行，不能靠 IsCollectible 判定 HTTP 等框架请求。
+        // 共享的框架程序集也可能被回收，不能仅凭 IsCollectible 判断是否需要编码。
         var source = AssemblyLoadContext.GetLoadContext(request.GetType().Assembly);
         if (source == AssemblyLoadContext.Default || source == AssemblyLoadContext.GetLoadContext(typeof(Service).Assembly)
             || source == AssemblyLoadContext.GetLoadContext(typeof(ServiceReference).Assembly))
@@ -90,12 +92,12 @@ internal sealed partial class ServiceReference
         return request is IPriorityRequest ? new PriorityEncodedRequest(id, bytes) : new EncodedRequest(id, bytes);
     }
 
-    // 同步消息调用，使用 callback 来处理返回结果。
-    // Call() 下方的代码会立刻执行。
+    // 发起异步请求，完成后在调用服务的邮箱中执行回调。
+    // 说明：此方法不等待响应，当前消息处理结束后服务可以继续处理其他消息。
     internal void Call<T>(Request<T> req, Callback<T> callback, TimeSpan? timeout = null)
         where T : Response
     {
-        // Call 只能在服务内发起:ReenterAfter 只在 actor 的 IContext 上有,回调必须排回本服务的邮箱
+        // 回调必须在发起请求的 Actor 中执行，因此不能从服务外部调用。
         var caller = ServiceContext.Current as ServiceContext ?? throw new Exception(
             """
             Call can only be used inside a service:
@@ -107,36 +109,34 @@ internal sealed partial class ServiceReference
 
         var task = RequestRaw(actorContext, Pid, Encode(req, out var codec), timeout ?? DefaultTimeout);
 
-        // Proto 自己处理 Continuation，不经过 ReceiveAsync，回调期间须恢复当前服务。
+        // 回调不经过 ReceiveAsync，需要单独恢复发起调用时的服务上下文。
         actorContext.ReenterAfter(task, async raw =>
         {
             ServiceContext.Set(caller);
             try
             {
-                // 原样 Task<T> 交给回调:成功=T,失败=带着异常,由回调自己处理
+                // 把任务交给回调，由回调决定如何处理调用失败。
                 await callback(Unwrap<T>(raw, codec));
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                // 回调里没接住的异常, 和处理消息时出错一样处理: 记日志、给原请求方回 Error, 服务接着处理下一条。
-                // 回调执行时, proto 已经把 actor 当前的消息换回了发起 Call 的那条, 所以 Error 会回给那条消息的请求方。
-                // OutOfMemoryException 不接: 交给 proto, 它会直接结束进程
+                // 执行回调时已恢复发起调用的消息，未处理的异常应报告给原请求方。
+                // 注意：内存不足异常交由 Actor 系统处理。
                 caller.Fail(e);
             }
             finally
             {
-                // 清空 context，避免残留的 context 会影响下一次 Call 的调用
                 ServiceContext.Set(null);
             }
         });
     }
 
-    // 异步调用目标服务
-    // 调用者必须使用 await，否则结果丢弃、超时/不可达/错误响应全变成无人观察的异常，默认静默吞掉，出问题时连一行日志都没有
-    // 但要注意：await 会阻塞本 actor 后续的消息，直到本次调用的结果返回或超时
+    // 向目标服务发送请求并等待指定类型的响应。
+    // 注意：应等待返回的任务以便处理调用失败。服务在处理消息时等待响应，会推迟本邮箱后续消息的处理。
+    // 说明：timeout 为 null 时采用默认时限，Timeout.InfiniteTimeSpan 表示不限时。
     public async Task<T?> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse
     {
-        // 自调用护栏:await 期间本服务邮箱停摆,回信永远进不来,只能白等到超时
+        // 等待自身回复会阻止邮箱取出刚发出的请求，因此禁止向自己发起这种调用。
         if (ServiceContext.Current is ServiceContext c && c.ActorContext.Self.Equals(Pid))
             throw new InvalidOperationException(
                 "A service cannot Request itself: while it waits, its mailbox is paused, so the reply can never arrive. Use Call instead.");
@@ -146,6 +146,9 @@ internal sealed partial class ServiceReference
     }
 }
 
+// 保存请求的消息编号和字节数据，避免在服务之间传递私有类型的对象。
 internal record EncodedRequest(int Id, byte[] Bytes) : IRequest;
+// 让已编码的优先请求仍按优先消息排队。
 internal sealed record PriorityEncodedRequest(int Id, byte[] Bytes) : EncodedRequest(Id, Bytes), IPriorityRequest;
+// 保存响应的消息编号和字节数据，供请求方还原为本地响应类型。
 internal sealed record EncodedResponse(int Id, byte[] Bytes) : IResponse;

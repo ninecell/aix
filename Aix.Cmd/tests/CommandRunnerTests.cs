@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Aix.Cmd.Tests;
 
+// 验证父命令按规则转发参数，且并发调用的输出和退出码互不影响。
 public class CommandRunnerTests
 {
     private sealed class Forward(CommandContext ctx) : Command(ctx)
