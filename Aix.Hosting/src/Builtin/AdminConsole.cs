@@ -49,9 +49,18 @@ public class AdminConsole : Service
 
     public override async Task<StopResponse> Stop(StopRequest request)
     {
-        if (_server is not null) await _server.Stop();
+        await StopServer();
         return new StopResponse(true);
     }
+
+    // 直接退出不会先收到 Stop；正常停止后再次等待同一个关闭任务。
+    public override async Task<Response?> Exit(ExitRequest request)
+    {
+        await StopServer();
+        return null;
+    }
+
+    private Task StopServer() => _server?.Stop() ?? Task.CompletedTask;
 
     private static async Task<HttpResponse> Execute(HttpRequest request)
     {

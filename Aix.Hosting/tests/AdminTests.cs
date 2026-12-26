@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using Aix.Alc;
 using Aix.Cmd;
+using Aix.Conf;
 using Aix.Hosting.Builtin;
 using Aix.Http;
 using Aix.Service.Messaging;
@@ -72,6 +74,33 @@ public class AdminTests(BootNode node)
     {
         public Core.IServiceIdentity Identity => Self.Identity;
         public Core.IServiceReference Self { get; } = self;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 管理服务退出必须释放监听_无论是否先停止(bool stopFirst)
+    {
+        var admin = new AdminConsole();
+        admin.Setup(new AdminContext(Serve.GetReference<AdminConsole>()!));
+        var port = BootNode.FreePort();
+        var timeout = TimeSpan.FromSeconds(5);
+        var config = Config.Space("main");
+        try
+        {
+            config.Set("node.adminPort", port);
+            Assert.True((await admin.Init(new InitRequest())).Ok);
+            if (stopFirst) Assert.True((await admin.Stop(new StopRequest()).WaitAsync(timeout)).Ok);
+            await admin.Exit(new ExitRequest()).WaitAsync(timeout);
+            using var next = new HttpListener();
+            next.Prefixes.Add($"http://127.0.0.1:{port}/");
+            next.Start();
+        }
+        finally
+        {
+            config.Set("node.adminPort", node.Port);
+            await admin.Stop(new StopRequest()).WaitAsync(timeout);
+        }
     }
 
     [Fact]
@@ -155,8 +184,9 @@ public class AdminTests(BootNode node)
     }
 
     [Fact]
-    public async Task 节点管理口_实际执行样例命令()
+    public async Task 节点管理口_实际执行样例命令_返回后可回收命令环境()
     {
+        var before = ContextRegistry.List().Select(c => c.Id).ToHashSet();
         using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
         using var response = await client.PostAsJsonAsync($"http://127.0.0.1:{node.Port}/", new[] { "probe", "node" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -164,5 +194,14 @@ public class AdminTests(BootNode node)
         Assert.NotNull(result);
         Assert.Equal(7, result.ExitCode);
         Assert.Equal("node", result.Output);
+        var scope = Assert.Single(ContextRegistry.List(), c => !before.Contains(c.Id) && c.Owner == "probe");
+        Assert.Equal(0, scope.ActiveAccesses);
+        for (var i = 0; i < 15 && ContextRegistry.GetInfo(scope.Id)?.State != ContextState.Unloaded; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Task.Delay(20);
+        }
+        Assert.Equal(ContextState.Unloaded, ContextRegistry.GetInfo(scope.Id)?.State);
     }
 }
