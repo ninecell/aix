@@ -38,34 +38,4 @@ public partial record Metadata
             throw new Exception($"failed to load assembly '{file}'", e);
         }
     }
-
-    // 读程序集级的 [Reloadable(...)]; 没标的按可热更算
-    private static bool ReadReloadable(MetadataReader reader, AssemblyDefinition def)
-    {
-        foreach (var blob in from handle in def.GetCustomAttributes()
-                 select reader.GetCustomAttribute(handle)
-                 into attr
-                 where IsReloadable(reader, attr.Constructor)
-                 select reader.GetBlobReader(attr.Value))
-        {
-            blob.ReadUInt16();
-            return blob.ReadBoolean();
-        }
-
-        return true;
-    }
-
-    // 只读声明，不为识别注解把 Aix.Core 引入默认装载环境。
-    private static bool IsReloadable(MetadataReader reader, EntityHandle ctor)
-    {
-        if (ctor.Kind != HandleKind.MemberReference) return false;
-        var parent = reader.GetMemberReference((MemberReferenceHandle)ctor).Parent;
-        if (parent.Kind != HandleKind.TypeReference) return false;
-        var type = reader.GetTypeReference((TypeReferenceHandle)parent);
-        if (type.ResolutionScope.Kind != HandleKind.AssemblyReference) return false;
-        var reference = reader.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope);
-        return reader.StringComparer.Equals(reference.Name, "Aix.Core")
-               && reader.StringComparer.Equals(type.Namespace, "Aix.Core")
-               && reader.StringComparer.Equals(type.Name, "ReloadableAttribute");
-    }
 }

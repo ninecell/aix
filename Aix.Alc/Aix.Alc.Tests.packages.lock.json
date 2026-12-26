@@ -100,9 +100,6 @@
           "System.Reflection.MetadataLoadContext": "[10.0.0, )"
         }
       },
-      "aix.core": {
-        "type": "Project"
-      },
       "aix.logging": {
         "type": "Project",
         "dependencies": {

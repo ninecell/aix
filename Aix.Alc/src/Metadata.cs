@@ -15,13 +15,11 @@ public sealed partial record Metadata
         _bytes = bytes;
         Guid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         Identity = definition.GetAssemblyNameInfo();
-        Reloadable = ReadReloadable(reader, definition);
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
     }
 
     public string Dll { get; }
     public Guid Guid { get; }
-    public bool Reloadable { get; }
 
     // 声明和直接引用都不可变。只有交给运行时或调用方时才创建可改的 AssemblyName。
     public AssemblyName Name => Identity.ToAssemblyName();
