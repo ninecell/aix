@@ -118,11 +118,26 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 ### 5.1 Aix.Alc 仍然只管装载
 
-装载规则见 [ServiceVM §3.2](ServiceVM.md#32-装载器需要保证什么)。[扫描](../Aix.Alc/src/Metadata.Scanner.cs)时一次读取部署目录内托管文件的内容，原始字节与声明一起保存；[装载计划](../Aix.Alc/src/AssemblyPlan.cs)只在指定快照中选取入口需要的版本，不再去原路径取第二份内容。默认环境中的平台程序集仍由运行时提供。
+**先选版本，再创建环境。** [Assemblies](../Aix.Alc/src/Assemblies.cs) 是一批确定的文件内容，不是全局登记表。`Scan` 扫描目录，`FromFiles` 只读指定的绝对路径。两次调用互不影响。下面的名字取自程序集内部，不是文件名。
 
-[AssemblyRegistry](../Aix.Alc/src/AssemblyRegistry.cs) 的 `Prepare` 接收新增、更新的绝对路径和删除的程序集简单名。未列出的条目直接沿用，列出的文件也只有同路径且字节相同时才复用。内部 `TryPublish` 校验完整依赖，提交时再次核对基线标识；两个候选即使代次相同，也不能互相代替。不发布就放弃，无须恢复旧文件。`ScanSnapshot` 只接受在册入口，独立扫描未登记文件仍用 `Scan`。
+```csharp
+var assemblies = Assemblies.Scan(dirs);
+var player = assemblies.Get("Game.Player");
+var dependencies = assemblies.Dependencies("Game.Player");
+var affected = assemblies.Dependents("Game.Inventory", recursive: true);
+using var types = assemblies.ScanTypes();
+using var context = assemblies.CreateContext("Agent:1", "Game.Player");
+var entry = context.Require("Game.Player");
 
-- 从“一个程序集一个上下文、全局按简单名找业务程序集”改为“一个装载环境一份解析清单、可容纳多个私有程序集”。`Aix.Alc` 不需要知道服务、Actor 或换版事务。
+var next = assemblies.Update([inventoryFile]);
+using var updated = next.CreateContext("Agent:2", "Game.Player");
+```
+
+- 插件要实现宿主接口时，可用 `assemblies.CreateContext("plugin", "Game.Plugin", typeof(IPlugin).Assembly)` 复用契约。入口本身必须是私有程序集。普通命令与服务仍由框架提供契约，业务无需声明装载环境的角色。
+- [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。创建环境时才检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
+- `Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。原集合与旧环境不变。谁持有集合，谁决定何时切换或放弃。内部 `TryPublish(ref active)` 检查完整依赖并在原版本未被替换时更新调用方的引用；没有全局 `Current`，也不永久保留历史版本。
+- [单例换代](../Aix.Hosting/src/Reload/Reloader.cs)从该服务上一次提交的计划开始。`Reloader.Prepare(kind, files)` 只接收本次更新的文件，新增私有依赖必须随更新提供，传入与目标入口无关的文件会报错。`Apply()` 提交时再次核对原服务定义。新计划保留该入口需要的私有文件和契约来源，未更新的服务与命令不跟着切换。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。
+- [装载计划](../Aix.Alc/src/AssemblyPlan.cs)和[环境登记](../Aix.Alc/src/ContextRegistry.cs)只供框架内部使用。前者固定下行依赖，后者跟踪运行环境和借用关系。服务实例复用已选好的计划，不会按每个实例重新扫描目录。
 - 同一解析范围内拒绝冲突；不同私有范围可以各自装载同名库。共享依赖绑定到明确指定的那一份，私有依赖缺失不得悄悄转用宿主或另一代。
 - 每一代固定依赖内容，包括之后才会首次使用的下行依赖。可从同一份只读内容分别装载多个实例。稳定部署路径上的文件被替换后，不能只凭原路径重新读取旧代依赖。
 - `Unload()` 只是发起卸载。等旧调用栈退出，由本次仍运行的代码观察弱引用。提交后看旧代，取消后看候选代。
@@ -139,7 +154,7 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 正式产物描述建议包含：入口、服务声明、私有和共享依赖、内容指纹、消息及状态格式版本、检查覆盖、适用的升级来源。构建端还要考虑常量、可选参数等已经编进调用方的值。业务声明和生成规则尚需逐项确定。
 
-`aix build` 目前主要是[转发标准构建](../Aix.Cli/src/Commands/Build.cs#L127)，[Aix.Dev](../Aix.Dev/Aix.Dev.csproj) 还不是上述生成器。建议通过 `.targets` 接入，构建后核对实际交付内容。发版系统负责送文件；aix 负责核对和使用。缺少必要文件、指纹不符或所需检查没有证据，拒绝启动或换版，不污染现役。
+`aix build` 目前主要是[转发标准构建](../Aix.Cli/src/Builtin/Build.cs#L128)，[Aix.Dev](../Aix.Dev/Aix.Dev.csproj) 还不是上述生成器。建议通过 `.targets` 接入，构建后核对实际交付内容。发版系统负责送文件；aix 负责核对和使用。缺少必要文件、指纹不符或所需检查没有证据，拒绝启动或换版，不污染现役。
 
 **待讨论：`Aix.Artifacts` 是否独立。** 原构想是独立出轻量的格式、读写和通用校验，让 `Aix.Dev` 和线上组件共同引用。若合入 `Aix.Dev`，需要说明线上如何读取并校验同一格式，同时不必部署构建工具和编译器依赖。先确定共用代码和部署要求，再决定是否多一个工程。
 
@@ -170,7 +185,9 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 ### 5.5 命令发现与真实部署
 
-[Aix.Cli](../Aix.Cli/src/Aix.cs) 在启动扫描后发布命令描述和对应的快照标识。[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 拒绝将不同快照的命令与计划配对。[管理请求](../Aix.Hosting/src/Builtin/AdminConsole.cs) 一次取得[节点命令及计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，只在 `admin` 下选动作，交给[执行器](../Aix.Cmd/src/Runtime/Runner.cs)。单服务换代不会改变这份命令清单。节点整体换版时，需要在切换前准备好对应的新清单和计划。
+[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 从这份集合中收集命令、建树并合并内置命令，检查通过后才调用 `Commands.Publish` 发布清单。[执行器](../Aix.Cli/src/Runtime/CommandScope.cs)在异步动作返回后释放命令环境。`Commands.All/Get` 只保存命令描述，不保存文件内容。业务命令的构造方式和参数不变。
+
+`server start` 从本次调用的 `CommandContext` 一次性取走程序集集合和命令清单。[Booter](../Aix.Hosting/src/Booting/Booter.cs) 同步完成扫描结果的处理，[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 检查版本并按入口生成计划。等待停服不需要保留完整的启动集合。[管理请求](../Aix.Hosting/src/Builtin/AdminConsole.cs)只取一次[命令和计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，在 `admin` 下选动作，交给[命令运行器](../Aix.Cmd/src/Runtime/Runner.cs)。
 
 - 工具命令在命令行进程执行；节点命令由明确的节点入口执行；业务管理命令在指定的管理环境中执行，或通过消息交给目标服务。执行中的命令也属于需要跟踪的工作。
 - [Demo](../Aix.Demo/Aix.Demo.csproj#L14) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。
@@ -249,4 +266,48 @@ aix/
 | 5 | 验证复杂状态、后台工作、共享数据与资源 | 旧回调不改新版、候选不污染旧状态；长连接、半包、待发数据和超时命令有明确结果，旧凭证失效 |
 | 6 | 多实例共同生效、框架自身交接与生产条件 | 第二个候选失败时第一个不能抢先接单；在目标 Linux 环境连续成功和取消多轮，比较停顿、分配、内存峰值、积压和回收趋势 |
 
-**下次建议从一个具体问题开始：** 当前 `Identity` 既表示地址的一部分，又负责分配编号；`Reference` 既是业务调用入口，又保存进程级 Actor 登记。拆开这两组职责后，看看目标 Core 到底需要留下哪些类型，再定第一笔代码改动。`Aix.Artifacts` 和 `Aix.Builtin` 的取舍不必阻塞这一步。
+<a id="review-fixes"></a>
+
+## 10. ServiceVM 审查与修复状态（2026-12-25）
+
+编号沿用 `c3dc46d` 的审查记录，方便回查，不代表当前优先级。下表是修复状态的唯一记录。反例在独立副本中复现；只有正式代码和回归测试通过才标为已修复。
+
+### 执行环境由谁释放
+
+**谁创建或接管环境，谁负责在最后一次使用后释放。** 从同一份文件内容建立不同的 ALC（AssemblyLoadContext，程序集加载上下文）仍会产生不同的类型和静态数据。环境归谁管理，与两个环境是否必须使用同一个契约类型，是两件事。
+
+- [命令行入口](../Aix.Cli/src/Aix.cs) 等外部命令异步返回再释放。`server start` 返回前启动环境一直存活；即使进程即将退出，也走同一清理路径。`BootingContext` 是建议的环境名，不是新类。
+- [服务 Actor](../Aix.Service.Runtime/src/ServiceActor.cs) 通过 [ServiceRuntime](../Aix.Service.Runtime/src/ServiceRuntime.cs) 管每代环境：准备失败或取消释放候选，提交后释放旧代，最终退出释放现役。仅收到 Stop 成功回复还不代表已经退出。
+- [编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 和[节点业务命令](../Aix.Hosting/src/Builtin/NodeCommandScope.cs) 分别在编排完成、命令返回后释放。业务自建环境遵循相同规则。发起 `Unload()` 不等于已经回收，仍须查看弱引用。
+
+### 本轮修复
+
+| 编号 | 状态 | 问题、方案与验收 |
+|---|---|---|
+| 契约 | 已修复并验证 | 工程中少写一项 `SharedContract` 不一定报错，可能到执行命令时才发现。删除属性和生成目标，改由 [NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 直接引用当前 Hosting、Cmd、Conf、Core、Http、Service 的类型。[测试](../Aix.Hosting/tests/NodeAssembliesTests.cs)核对这六个来源及节点的日志工厂和日志接口，普通私有库不随宿主引用自动共享。新增契约的语义不能仅凭项目依赖自动推断。 |
+| P1-05 | 已修复并验证 | 单例曾能用另一个标识再建一份。工厂在构造前拒绝非 `main`，登记时再次把关；[测试](../Aix.Service.Runtime/tests/ServiceActorTests.cs)验证多实例仍可创建，过期定义仍不能登记。 |
+| P1-06 | 已修复并验证 | 单例换代曾接受不存在的服务依赖。该路径不重新执行编排，准备时禁止新增、删除和重复声明依赖，允许仅调序。[拒绝后旧服务引用和代次不变](../Aix.Hosting/tests/BooterTests.cs)；改变依赖关系留给节点级换版。 |
+| P1-08 | 已修复并验证 | 卸载回调首次调用下行依赖时，解析计划已被清空。卸载期间继续拒绝新借用，保留回调需要的计划和来源，[验证首次解析、后续回调、失败重试及回收](../Aix.Alc/tests/RetirementTests.cs)。仅指框架负责的释放路径。 |
+| P1-10 | 已修复并验证 | 直接 `ExitRequest` 绕过 `Stop` 后监听仍占用端口。`AdminConsole` 两个入口共用幂等清理；[直接退出和正常停止再退出均能重新监听](../Aix.Hosting/tests/AdminTests.cs)。不是跨版本连接交接。 |
+
+验证口径：用真实业务入口的字段类型核对跨环境程序集实例，而不是读取框架内部名单。在独立副本中刻意漏掉 `Aix.Http`，节点计划测试失败并报告 `Missing dependency 'Aix.Http' of 'SampleBoot'`。测试只保护明确覆盖的类型，不能自动推断未来新增的跨环境契约。
+
+2026-12-25 Windows、.NET 10 非增量构建通过，12 个测试工程 674 项全部通过。独立实测中两个依赖仅调序时单例换代保留原引用；直接向 Actor 发 `ExitRequest` 和先停止再退出均能复用端口。真实 Demo 启动后移走服务端业务文件，独立客户端的 `player list` 仍由原节点执行，停服退出码为 0。Demo 查询时命令环境为 `Unloading`；另由节点管理口回归在垃圾回收后确认样例命令环境为 `Unloaded`。
+
+2026-12-26 日志依赖调整：`Aix.Service.Runtime` 直接引用 `Aix.Logging`，不再经 `Aix.Alc` 引入。业务环境复用节点的 `LoggerFactory` 与 `ILogger`，否则只能看到默认控制台输出，节点配置的调试级别和文件输出不生效。真实 Demo 已核对业务信息和调试日志均写入节点日志文件。
+
+### 尚未修复或待讨论
+
+| 编号 | 状态 | 边界与下一步验收 |
+|---|---|---|
+| P1-08 外部卸载 | 待讨论 | 独立对照中，同时两次走框架 `Dispose()` 不影响回调；绕过框架直接调用原生 `Unload()`，回调还在运行时另一线程调用 `Dispose()`，仍可能提前释放计划。创建者只走框架释放；外部卸载返回前不要并发确认或重试。需另定如何确认原生回调结束。 |
+| 环境接口 | 部分完成 | 对外统一使用 `assemblies.CreateContext`。`ContextKind` 和 `MakeShared` 已收为内部实现，是否彻底移除仍待讨论。仍要防止误借服务私有程序集，确保最后一个借用结束前提供方不卸载，并保留换代、锁与退役检查。研究编辑器能否区分漏释放和所有权移交。当前 `MakeShared` 是提供方资格检查的一部分，不改变环境的释放责任。 |
+| P1-01/02 | 待讨论 | 同型集合直接传引用会污染旧状态；不同代私有对象逐成员复制会拆散共享引用。按源对象引用身份记录目标对象，先登记再迁移成员，验证共享引用、环和取消后原值。不能承诺撤销任意外部写入。 |
+| Stateful.Id | 待讨论 | 目前按成员名迁移。先明确编号和名字谁决定兼容，再验证改名、改号、删字段和重复编号，避免直接改变历史数据解释。 |
+| P1-03 | 待讨论 | `Caller` 换代后丢失只在 `Init` 中注入的服务引用。区分持久状态、重建缓存和重新绑定资源；提交前验证新版能接单，不无条件重跑冷启动。 |
+| P1-09 | 待讨论 | 管理命令中当前 Actor 是 AdminConsole，`Codec` 为空。明确命令环境和目标服务各自的编解码来源，验证真实 Demo 命令向 Agent 发送私有 Echo 并收到回信；`player list` 成功不能代替此验证。 |
+| P1-11 | 待讨论 | `table[key] = value` 直接修改配置是要求，不是缺陷。限制共享配置保存的值及嵌套容器，防止旧业务实例和委托滞留；只检查 `Set()` 无法管住原始字典写入。 |
+| 后台工作与资源 | 待讨论 | 跟踪旧代尚未完成的任务、回调和写入；验证取消能恢复、连接与进度只有一个有效使用者，参见 [ServiceVM §5](ServiceVM.md#switch)。 |
+| P1-04 / P1-07 | 延后 | 前者需额外停止并重建同名服务，后者人为改动程序集却保留模块版本标识；不是普通单例换代的必经步骤。支持这类操作时再核对实例编号与最终内容。 |
+| 节点与框架 | 待讨论 | 单例提交不是整个节点提交。多服务、命令表和共享来源统一切换、外部热更入口、旧框架执行栈和资源交接、Linux 生产验收仍未完成。 |
+| P2-01、编排与参数 | 延后 | 最后处理大规模环境查询与退役性能、是否将编排移入 ServiceManager、如何收紧 `InitRequest.Args`。 |

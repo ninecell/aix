@@ -104,11 +104,13 @@
 3. **区分共享和私有。** 基础运行时、框架交互所需的最小契约须使用同一份类型；业务类型、协议实现、会缓存私有类型的组件优先跟随 ServiceVM。允许不同私有环境分别使用同名库，不等于同一解析范围允许任意副本。不能仅因是 `Aix.*` 或第三方库就自动共享。
 4. **计算影响范围。** B1 内部无需再挑选哪些私有程序集单独退役，但还要从变更产物反查使用它的服务、尚未创建实例的工厂、共享依赖的上行引用者。区分本次是否替换、是否允许换、技术上能否回收。消息兼容且业务允许时可分批；必须共同生效的变更要统一切换或拒绝。
 
+环境的创建、释放与契约复用见[审查与修复状态](ServiceVM-Plan.md#review-fixes)。
+
 #### 程序集版本由谁决定
 
-**扫描时固定内容，建计划时选版本，首次使用时才装载。** 一次发布是一份完整的程序集登记表，不是只有改动文件的补丁。每个名字在同一份表中只对应一个版本；跨版本没有这个限制。
+**扫描时固定内容，建计划时选版本，首次使用时才装载。** 每份 `Assemblies` 都是一个完整集合，不只是改动的文件。同一个名字在每份集合中只有一个版本。
 
-| 登记表 | Game.Player | Game.Inventory | Game.Mail |
+| 集合 | Game.Player | Game.Inventory | Game.Mail |
 |---|---|---|---|
 | 第 1 版 | P1 | I1 | M1 |
 | 第 2 版 | P1（复用） | I2（替换） | M1（复用） |
@@ -116,9 +118,9 @@
 `Player` 的引用表只声明依赖 `Inventory`，并不记录目标的模块版本标识。同一份 P1 在两份计划里分别使用 I1 和 I2。因此不能用 P1 的标识单独决定依赖版本，也不能在首次使用 Inventory 时查询全局最新版本。
 
 - `Metadata` 保存声明、直接引用和私有原始字节，不保存运行中的程序集和类型。类型发现和执行从同一份内容读取。**共享字节不等于共享程序集实例**：服务仍可分别装载并拥有独立的静态数据。
-- `AssemblyRegistry` 按简单名和规范路径索引完整一代。候选基于指定旧版准备，未变化的项复用；全部核对后才能整体发布。取消不动现役，基于过期版本的提交必须拒绝。
-- `AssemblyPlan` 只保留入口及所需下行依赖的内容引用、明确的共享来源，不持有整张旧表。旧环境退役前仍可首次加载旧依赖；最后一个计划、快照或候选放手后，相应内容可由垃圾回收器回收。不永久保存历史登记表。
-- `ContextRegistry` 跟踪运行中的环境和借用关系，服务名册跟踪实例及其运行定义。三者不是同一张表。单个服务换代不等于整个节点发布；一次管理命令从选动作到异步返回使用同一版命令描述和装载计划。
+- [Assemblies](../Aix.Alc/src/Assemblies.cs) 由调用者持有。`var next = old.Update(files)` 不会替换旧集合，也不会改变旧环境。不同调用者可以同时使用不同版本。用法见[装载示例](ServiceVM-Plan.md#51-aixalc-仍然只管装载)。
+- `AssemblyContext` 保存自己的装载计划。入口及私有下行依赖按文件内容固定，框架契约绑定到指定来源。即使原集合已回收，旧环境仍能首次加载自己的旧依赖。
+- `ServiceRegistry` 记录服务实例及其定义。只换一个服务时，后续更新从该服务最新的计划继续；节点命令仍用自己的版本。`ContextRegistry` 只跟踪执行环境和借用关系，不负责决定全局版本。
 
 **局部实验（Windows，.NET 10，独立副本）：** `server start` 建计划时预读了 19 个文件，进入 `Start` 时该环境实际只装入 `Aix.Hosting`。改成首次需要时再从原路径读文件，短命令只读 3 个计划内文件，但原路径覆盖后，[旧环境首次调用测试](../Aix.Alc/tests/ContextRegistryTests.cs) 报 `FileLoadException`。这说明校验文件变化不能代替保存旧内容。
 
@@ -557,7 +559,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 
 ## 11. 后续怎么推进
 
-**当前进度：** [两个服务的私有请求与回信、同地址换代和取消](../Aix.Service.Runtime/tests/ServiceGenerationTests.cs)、[候选发布、并发竞争与旧表回收](../Aix.Alc/tests/AssemblyRegistryTests.cs)、[同一入口迟加载两版依赖](../Aix.Alc/tests/ContextRegistryTests.cs)和[请求跨命令版本切换](../Aix.Hosting/tests/NodeCommandScopeTests.cs)已有回归。程序集登记表可以整体切换；[单例换代](../Aix.Hosting/src/Reload/Reloader.cs)只提交目标实例和后续创建使用的定义，不发布全节点版本。尚未实现多服务、命令和共享提供方的统一提交。
+**当前进度：** [两个服务的私有请求与回信、同地址换代和取消](../Aix.Service.Runtime/tests/ServiceGenerationTests.cs)、[独立集合、并发切换与回收](../Aix.Alc/tests/AssembliesTests.cs)、[同一入口迟加载两版依赖](../Aix.Alc/tests/ContextRegistryTests.cs)和[请求跨命令版本切换](../Aix.Hosting/tests/NodeCommandScopeTests.cs)已有回归。调用方可以切换自己持有的集合；[单例换代](../Aix.Hosting/src/Reload/Reloader.cs)只提交目标实例和后续创建使用的定义，不发布全节点版本。尚未实现多服务、命令和共享提供方的统一提交。
 
 下表是全程验收清单，不表示前几步所有细项均已完成。当前重点为第 4 步。
 
@@ -577,7 +579,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 
 外部命令不再声明 `Host`，节点在需要提供共享类型时才转换当前环境。`BootingContext` 表示启动环境的名字，不是新类；即使环境可回收，旧 `Server.Start()` 和 `Booter.Run()` 的异步执行、访问凭证与借用关系未结束，框架本身仍不能完成回收。
 
-待定：统一创建入口、拆开 `ContextKind` 中的用途与共享权限、替代 `MakeShared` 和自动判定 `SharedContract`。不能因框架也引用某个库或公开方法签名中出现某个类型，就自动共享该库的静态状态。`InitRequest.Args` 仍允许任意对象，不能把私有业务消息的双向编码当成所有传参都安全。
+[审查与修复状态](ServiceVM-Plan.md#review-fixes) 按原问题编号记录已验证的修复与后续设计。不能因框架也引用某个库或公开方法签名中出现某个类型，就自动共享该库的静态状态。`InitRequest.Args` 仍允许任意对象，不能把私有业务消息的双向编码当成所有传参都安全。
 
 1. 私有/共享清单由哪些工程信息生成？服务身份、代次和宿主最小契约怎么表示？如何与现有同名程序集限制共存？
 2. 消息编号和兼容信息由谁生成，实际采用哪种编码？暂停期间怎样识别旧请求所需的调用，积压上限和超时如何处理？是否保留 `Call`？
@@ -716,7 +718,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 |---|---|
 | [ServiceActor](../Aix.Service.Runtime/src/ServiceActor.cs)、[ServiceRuntime](../Aix.Service.Runtime/src/ServiceRuntime.cs)、[处理表](../Aix.Service.Runtime/src/ServiceRuntime.Handler.cs) | 地址、邮箱和上下文属于 Actor，业务类型、实例、方法表随代替换。 |
 | [发现](../Aix.Service.Runtime/src/ServiceDiscovery.cs)、[服务登记](../Aix.Service.Runtime/src/ServiceRegistry.cs)、[工厂](../Aix.Service.Runtime/src/ServiceFactory.cs) | 区分纯数据描述、装载计划和实例引用；过期定义不能在提交后登记。 |
-| [登记表](../Aix.Alc/src/AssemblyRegistry.cs)、[命令执行](../Aix.Cli/src/Aix.cs)、[节点装载](../Aix.Hosting/src/Booting/NodeAssemblies.cs)、[计划](../Aix.Alc/src/AssemblyPlan.cs)、[上下文登记](../Aix.Alc/src/ContextRegistry.cs) | 区分 Default、Shared、Service 和 Temporary；只读元数据扫描不等于实际装载。 |
+| [程序集集合](../Aix.Alc/src/Assemblies.cs)、[命令执行](../Aix.Cli/src/Aix.cs)、[节点装载](../Aix.Hosting/src/Booting/NodeAssemblies.cs)、[计划](../Aix.Alc/src/AssemblyPlan.cs)、[上下文登记](../Aix.Alc/src/ContextRegistry.cs) | 区分 Default、Shared、Service 和 Temporary；只读元数据扫描不等于实际装载。 |
 | [请求](../Aix.Service.Runtime/src/ServiceReference.Messaging.cs)、[回信](../Aix.Service.Runtime/src/ServiceContext.cs)、[生命周期消息](../Aix.Service/src/Messaging/Builtin.cs)、[优先消息](优先消息队列.md) | 私有业务消息、框架消息、初始化参数和回调走不同路径。 |
 | [服务生命周期](../Aix.Service/src/Service.Lifecycle.cs)、[迁移](../Aix.Service/src/Transfer.cs)、[迁移测试](../Aix.Service/tests/TransferTests.cs) | 按成员名迁移；声明类型相同的引用直接复用，注意取消污染及跨代引用。 |
 | [Actor 换代](../Aix.Service.Runtime/src/ServiceActor.Reloader.cs)、[协调](../Aix.Hosting/src/Reload/Reloader.cs)、[决定](../Aix.Service.Runtime/src/Reloading/Transaction.cs) | 单实例准备、提交和取消。查清可撤销边界及旧代清理结果。 |
