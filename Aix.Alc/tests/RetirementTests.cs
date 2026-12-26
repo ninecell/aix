@@ -8,6 +8,36 @@ namespace Aix.Alc.Tests;
 public sealed class RetirementTests
 {
     [Fact]
+    public void 卸载回调可以首次解析私有依赖_不能重新借用_回调结束后可回收()
+    {
+        var (id, references) = LoadDuringUnload();
+        Assert.Contains(Info(id).Assemblies, a => a.Name == "SampleB" && a.SourceId == id);
+        AssertCollected(id, references);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (long Id, WeakReference[] References) LoadDuringUnload()
+    {
+        using var context = ContextRegistry.CreateTemporary("late-cleanup", AssemblyPlan.FromFiles([Samples.A, Samples.B]));
+        var root = context.Require(Samples.A);
+        var loader = context.LoadContext;
+        var type = root.GetType("SampleA.Alpha", true)!;
+        var instance = Activator.CreateInstance(type);
+        var useBeta = type.GetMethod("UseBeta")!;
+        Assert.Null(context.Get("SampleB"));
+        var finished = false;
+        loader.Unloading += _ =>
+        {
+            Assert.Throws<ObjectDisposedException>(() => ContextRegistry.Acquire(context.Id));
+            Assert.Equal("alpha-beta", useBeta.Invoke(instance, null));
+        };
+        loader.Unloading += _ => finished = true;
+        context.Dispose();
+        Assert.True(finished);
+        return (context.Id, [new(loader, true), new(root, true)]);
+    }
+
+    [Fact]
     public void 最后一次访问触发卸载失败_保留加载器和来源直到按编号重试()
     {
         var laterCallbackRan = false;

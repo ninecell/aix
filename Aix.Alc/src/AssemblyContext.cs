@@ -133,14 +133,24 @@ public sealed class AssemblyContext : IDisposable
 
     internal void Release()
     {
+        bool unload;
         lock (_gate)
         {
-            if (--_accesses != 0 || Info.State != ContextState.Retiring) return;
-            // 运行时先清空 Unloading 事件再执行回调。重试不会补跑被异常中断的回调。
-            Info = Info with { State = ContextState.Unloading, UnloadError = _unloadFailure };
-            _plan = null;
+            if (--_accesses != 0) return;
+            unload = Info.State == ContextState.Retiring;
+            if (unload)
+                Info = Info with { State = ContextState.Unloading, UnloadError = _unloadFailure };
+            else if (Info.State != ContextState.Unloading || _plan is not null)
+                return;
         }
-        // 回调可能抛错，也可能再次查询登记表。成功返回前保留加载器和所有来源，不持锁调用。
+
+        if (unload) Unload();
+        else Detach();
+    }
+
+    private void Unload()
+    {
+        // 卸载回调可能首次使用下行依赖，也可能查询登记表。保留计划和来源，不持锁调用。
         var loader = LoadContext;
         try { loader.Unload(); }
         catch (Exception e)
@@ -156,6 +166,17 @@ public sealed class AssemblyContext : IDisposable
             }
             throw;
         }
+        lock (_gate)
+        {
+            // 关闭解析入口。若仍有并发解析，最后一次 Release 负责解除借用。
+            _plan = null;
+            if (_accesses != 0) return;
+        }
+        Detach();
+    }
+
+    private void Detach()
+    {
         ContextRegistry.Detach(this);
         _loader = null;
         ReleaseSources();
