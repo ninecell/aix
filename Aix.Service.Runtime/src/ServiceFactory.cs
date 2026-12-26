@@ -10,9 +10,10 @@ internal sealed class ServiceFactory(ActorSystem actorSystem) : IServiceFactory
 
     public IServiceReference New(IServiceIdentity identity)
     {
-        return ServiceRegistry.GetDescriptor(identity.Kind) == null
-            ? throw new Exception($"Service not registered: {identity}")
-            : Spawn(identity);
+        var descriptor = ServiceRegistry.GetDescriptor(identity.Kind)
+                         ?? throw new Exception($"Service not registered: {identity}");
+        ServiceRegistry.CheckIdentity(identity, descriptor);
+        return Spawn(identity);
     }
 
     public IServiceReference? GetReference(IServiceIdentity identity)

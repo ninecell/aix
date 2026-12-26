@@ -29,6 +29,10 @@ internal sealed class Reloader
         if (!ServiceDiscovery.Discover(types).TryGetValue(kind, out var descriptor))
             throw new InvalidOperationException($"Service missing from reload candidate: {kind}");
         CheckSingleton(descriptor);
+        // 单例换代不重新编排节点，增删服务依赖必须由节点整体处理。
+        var dependencies = descriptor.Depends.ToHashSet(StringComparer.Ordinal);
+        if (dependencies.Count != descriptor.Depends.Length || !dependencies.SetEquals(_baseline.Descriptor.Depends))
+            throw new NotSupportedException($"Cannot change service dependencies during singleton reload: {kind}");
         return Apply(new ServiceDefinition(descriptor, plan.ForEntry(descriptor.AssemblyName)));
     }
 

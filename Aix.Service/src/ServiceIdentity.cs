@@ -5,7 +5,7 @@ namespace Aix.Service;
 
 public class ServiceIdentity : IServiceIdentity
 {
-    private const string Main = "main";
+    internal const string Main = "main";
     private static readonly ConcurrentDictionary<string, Counter> Counters = new();
 
     public ServiceIdentity(string kind, string? uid = null)

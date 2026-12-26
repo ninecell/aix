@@ -30,6 +30,12 @@ internal static class ServiceRegistry
             throw new InvalidOperationException($"Service definition changed during reload: {kind}");
     }
 
+    internal static void CheckIdentity(IServiceIdentity identity, ServiceDescriptor descriptor)
+    {
+        if (descriptor.IsSingleton() && identity.Uid != ServiceIdentity.Main)
+            throw new InvalidOperationException($"Singleton service requires identity '{ServiceIdentity.Main}': {identity}");
+    }
+
     internal static void Register(ServiceReference reference, ServiceDefinition definition)
     {
         var id = reference.Identity;
@@ -38,6 +44,7 @@ internal static class ServiceRegistry
             // 构造业务实例时不持锁；若期间已经提交新版，旧实例不能登记。
             if (!ReferenceEquals(_definitions.GetValueOrDefault(id.Kind), definition))
                 throw new InvalidOperationException($"Service definition changed during creation: {id}");
+            CheckIdentity(id, definition.Descriptor);
             if (!References.TryAdd((id.Kind, id.Uid), reference)) throw new Exception($"Service already exists: {id}");
         }
     }

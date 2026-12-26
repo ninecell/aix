@@ -218,6 +218,17 @@ public class BooterTests
             Assert.Throws<NotSupportedException>(() => new Reloader("Aix.AdminConsole"));
             var multi = Candidate(2);
             await Assert.ThrowsAsync<NotSupportedException>(() => reload.Reload(multi, [file], shared));
+            string[][] invalid =
+            [
+                [], ["sample.missing"], ["sample.Counter", "sample.missing"], ["sample.Counter", "sample.Counter"]
+            ];
+            foreach (var depends in invalid)
+            {
+                var changed = Candidate(1, depends: depends);
+                await Assert.ThrowsAsync<NotSupportedException>(() => reload.Reload(changed, [file], shared));
+                Assert.Equal(before.Id, Active(kind).Id);
+                Assert.Same(original, Serve.GetReference(id));
+            }
             var broken = Candidate(1, true);
             await Assert.ThrowsAsync<CallException>(() => reload.Reload(broken, [file], shared));
             Assert.Equal(before.Id, Active(kind).Id);
@@ -241,14 +252,16 @@ public class BooterTests
         static ContextInfo Active(string kind) => Assert.Single(BootNode.RunningSamples(), c => c.Owner == $"{kind}:main");
 
         // 同名程序集换了入口类名。旧描述配新计划、或重新从磁盘读任何一份，都无法完成交接。
-        AssemblyRegistry Candidate(int amount, bool fail = false)
+        AssemblyRegistry Candidate(int amount, bool fail = false, string[]? depends = null)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName("SampleBoot"), typeof(object).Assembly);
             var type = assembly.DefineDynamicModule("SampleBoot").DefineType("SampleBoot.NewAgent", TypeAttributes.Public, typeof(Serve));
             type.DefineDefaultConstructor(MethodAttributes.Public);
             var attr = typeof(ServiceDescriptorAttribute);
             type.SetCustomAttribute(new CustomAttributeBuilder(attr.GetConstructor([typeof(string)])!, [kind],
-                [attr.GetProperty(nameof(ServiceDescriptorAttribute.Amount))!], [amount]));
+                [attr.GetProperty(nameof(ServiceDescriptorAttribute.Amount))!,
+                    attr.GetProperty(nameof(ServiceDescriptorAttribute.Depends))!],
+                [amount, depends ?? new[] { "sample.Counter" }]));
             if (fail)
             {
                 var il = type.DefineTypeInitializer().GetILGenerator();

@@ -118,42 +118,71 @@ public sealed class ServiceActorTests
     }
 
     [Fact]
-    public async Task 创建期间已换代_未登记的旧实例不能在提交后出现()
+    public async Task 单例拒绝额外身份_不执行构造函数也不能绕过登记检查()
     {
         await using var system = new ActorSystem();
         var main = Create(system);
         var other = new ServiceIdentity(Kind, "other");
+        var reference = new ServiceReference(system, other, main.Pid);
+        var constructions = 0;
+        Probe.Construct = () => constructions++;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => new ServiceFactory(system).New(other));
+            Assert.Equal(0, constructions);
+            var definition = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Kind));
+            Assert.Throws<InvalidOperationException>(() => ServiceRegistry.Register(reference, definition));
+            Assert.Null(ServiceRegistry.TryGetReference(other));
+            Assert.Same(main, ServiceRegistry.Get(main.Identity));
+        }
+        finally
+        {
+            Probe.Construct = null;
+            ServiceRegistry.Remove(reference);
+            if (ServiceRegistry.TryGetReference(other) is { } extra) await system.Root.StopAsync(extra.Pid);
+            await system.Root.StopAsync(main.Pid);
+        }
+    }
+
+    [Fact]
+    public async Task 创建期间定义被替换_未登记的旧实例不能在提交后出现()
+    {
+        await using var system = new ActorSystem();
+        var factory = new ServiceFactory(system);
+        var descriptor = ServiceDescriptor.Resolve<Probe>() with { Amount = 2 };
+        void Publish() => ServiceRegistry.RegisterDescriptors(new Dictionary<string, ServiceDescriptor>
+        {
+            [Kind] = descriptor
+        }, _ => Plan);
+        Publish();
+        var first = (ServiceReference)factory.New(new ServiceIdentity(Kind, "1"));
+        var other = new ServiceIdentity(Kind, "2");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
-        var tx = new Transaction();
         Probe.Construct = () =>
         {
             entered.TrySetResult();
             if (!resume.Wait(Timeout)) throw new TimeoutException();
         };
-        var create = Task.Run(() => new ServiceFactory(system).New(other));
+        var create = Task.Run(() => factory.New(other));
         try
         {
             await entered.Task.WaitAsync(Timeout);
             Probe.Construct = null;
-            var baseline = Assert.IsType<ServiceDefinition>(ServiceRegistry.GetDefinition(Kind));
-            var next = new ServiceDefinition(ServiceDescriptor.Resolve<Probe>(), Plan);
-            var reload = main.Request(new ReloadRequest(baseline, next, tx), Timeout);
-            Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
-            tx.Commit();
-            Assert.True((await reload)?.Ok);
+            Publish();
             resume.Set();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => create);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => create);
+            Assert.Contains("definition changed", error.Message);
             Assert.Null(ServiceRegistry.TryGetReference(other));
+            Assert.Same(factory.New(other), ServiceRegistry.Get(other));
         }
         finally
         {
-            tx.Rollback();
             resume.Set();
             Probe.Construct = null;
             await Record.ExceptionAsync(() => create);
             if (ServiceRegistry.TryGetReference(other) is { } reference) await system.Root.StopAsync(reference.Pid);
-            await system.Root.StopAsync(main.Pid);
+            await system.Root.StopAsync(first.Pid);
         }
     }
 }
