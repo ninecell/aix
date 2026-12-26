@@ -7,6 +7,25 @@ namespace Aix.Hosting.Booting;
 // 管理节点各个入口程序集和内置服务的装载计划。
 internal sealed class NodeAssemblies
 {
+    // 读取、切换和停止使用同一把锁，避免请求读到两版数据。
+    private static readonly Lock Gate = new();
+    // 仅保留当前节点的命令和入口计划，不登记历史版本。
+    private static NodeAssemblies? _current;
+
+    // 取得当前进程版本对应的节点命令和装载计划。
+    internal static NodeAssemblies Current
+    {
+        get
+        {
+            lock (Gate)
+            {
+                if (_current is null || _current._assemblies != Assemblies.Current)
+                    throw new UsageException("Node is not ready");
+                return _current;
+            }
+        }
+    }
+
     // 当前节点使用的 Aix.Hosting 程序集实例。
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
     // 按程序集名查找各入口的装载计划。
@@ -14,12 +33,45 @@ internal sealed class NodeAssemblies
     // 内置服务共用的装载计划。
     private readonly AssemblyPlan _builtin;
 
+    // 生成本版命令和装载计划所用的完整程序集集合。
+    private readonly Assemblies _assemblies;
+
+    // 将初始节点计划关联到当前进程版本。
+    internal void Start()
+    {
+        lock (Gate)
+        {
+            if (_current is not null) throw new InvalidOperationException("Node already started");
+            if (_assemblies != Assemblies.Current) throw new InvalidOperationException("Node assemblies are out of date");
+            _current = this;
+        }
+    }
+
+    // 切换进程版本及新请求的装载计划。已开始的请求仍使用原来的计划。
+    internal bool TryPublish()
+    {
+        lock (Gate)
+        {
+            if (_current is null || _current._assemblies != Assemblies.Current || !_assemblies.TryPublish())
+                return false;
+            _current = this;
+            return true;
+        }
+    }
+
+    // 节点停止后拒绝新请求和未提交的候选版本。
+    internal static void Stop()
+    {
+        lock (Gate) _current = null;
+    }
+
     // 与节点程序集来自同一次扫描的命令清单。
     internal CommandCatalog Commands { get; }
 
     // 为清单中的每个入口生成装载计划，并核对命令表是否来自同一次扫描。
     internal NodeAssemblies(Assemblies assemblies, CommandCatalog commands, IReadOnlySet<string> files)
     {
+        _assemblies = assemblies;
         Commands = commands;
         if (Commands.Version != assemblies.Id) throw new InvalidOperationException("Command catalog is out of date");
 

@@ -1030,8 +1030,10 @@ public partial class AixTests
             { AsmName = "Missing.Command" };
         var assemblies = Assemblies.FromFiles([]);
         var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-        var scope = new CommandScope([cmd.Name], assemblies, commands);
-        var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
+        using var lifetime = assemblies.Initialize();
+        using var scope = new CommandScope(commands);
+        var ctx = new CommandContext([cmd.Name], commands);
+        var error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
         Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
         AssertNoNewContext(before);
     }

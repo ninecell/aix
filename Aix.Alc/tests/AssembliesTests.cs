@@ -172,6 +172,7 @@ public sealed class AssembliesTests : IDisposable
         var file = Copy(Samples.C);
         var b = Copy(Samples.B);
         var first = Assemblies.Scan([_dir.FullName]);
+        using var lifetime = first.Initialize();
         File.Delete(b);
         var same = first.Update([file]);
         Assert.Same(first.Get("SampleC"), same.GetByFile(file));
@@ -181,15 +182,14 @@ public sealed class AssembliesTests : IDisposable
         Assert.Same(next.GetByFile(file), next.Get("samplec"));
         Assert.NotSame(first.Get("SampleC"), next.Get("SampleC"));
         Assert.Null(first.Get("SampleA"));
-        var active = first;
         File.Delete(file);
-        Assert.True(next.TryPublish(ref active));
-        Assert.Same(next, active);
-        Assert.False(same.TryPublish(ref active));
+        Assert.True(next.TryPublish());
+        Assert.Same(next, Assemblies.Current);
+        Assert.False(same.TryPublish());
         var removed = next.Update([], ["samplec"]);
-        Assert.True(removed.TryPublish(ref active));
+        Assert.True(removed.TryPublish());
         Assert.Null(removed.GetByFile(file));
-        Assert.Null(active.Get("SampleC"));
+        Assert.Null(Assemblies.Current.Get("SampleC"));
         Assert.NotNull(next.GetByFile(file));
     }
 
@@ -215,40 +215,67 @@ public sealed class AssembliesTests : IDisposable
     }
 
     [Fact]
+    public void 进程版本只由显式初始化和发布改变_结束时清理本次运行的最后版本()
+    {
+        var first = Assemblies.FromFiles([Samples.C]);
+        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+        Assert.False(first.Update([]).TryPublish());
+        using var owner = first.Initialize();
+        var next = first.Update([Samples.Cv2]);
+        Assert.Throws<InvalidOperationException>(() => next.Initialize());
+        _ = Assemblies.Scan([_dir.FullName]);
+        _ = Assemblies.FromFiles([]);
+        _ = first.Update([]);
+        Assert.Same(first, Assemblies.Current);
+        Assert.True(next.TryPublish());
+        Assert.Same(next, Assemblies.Current);
+        var stale = next.Update([]);
+        owner.Dispose();
+        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+
+        using var another = next.Initialize();
+        owner.Dispose();
+        Assert.False(stale.TryPublish());
+        Assert.Same(next, Assemblies.Current);
+        Assert.True(next.Update([]).TryPublish());
+    }
+
+    [Fact]
     public void 失败和放弃都不影响现役_移除被引用项不能发布()
     {
         Copy(Samples.A);
         Copy(Samples.B);
         var current = Assemblies.Scan([_dir.FullName]);
-        var active = current;
+        using var lifetime = current.Initialize();
         Assert.Throws<FileLoadException>(() => current.Update([Samples.C, Samples.Cv2]));
-        Assert.Throws<FileLoadException>(() => current.Update([], ["SampleB"]).TryPublish(ref active));
+        Assert.Throws<FileLoadException>(() => current.Update([], ["SampleB"]).TryPublish());
         Assert.Throws<FileNotFoundException>(() => current.Update([Path.Combine(_dir.FullName, "missing.dll")]));
-        Assert.False(Assemblies.FromFiles([Samples.C]).TryPublish(ref active));
+        Assert.False(Assemblies.FromFiles([Samples.C]).TryPublish());
         _ = current.Update([Samples.C]);
-        Assert.Same(current, active);
-        Assert.Null(active.Get("SampleC"));
-        Assert.NotNull(active.Get("SampleB"));
+        Assert.Same(current, Assemblies.Current);
+        Assert.Null(Assemblies.Current.Get("SampleC"));
+        Assert.NotNull(Assemblies.Current.Get("SampleB"));
     }
 
     [Fact]
     public async Task 同代候选并发提交只有一个成功_落选者的后继也不能发布()
     {
         var current = Assemblies.FromFiles([]);
-        var active = current;
+        using var lifetime = current.Initialize();
         var left = current.Update([Samples.B]);
         var right = current.Update([Samples.C]);
-        var results = await Task.WhenAll(Task.Run(() => left.TryPublish(ref active)), Task.Run(() => right.TryPublish(ref active)));
+        var results = await Task.WhenAll(Task.Run(left.TryPublish), Task.Run(right.TryPublish));
         Assert.NotEqual(results[0], results[1]);
-        Assert.Same(results[0] ? left : right, active);
-        Assert.False((results[0] ? right : left).Update([]).TryPublish(ref active));
-        Assert.Single(active);
+        Assert.Same(results[0] ? left : right, Assemblies.Current);
+        Assert.False((results[0] ? right : left).Update([]).TryPublish());
+        Assert.Single(Assemblies.Current);
     }
 
     [Fact]
     public void 发布后不保留历史登记表和已替换的内容()
     {
-        var (active, registry, entry) = Replace(Copy(Samples.C));
+        var (owner, registry, entry) = Replace(Copy(Samples.C));
+        using var lifetime = owner;
         for (var i = 0; i < 10 && (registry.IsAlive || entry.IsAlive); i++)
         {
             GC.Collect();
@@ -257,17 +284,17 @@ public sealed class AssembliesTests : IDisposable
         }
         Assert.False(registry.IsAlive);
         Assert.False(entry.IsAlive);
-        Assert.NotNull(active.Get("SampleC"));
+        Assert.NotNull(Assemblies.Current.Get("SampleC"));
     }
 
-    // 切换到新版 SampleC，返回新集合以及旧集合和旧文件内容的弱引用。
+    // 切换到新版 SampleC，返回本次运行的清理凭证以及旧集合和旧文件内容的弱引用。
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (Assemblies, WeakReference, WeakReference) Replace(string file)
+    private static (IDisposable, WeakReference, WeakReference) Replace(string file)
     {
         var old = Assemblies.Scan([Path.GetDirectoryName(file)!]);
         File.Copy(Samples.Cv2, file, true);
-        var active = old;
-        Assert.True(old.Update([file]).TryPublish(ref active));
-        return (active, new WeakReference(old), new WeakReference(old.Get("SampleC")));
+        var owner = old.Initialize();
+        Assert.True(old.Update([file]).TryPublish());
+        return (owner, new WeakReference(old), new WeakReference(old.Get("SampleC")));
     }
 }

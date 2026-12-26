@@ -26,8 +26,11 @@ public partial class AixTests
             var cmd = new CommandInfo("server", "Missing.Server", "", [new ActionInfo("Start", "", [])])
                 { AsmName = name };
             var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-            var scope = new CommandScope([cmd.Name, "start"], assemblies, commands);
-            var error = await Assert.ThrowsAsync<Exception>(scope.Execute);
+            using var lifetime = assemblies.Initialize();
+            var ctx = new CommandContext([cmd.Name, "start"], commands);
+            Exception error;
+            using (var scope = new CommandScope(commands))
+                error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
             Assert.Contains("command class 'Missing.Server' not found", error.Message);
             var context = ExecutedContext(before, name);
             Assert.Equal(ContextKind.Temporary, context.Kind);
@@ -89,24 +92,30 @@ public partial class AixTests
         Assert.Contains("help", builtins.Roots.Keys);
         Assert.False(builtins.Roots.ContainsKey("bare"));
         Assert.True(commands.Roots.ContainsKey("BARE"));
-        var error = Assert.Throws<Exception>(() => new CommandScope(["bare"], second, commands));
-        Assert.Equal("Command catalog is out of date", error.Message);
-        var scope = new CommandScope(["bare"], first, commands);
-        Assert.Same(commands.Roots, scope.Context.Commands);
-        Assert.Equal(Command.Ok, await scope.Execute());
+        using var scope = new CommandScope(commands);
+        var ctx = new CommandContext(["bare"], commands);
+        using (second.Initialize())
+        {
+            var error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
+            Assert.Equal("Command catalog is out of date", error.Message);
+        }
+        using var lifetime = first.Initialize();
+        Assert.Same(commands.Roots, ctx.Commands);
+        Assert.Equal(Command.Ok, await Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
     }
 
     [Fact]
-    public async Task 动作取走启动信息后_命令还在运行也能回收旧程序集集合()
+    public async Task 切换进程版本后_命令还在运行也能回收旧程序集集合()
     {
         var stop = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         WeakReference? old = null;
         Fixtures.Startup.Start = ctx =>
         {
-            var startup = ctx.TakeStartup<Assemblies>();
-            Assert.Same(ctx.Commands, startup.Commands.Roots);
-            Assert.Equal(startup.Assemblies.Id, startup.Commands.Version);
-            old = new WeakReference(startup.Assemblies);
+            var first = Assemblies.Current;
+            Assert.Equal(first.Id, ctx.Catalog.Version);
+            old = new WeakReference(first);
+            Assert.True(first.Update([]).TryPublish());
+            Assert.NotEqual(ctx.Catalog.Version, Assemblies.Current.Id);
             return stop.Task;
         };
 
@@ -114,7 +123,7 @@ public partial class AixTests
         int code;
         try
         {
-            // 启动信息在首次异步等待前就已取走。此时命令仍在运行，旧程序集集合应已可回收。
+            // 已经切换到新集合，但命令还在等待结束。
             Assert.False(running.IsCompleted);
             Assert.NotNull(old);
             GC.Collect();
@@ -130,14 +139,28 @@ public partial class AixTests
         }
 
         Assert.Equal(Command.Ok, code);
+        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+    }
+
+    [Fact]
+    public async Task 命令失败也清理当前版本_不能覆盖其他运行的版本()
+    {
+        Assert.Equal(Command.Error, (await Run("ctor-boom", "Run")).ExitCode);
+        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+        var first = Assemblies.FromFiles([]);
+        using var lifetime = first.Initialize();
+        var result = await Run("help");
+        Assert.Equal(Command.Error, result.ExitCode);
+        Assert.Contains("already initialized", result.Stderr);
+        Assert.Same(first, Assemblies.Current);
     }
 
     [Fact]
     public void 只有显式传入清单的调用才复用扫描结果()
     {
         var commands = CommandDiscover.Scan(Assemblies.FromFiles([]));
-        var first = new CommandContext(["player", "list"], commands.Roots);
-        var second = new CommandContext(["player", "info"], commands.Roots);
+        var first = new CommandContext(["player", "list"], commands);
+        var second = new CommandContext(["player", "info"], commands);
         Assert.Empty(new CommandContext(["help"]).Commands);
         Assert.Same(commands.Roots, first.Commands);
         Assert.Same(first.Commands, second.Commands);

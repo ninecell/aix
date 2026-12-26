@@ -1,9 +1,8 @@
-using System.Collections.Immutable;
 using Xunit;
 
 namespace Aix.Cmd.Tests;
 
-// 验证参数和根命令不受外部修改影响，且启动信息只能成功取出一次。
+// 验证参数和根命令不受外部修改影响，调用上下文复用传入的命令清单。
 public class CommandContextTests
 {
     [Fact]
@@ -67,19 +66,12 @@ public class CommandContextTests
     }
 
     [Fact]
-    public void 启动信息_只交给本次调用一次()
+    public void 上下文直接使用传入的清单及其根命令表()
     {
-        var assemblies = new object();
-        var catalog = new CommandCatalog(Guid.NewGuid(), ImmutableDictionary<string, CommandInfo>.Empty);
-        var ctx = new CommandContext([], assemblies, catalog);
-
-        Assert.Throws<InvalidOperationException>(() => ctx.TakeStartup<string>());
-        var startup = ctx.TakeStartup<object>();
-        Assert.Same(assemblies, startup.Assemblies);
-        Assert.Same(catalog, startup.Commands);
+        var catalog = new CommandCatalog(Guid.NewGuid(), new Dictionary<string, CommandInfo>());
+        var ctx = new CommandContext([], catalog);
+        Assert.Same(catalog, ctx.Catalog);
         Assert.Same(catalog.Roots, ctx.Commands);
-        Assert.Throws<InvalidOperationException>(() => ctx.TakeStartup<object>());
-        Assert.Throws<InvalidOperationException>(() => ctx.StartupAssemblies<object>());
-        Assert.Throws<InvalidOperationException>(() => new CommandContext([]).TakeStartup<object>());
+        Assert.Equal(Guid.Empty, new CommandContext([]).Catalog.Version);
     }
 }

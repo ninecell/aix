@@ -25,6 +25,7 @@ public sealed class BootNode : IAsyncLifetime
 {
     // 从节点启动到退出的任务，启动提前失败时不再等待它停服。
     private Task<int>? _run;
+    private IDisposable? _lifetime;
     // 测试节点监听管理命令的端口。
     internal int Port { get; } = FreePort();
     // 测试节点启动时扫描到的程序集集合。
@@ -83,7 +84,8 @@ public sealed class BootNode : IAsyncLifetime
         var booter = new Booter(dir, "boot");
 
         // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
-        var run = booter.Run((Assemblies, SampleCommands()));
+        _lifetime = Assemblies.Initialize();
+        var run = booter.Run(SampleCommands());
         var agent = new ServiceIdentity("sample.Agent", "main");
         _run = run;
         await WaitFor(() => run.IsCompleted || Serve.GetReference(agent) is not null);
@@ -98,9 +100,11 @@ public sealed class BootNode : IAsyncLifetime
     // 请求节点停止并检查服务和加载上下文是否已退出。
     public async Task DisposeAsync()
     {
+        using var lifetime = _lifetime;
         if (_run is null) return;
         StopGate.Stop("test");
         Assert.Equal(0, await _run.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Throws<UsageException>(() => NodeAssemblies.Current);
         // 节点退出后应立即查不到活动服务，继续轮询会掩盖清理尚未完成的问题。
         Assert.Empty(RunningSamples());
         Assert.Null(Serve.GetReference<ServiceManager>());

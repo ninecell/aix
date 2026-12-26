@@ -1,6 +1,5 @@
 ﻿// ReSharper disable MemberCanBeMadePrivate.Global
 
-using Aix.Alc;
 using Aix.Cmd;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
@@ -55,7 +54,7 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         try
         {
             var booter = new Booter(basedir, name);
-            return await booter.Run(CommandContext.TakeStartup<Assemblies>());
+            return await booter.Run(CommandContext.Catalog);
         }
         finally
         {

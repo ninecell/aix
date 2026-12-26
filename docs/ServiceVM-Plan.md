@@ -135,7 +135,9 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 - 插件要实现宿主接口时，可用 `assemblies.CreateContext("plugin", "Game.Plugin", typeof(IPlugin).Assembly)` 复用契约。入口本身必须是私有程序集。普通命令与服务仍由框架提供契约，业务无需声明装载环境的角色。
 - [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。创建环境时才检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
-- `Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。原集合与旧环境不变。谁持有集合，谁决定何时切换或放弃。内部 `TryPublish(ref active)` 检查完整依赖并在原版本未被替换时更新调用方的引用；没有全局 `Current`，也不永久保留历史版本。
+- [Assemblies.Current](../Aix.Alc/src/Assemblies.Current.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。框架初始化前或运行结束后读取会报错。`Scan`、`FromFiles`、`Update` 都不会改变它。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。内部 `TryPublish()` 校验完整依赖，只有父集合仍为当前版本时才能切换。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
+- **完整热更目标，尚未接入单例换代：** 从当前集合准备下一版，按变更文件和递归上行依赖确定全部受影响实例，包括尚未首次加载该依赖的实例。全部准备成功后统一提交实例、集合、命令清单及节点计划。例如只改 Agent 不换 Mail；若两者都引用 Inventory，更新 Inventory 必须让两者都换代。
+- **待验证：数据环境与逻辑环境分离。** 每个服务实例可独立保留数据类型和对象，只在逻辑变化时换掉执行代码，避免重建未改变的整份数据。还需验证对象引用关系、数据对旧逻辑的反向引用、取消时的状态隔离，以及数据类型本身换版时的迁移。
 - [单例换代](../Aix.Hosting/src/Reload/Reloader.cs)从该服务上一次提交的计划开始。`Reloader.Prepare(kind, files)` 只接收本次更新的文件，新增私有依赖必须随更新提供，传入与目标入口无关的文件会报错。`Apply()` 提交时再次核对原服务定义。新计划保留该入口需要的私有文件和契约来源，未更新的服务与命令不跟着切换。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。
 - [装载计划](../Aix.Alc/src/AssemblyPlan.cs)和[环境登记](../Aix.Alc/src/ContextRegistry.cs)只供框架内部使用。前者固定下行依赖，后者跟踪运行环境和借用关系。服务实例复用已选好的计划，不会按每个实例重新扫描目录。
 - 同一解析范围内拒绝冲突；不同私有范围可以各自装载同名库。共享依赖绑定到明确指定的那一份，私有依赖缺失不得悄悄转用宿主或另一代。
@@ -185,9 +187,9 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ### 5.5 命令发现与真实部署
 
-[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次程序集。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 合并业务命令和内置命令，返回与这份程序集集合对应的 [CommandCatalog](../Aix.Cmd/src/CommandCatalog.cs)。清单只保存命令描述和集合标识，不保留程序集内容，也不写入全局表。[CommandScope](../Aix.Cli/src/Runtime/CommandScope.cs) 核对集合标识，为本次调用提供 `CommandContext.Commands`，在异步动作结束后释放命令环境。业务命令的构造方式和参数不变。
+[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次程序集。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 合并业务命令和内置命令，检查通过后由 Cli 初始化 `Assemblies.Current`，命令结束时清理本次运行最后生效的集合。[CommandContext](../Aix.Cmd/src/CommandContext.cs) 只保存本次调用的参数、输出目标和 [CommandCatalog](../Aix.Cmd/src/CommandCatalog.cs)。清单只包含命令描述和集合标识，不持有程序集内容。[CommandScope](../Aix.Cli/src/Runtime/CommandScope.cs) 核对版本并装载命令程序集，异步动作结束后释放本次创建的环境。
 
-`server start` 从本次调用的 `CommandContext` 一次性取走程序集集合和命令清单。[Booter](../Aix.Hosting/src/Booting/Booter.cs) 同步完成扫描结果的处理，[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 检查版本并按入口生成计划。等待停服不需要保留完整的启动集合。[管理请求](../Aix.Hosting/src/Builtin/AdminConsole.cs)只取一次[命令和计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，在 `admin` 下选动作，交给[命令运行器](../Aix.Cmd/src/Runtime/Runner.cs)。
+`server start` 把命令清单传给 [Booter](../Aix.Hosting/src/Booting/Booter.cs)，后者读取 `Assemblies.Current`。[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 核对清单版本，为节点入口生成装载计划。切换前先准备好新集合对应的清单和计划，再发布集合，不另设 `Commands.Current`。`aix admin` 客户端只转发参数；[服务器](../Aix.Hosting/src/Builtin/AdminConsole.cs)按本进程已生效的集合取得一次[命令和计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，仅在 `admin` 下选择动作交给[命令运行器](../Aix.Cmd/src/Runtime/Runner.cs)。已开始的请求继续使用原计划，不随新请求切换。
 
 - 工具命令在命令行进程执行；节点命令由明确的节点入口执行；业务管理命令在指定的管理环境中执行，或通过消息交给目标服务。执行中的命令也属于需要跟踪的工作。
 - [Demo](../Aix.Demo/Aix.Demo.csproj#L14) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。

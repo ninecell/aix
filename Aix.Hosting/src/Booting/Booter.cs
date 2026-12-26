@@ -30,31 +30,34 @@ internal partial class Booter
     private string NodeName { get; }
 
     // 启动节点并等待停服，正常退出时返回 0。
-    // 说明：启动数据在返回任务前用完，等待停服期间无需保留整份程序集集合。
-    internal Task<int> Run((Assemblies Assemblies, CommandCatalog Commands) startup)
+    internal async Task<int> Run(CommandCatalog commands)
     {
         // 启动期间也可能收到停止信号，等服务启动完毕后再处理。
-        var gate = new StopGate();
+        using var gate = new StopGate();
+        var services = Prepare(commands);
         try
         {
-            var plan = NodeOrchestrator.Scan(Basedir, startup.Assemblies, startup.Commands);
-            var services = StartOrchestration(plan);
-            // 先检查编排结果，避免启动顺序有误时仍注册服务。
-            ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
-            NodeCommandScope.Register(plan.Assemblies);
-            return RunServices(gate, services);
+            return await RunServices(gate, services);
         }
-        catch
+        finally
         {
-            gate.Dispose();
-            throw;
+            NodeAssemblies.Stop();
         }
     }
 
-    // 启动管理控制台和服务管理器，停服时最后关闭控制台。
-    private async Task<int> RunServices(StopGate stopGate, List<ServiceEntry> services)
+    // 从进程当前版本编排服务。同步完成准备，避免等待停服时一直引用初始装载计划。
+    private List<ServiceEntry> Prepare(CommandCatalog commands)
     {
-        using var gate = stopGate;
+        var plan = NodeOrchestrator.Scan(Basedir, Assemblies.Current, commands);
+        var services = StartOrchestration(plan);
+        ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
+        plan.Assemblies.Start();
+        return services;
+    }
+
+    // 启动管理控制台和服务管理器，停服时最后关闭控制台。
+    private async Task<int> RunServices(StopGate gate, List<ServiceEntry> services)
+    {
         Log.Info("starting admin console");
         var admin = (ServiceReference)Serve.New<AdminConsole>();
         await Initialize(admin, new InitRequest(), null);

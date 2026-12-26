@@ -21,11 +21,13 @@ internal static class Aix
         var logo = Logo.Render();
         if (logo != null) Output.WriteLine(logo);
 
-        CommandScope? scope = null;
+        CommandContext? ctx = null;
         try
         {
-            scope = CreateScope(args);
-            return await scope.Execute();
+            using var lifetime = Initialize(out var commands);
+            ctx = new CommandContext(args, commands);
+            using var scope = new CommandScope(commands);
+            return await CommandRunner.Execute(ctx, scope.Resolve);
         }
         catch (UsageException e)
         {
@@ -33,7 +35,7 @@ internal static class Aix
             if (e is CommandUsageException { Command: var cmd })
             {
                 Output.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
-                Output.WriteError(Usage.Build(cmd, ProgramName, scope?.Context.Commands));
+                Output.WriteError(Usage.Build(cmd, ProgramName, ctx?.Commands));
             }
             else
             {
@@ -56,12 +58,12 @@ internal static class Aix
         }
     }
 
-    // 扫描程序目录和工作目录，为本次命令创建执行环境。
-    // 说明：在同步方法中完成扫描，避免 Main 等待命令结束时仍持有已交接的程序集集合。
-    private static CommandScope CreateScope(string[] args)
+    // 扫描并检查命令，成功后设置进程的初始程序集集合。
+    // 说明：同步完成扫描，避免 Main 等待命令结束时仍持有已被替换的集合。
+    private static IDisposable Initialize(out CommandCatalog commands)
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        var commands = CommandDiscover.Scan(assemblies);
-        return new CommandScope(args, assemblies, commands);
+        commands = CommandDiscover.Scan(assemblies);
+        return assemblies.Initialize();
     }
 }

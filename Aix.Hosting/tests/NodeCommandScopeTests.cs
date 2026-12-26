@@ -1,3 +1,4 @@
+using Aix.Alc;
 using Aix.Cmd;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Builtin;
@@ -27,10 +28,10 @@ public sealed class NodeCommandScopeTests(BootNode node)
     public async Task 请求开始后切换命令表和计划_旧请求继续使用原来的两份内容()
     {
         using var old = new NodeCommandScope();
-        var first = node.Assemblies;
+        var first = Assemblies.Current;
         var commands = old.Commands;
-        // 测试节点启动时已登记 SampleBoot，测试结束时要用原始方案恢复节点。
-        var original = new NodeAssemblies(first, commands, new HashSet<string> { first.Get("SampleBoot")!.Dll });
+        var file = node.Assemblies.Get("SampleBoot")!.Dll;
+        Assert.Equal(first.Id, commands.Version);
         // 移除示例程序集后，新请求不应再找到示例命令，但已开始的请求仍能执行它。
         var next = first.Update([], ["SampleBoot"]);
         var empty = new HashSet<string>();
@@ -39,7 +40,9 @@ public sealed class NodeCommandScopeTests(BootNode node)
             new CommandCatalog(next.Id, commands.Roots.Clear()), empty);
         try
         {
-            NodeCommandScope.Register(replacement);
+            Assert.True(replacement.TryPublish());
+            Assert.Same(next, Assemblies.Current);
+            Assert.Same(replacement, NodeAssemblies.Current);
             await Task.Yield();
             using var current = new NodeCommandScope();
             Assert.Empty(current.Commands.Roots);
@@ -47,6 +50,14 @@ public sealed class NodeCommandScopeTests(BootNode node)
             Assert.Throws<FileLoadException>(() => current.Resolve(probe));
             Assert.NotNull(old.Resolve(probe).GetType(probe.Classname));
         }
-        finally { NodeCommandScope.Register(original); }
+        finally
+        {
+            if (Assemblies.Current == next)
+            {
+                var restored = next.Update([file]);
+                var catalog = new CommandCatalog(restored.Id, commands.Roots);
+                Assert.True(new NodeAssemblies(restored, catalog, new HashSet<string> { file }).TryPublish());
+            }
+        }
     }
 }

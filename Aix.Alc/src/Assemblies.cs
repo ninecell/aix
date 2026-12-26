@@ -107,6 +107,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 说明：files 传新增或更新文件的绝对路径，removed 传要删除的程序集简单名。
     public Assemblies Update(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
+        var owner = Volatile.Read(ref _owner);
         var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);
         foreach (var name in removed ?? [])
             if (!entries.Remove(name))
@@ -115,7 +116,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         foreach (var meta in ReadFiles(files))
             entries[meta.Identity.Name] = ReuseIfUnchanged(meta);
 
-        return new Assemblies(entries.Values, Id);
+        return new Assemblies(entries.Values, Id) { CandidateOwner = owner };
     }
 
     // 逐个读取指定文件的元数据，拒绝程序集名相同的不同文件。
@@ -138,26 +139,5 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         var previous = Get(meta.Identity.Name);
         if (previous is null || !PathsComparer.Equals(previous.Dll, meta.Dll)) return meta;
         return previous.SameContent(meta) ? previous : meta;
-    }
-
-    // 校验当前集合的依赖，并用它替换调用方持有的原集合。
-    // 注意：如果 active 已经不是父集合，返回 false。依赖校验失败时抛出异常，active 保持不变。
-    internal bool TryPublish(ref Assemblies active)
-    {
-        var original = Volatile.Read(ref active);
-        if (_parentId != original.Id) return false;
-        foreach (var old in original)
-        {
-            var name = old.Identity.Name;
-            if (Defaults.IsFrameworkName(name) && !ReferenceEquals(Get(name), old))
-                throw new FileLoadException($"Cannot replace default assembly: {name}");
-        }
-
-        foreach (var name in _nameMapping.Keys)
-            if (Defaults.IsFrameworkName(name) && original.Get(name) is null)
-                throw new FileLoadException($"Reserved assembly: {name}");
-
-        AssemblyPlan.FromSnapshot(this, _fileMapping.Keys);
-        return ReferenceEquals(Interlocked.CompareExchange(ref active, this, original), original);
     }
 }

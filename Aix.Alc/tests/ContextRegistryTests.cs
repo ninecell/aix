@@ -81,6 +81,7 @@ public sealed class ContextRegistryTests
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
             var registry = Assemblies.FromFiles([root, dependency]);
+            using var lifetime = registry.Initialize();
             var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = ContextRegistry.CreateService("login", 1, 1, plan);
             var caller = old.Require("Caller");
@@ -95,8 +96,9 @@ public sealed class ContextRegistryTests
             Assert.Same(candidate.Get("SampleC"), Assert.Single(candidate.Dependencies("Caller")));
             File.Delete(root);
             File.Delete(dependency);
+            Assert.True(candidate.TryPublish());
             using var next = ContextRegistry.CreateService("login", 1, 2,
-                AssemblyPlan.FromSnapshot(candidate, [root]));
+                AssemblyPlan.FromSnapshot(Assemblies.Current, [root]));
             Assert.Equal("gamma-v2", Call(next.Require("Caller")));
             Assert.Null(old.Get("SampleC"));
             Assert.Equal("gamma", Call(caller));

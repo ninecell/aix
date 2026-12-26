@@ -11,6 +11,38 @@ namespace Aix.Hosting.Tests;
 public sealed class NodeAssembliesTests
 {
     [Fact]
+    public void 停服后拒绝发布_再次使用原集合启动时没有遗留节点()
+    {
+        static NodeAssemblies Node(Assemblies source) => new(source,
+            new Cmd.CommandCatalog(source.Id, ImmutableDictionary<string, Cmd.CommandInfo>.Empty), new HashSet<string>());
+
+        var first = Assemblies.FromFiles([]);
+        using (first.Initialize())
+        {
+            Node(first).Start();
+            var next = first.Update([]);
+            try
+            {
+                Assert.True(Node(next).TryPublish());
+                Assert.False(Node(first.Update([])).TryPublish());
+                Assert.Equal(next.Id, NodeAssemblies.Current.Commands.Version);
+            }
+            finally { NodeAssemblies.Stop(); }
+
+            Assert.False(Node(next.Update([])).TryPublish());
+            Assert.Same(next, Assemblies.Current);
+            Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
+        }
+
+        using var lifetime = first.Initialize();
+        Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
+        var restarted = Node(first);
+        restarted.Start();
+        try { Assert.Same(restarted, NodeAssemblies.Current); }
+        finally { NodeAssemblies.Stop(); }
+    }
+
+    [Fact]
     public void 节点准备装载计划时_临时环境原地转共享_内置服务借用同一份Hosting()
     {
         // 测试进程已在默认上下文加载 Aix.Hosting，另加载一份才能区分节点实际使用的实例。

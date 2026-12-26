@@ -103,10 +103,9 @@ public class AdminConsole : Service
         try
         {
             using var scope = new NodeCommandScope();
-            var commands = scope.Commands.Roots;
-            if (!commands.TryGetValue("admin", out var admin))
+            var ctx = new CommandContext(args, scope.Commands) { Output = stdout, Error = stderr };
+            if (!ctx.Commands.TryGetValue("admin", out var admin))
                 return HttpResponse.Error(HttpStatusCode.InternalServerError, "admin commands are not available");
-            var ctx = new CommandContext(args, commands) { Output = stdout, Error = stderr };
             code = await CommandRunner.Execute(ctx, scope.Resolve, admin);
         }
         catch (UsageException e)
