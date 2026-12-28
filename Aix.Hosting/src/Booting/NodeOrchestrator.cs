@@ -1,5 +1,4 @@
 using Aix.Alc;
-using Aix.Cmd;
 using Aix.Hosting.Configs;
 using Aix.Logging;
 using Aix.Service;
@@ -16,7 +15,7 @@ internal sealed record NodeOrchestrator(
     NodeAssemblies Assemblies)
 {
     // 扫描节点程序集，查找服务和唯一的编排器。
-    internal static NodeOrchestrator Scan(string basedir, Assemblies assemblies, CommandCatalog commands)
+    internal static NodeOrchestrator Scan(string basedir, Assemblies assemblies)
     {
         var files = AssemblyFiles(basedir, assemblies);
         using var types = assemblies.ScanTypes([BuiltinAssemblyFile(assemblies), .. files]);
@@ -24,7 +23,7 @@ internal sealed record NodeOrchestrator(
         var entry = OrchestratorFinder.Find(types, files);
         // 编排器来自已命名的程序集，且已确认是具体的封闭类型，两者都有名称。
         return new NodeOrchestrator(services, entry.Assembly.GetName().Name!, entry.FullName!,
-            new NodeAssemblies(assemblies, commands, files));
+            new NodeAssemblies(assemblies, files));
     }
 
     // 从清单中选出公共库和当前节点类型的应用程序集，返回它们的绝对路径。

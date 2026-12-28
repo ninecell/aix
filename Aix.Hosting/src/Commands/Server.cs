@@ -54,7 +54,7 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         try
         {
             var booter = new Booter(basedir, name);
-            return await booter.Run(CommandContext.Catalog);
+            return await booter.Run();
         }
         finally
         {

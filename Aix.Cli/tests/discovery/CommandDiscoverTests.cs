@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
-using Aix.Cli.Runtime;
 using Aix.Cmd;
 using Aix.Cmd.Runtime;
 using Xunit;
@@ -27,6 +26,7 @@ public class CommandDiscoverTests
         typeof(Fixtures.CmdFull), typeof(Fixtures.CmdBare), typeof(Fixtures.CmdNoDefault),
         typeof(Fixtures.CmdWords), typeof(Fixtures.CmdTypes), typeof(Fixtures.CmdSolo),
         typeof(Fixtures.Group), typeof(Fixtures.Group.LeafA), typeof(Fixtures.Group.LeafB),
+        typeof(Fixtures.Game), typeof(Fixtures.Game.Build),
         typeof(Fixtures.Parented), typeof(Fixtures.CmdCtorBoom), typeof(Fixtures.CmdOverload),
         typeof(Fixtures.Mixed), typeof(Fixtures.Mixed.Inner), typeof(Fixtures.CmdExit),
         typeof(Fixtures.Gate), typeof(Fixtures.Gate.LeafC), typeof(Fixtures.Deep),
@@ -76,16 +76,16 @@ public class CommandDiscoverTests
     }
 
     // 根据测试程序集中的有效声明构建命令树并返回根命令表。
-    private static Dictionary<string, CommandInfo> Roots()
+    private static CommandTree Roots()
     {
         return CommandDiscover.BuildTree(ScanMetadata().Commands);
     }
 
     // 按根命令名称排序，将命令树逐行展开，便于比较两次扫描的结果。
-    private static List<string> Dump(Dictionary<string, CommandInfo> roots)
+    private static List<string> Dump(CommandTree roots)
     {
         var lines = new List<string>();
-        foreach (var root in roots.Values.OrderBy(r => r.Name, StringComparer.Ordinal))
+        foreach (var root in roots)
             DumpNode(root, lines);
         return lines;
     }
@@ -230,7 +230,7 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_嵌套子命令挂到外层命令下()
     {
-        var group = Roots()["group-demo"];
+        var group = Assert.IsType<CommandInfo>(Roots().Get("group-demo"));
         // 无论父命令由嵌套、Parent 还是两者同时指定，子命令都应按名称统一排序。
         Assert.Equal(["leaf-a", "leaf-b", "parented"], group.Children.Select(s => s.Name));
         Assert.Equal(typeof(Fixtures.Group.LeafA).FullName, group.Children[0].Classname);
@@ -243,8 +243,8 @@ public class CommandDiscoverTests
     {
         // Parented 未嵌套在 Group 中，但指定了 Parent，因此不应出现在根命令表中。
         var roots = Roots();
-        Assert.DoesNotContain("parented", roots.Keys);
-        var parented = roots["group-demo"].Children.Single(s => s.Name == "parented");
+        Assert.Null(roots.Get("parented"));
+        var parented = Assert.IsType<CommandInfo>(roots.Get("group-demo")).Children.Single(s => s.Name == "parented");
         Assert.Equal(typeof(Fixtures.Parented).FullName, parented.Classname);
         Assert.Equal("group-demo parented", parented.Path);
     }
@@ -252,7 +252,7 @@ public class CommandDiscoverTests
     [Fact]
     public void 扫描_容器自己的动作与嵌套子命令并存()
     {
-        var cmd = Roots()["mixed-demo"];
+        var cmd = Assert.IsType<CommandInfo>(Roots().Get("mixed-demo"));
         Assert.Equal(["Run"], cmd.Actions.Select(a => a.Name));
         Assert.Equal(["inner"], cmd.Children.Select(s => s.Name));
         Assert.Equal("mixed-demo inner", cmd.Children[0].Path);
@@ -306,14 +306,14 @@ public class CommandDiscoverTests
         // group-demo 禁止跨程序集扩展，但仍可接受同一程序集中的子命令。
         Assert.True(Find(typeof(Fixtures.CmdFull)).Extensible);
         Assert.False(Find(typeof(Fixtures.Group)).Extensible);
-        Assert.Equal(["leaf-a", "leaf-b", "parented"], Roots()["group-demo"].Children.Select(s => s.Name));
+        Assert.Equal(["leaf-a", "leaf-b", "parented"], Assert.IsType<CommandInfo>(Roots().Get("group-demo")).Children.Select(s => s.Name));
     }
 
     [Fact]
     public void 扫描_嵌套在不带注解的普通类里_越过它找带注解的外层()
     {
         // 普通外层类不是命令，不应出现在子命令路径中。
-        var outer = Roots()["svc-demo"];
+        var outer = Assert.IsType<CommandInfo>(Roots().Get("svc-demo"));
         Assert.Equal(typeof(Fixtures.Svc).FullName, outer.Classname);
         var leaf = Assert.Single(outer.Children);
         Assert.Equal(typeof(Fixtures.Svc.Middle.Start).FullName, leaf.Classname);
@@ -324,7 +324,7 @@ public class CommandDiscoverTests
     public void 扫描_嵌套与Parent指向同一个类_不算打架()
     {
         Assert.Equal(typeof(Fixtures.Group).FullName, Find(typeof(Fixtures.Group.LeafB)).ParentType);
-        Assert.Equal("group-demo leaf-b", Roots()["group-demo"].Children.Single(s => s.Name == "leaf-b").Path);
+        Assert.Equal("group-demo leaf-b", Assert.IsType<CommandInfo>(Roots().Get("group-demo")).Children.Single(s => s.Name == "leaf-b").Path);
     }
 
     [Fact]

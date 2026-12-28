@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Aix.Cmd.Tests;
 
-// 验证参数和根命令不受外部修改影响，调用上下文复用传入的命令清单。
+// 验证每次调用独立保存原始参数和输出。
 public class CommandContextTests
 {
     [Fact]
@@ -13,7 +13,6 @@ public class CommandContextTests
         input[0] = "changed";
 
         Assert.Equal(["server", "--flag", "two words", "--flag=true", "", "two words"], ctx.Args);
-        Assert.Empty(ctx.Commands);
         if (ctx.Args is IList<string> list)
             Assert.Throws<NotSupportedException>(() => list[0] = "changed");
         if (ctx.Args is System.Collections.ICollection collection)
@@ -27,51 +26,25 @@ public class CommandContextTests
     }
 
     [Fact]
-    public void 空输入_参数和根命令表都是空集合()
+    public void 空输入_参数是空集合()
     {
         var ctx = new CommandContext([]);
 
         Assert.Empty(ctx.Args);
-        Assert.Empty(ctx.Commands);
     }
 
     [Fact]
-    public void 根命令表_按名称忽略大小写查找_不随传入字典变化()
+    public void 各次调用的输出互不影响()
     {
-        var root = new CommandInfo("Server", "ServerCommand", "", []);
-        var roots = new Dictionary<string, CommandInfo> { [root.Name] = root };
-        string[] input = ["SERVER", "--Node=a", "sub", "--NODE=b", "--"];
-        var ctx = new CommandContext(input, roots);
-        roots.Clear();
-        input[1] = "changed";
-
-        Assert.Equal(["SERVER", "--Node=a", "sub", "--NODE=b", "--"], ctx.Args);
-        Assert.Single(ctx.Commands);
-        Assert.Same(root, ctx.Commands[ctx.Args[0]]);
-        if (ctx.Commands is IDictionary<string, CommandInfo> dictionary)
-            Assert.Throws<NotSupportedException>(() => dictionary.Remove("Server"));
-        Assert.Same(root, ctx.Commands["server"]);
-    }
-
-    [Fact]
-    public void 命令清单_保留扫描时的根命令_不随原字典变化()
-    {
-        var root = new CommandInfo("Server", "ServerCommand", "", []);
-        var roots = new Dictionary<string, CommandInfo> { [root.Name] = root };
-        var catalog = new CommandCatalog(Guid.NewGuid(), roots);
-        roots.Clear();
-
-        Assert.Same(root, catalog.Roots["server"]);
-        Assert.Single(catalog.Roots);
-    }
-
-    [Fact]
-    public void 上下文直接使用传入的清单及其根命令表()
-    {
-        var catalog = new CommandCatalog(Guid.NewGuid(), new Dictionary<string, CommandInfo>());
-        var ctx = new CommandContext([], catalog);
-        Assert.Same(catalog, ctx.Catalog);
-        Assert.Same(catalog.Roots, ctx.Commands);
-        Assert.Equal(Guid.Empty, new CommandContext([]).Catalog.Version);
+        using var one = new StringWriter();
+        using var two = new StringWriter();
+        var first = new CommandContext([]) { Output = one, Error = two };
+        var second = new CommandContext([]) { Output = two, Error = one };
+        first.WriteLine("first");
+        second.WriteLine("second");
+        first.WriteError("a");
+        second.WriteError("b");
+        Assert.Equal($"first{Environment.NewLine}b{Environment.NewLine}", one.ToString());
+        Assert.Equal($"second{Environment.NewLine}a{Environment.NewLine}", two.ToString());
     }
 }

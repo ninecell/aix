@@ -31,7 +31,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
         }
         catch (UsageException e)
         {
-            throw new CommandUsageException(e.Message, CommandContext.Commands["build"]);
+            // 只有已登记的 build 动作会进入此处。
+            throw new CommandUsageException(e.Message, Commands.GetInfo("build")!);
         }
 
         if (StartFromPath(process) is { } startError)

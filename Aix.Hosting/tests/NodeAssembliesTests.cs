@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
 using Aix.Alc;
@@ -13,8 +12,7 @@ public sealed class NodeAssembliesTests
     [Fact]
     public void 停服后拒绝发布_再次使用原集合启动时没有遗留节点()
     {
-        static NodeAssemblies Node(Assemblies source) => new(source,
-            new Cmd.CommandCatalog(source.Id, ImmutableDictionary<string, Cmd.CommandInfo>.Empty), new HashSet<string>());
+        static NodeAssemblies Node(Assemblies source) => new(source, new HashSet<string>());
 
         var first = Assemblies.FromFiles([]);
         using (first.Initialize())
@@ -23,9 +21,10 @@ public sealed class NodeAssembliesTests
             var next = first.Update([]);
             try
             {
-                Assert.True(Node(next).TryPublish());
+                var replacement = Node(next);
+                Assert.True(replacement.TryPublish());
                 Assert.False(Node(first.Update([])).TryPublish());
-                Assert.Equal(next.Id, NodeAssemblies.Current.Commands.Version);
+                Assert.Same(replacement, NodeAssemblies.Current);
             }
             finally { NodeAssemblies.Stop(); }
 
@@ -59,9 +58,8 @@ public sealed class NodeAssembliesTests
         Assert.DoesNotContain(entry.GetCustomAttributes<AssemblyMetadataAttribute>(), a => a.Key == "Aix.SharedContract");
         var file = Path.GetFullPath(Samples.Boot);
         var assemblies = Assemblies.FromFiles([file]);
-        var commands = new Cmd.CommandCatalog(assemblies.Id, ImmutableDictionary<string, Cmd.CommandInfo>.Empty);
         var node = Activator.CreateInstance(type, BindingFlags.NonPublic | BindingFlags.Instance,
-            null, [assemblies, commands, new HashSet<string> { file }], null);
+            null, [assemblies, new HashSet<string> { file }], null);
         Assert.Equal(id, context.Id);
         Assert.Equal("server", context.Name);
         Assert.Equal(ContextState.Active, context.Info.State);

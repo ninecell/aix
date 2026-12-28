@@ -32,12 +32,8 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     // 从根到本节点的完整命令路径，如 "admin sys"。
     public string Path { get; init; } = name;
 
-    // 此命令的直接子命令。
-    public IReadOnlyList<CommandInfo> Children
-    {
-        get;
-        init => field = [.. value];
-    } = ImmutableArray<CommandInfo>.Empty;
+    // 从本命令的直接子命令开始执行的子树，不包含本命令自己的动作。
+    public CommandTree Children { get; init; } = CommandTree.Empty;
 
     // 此命令是否只有一个默认动作且没有子命令。
     public bool IsSole => Children.Count == 0 && Actions is [{ Default: true }];

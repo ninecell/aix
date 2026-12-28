@@ -1,8 +1,6 @@
 ﻿using System.Reflection;
-using Aix.Cmd;
-using Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
 // 从命令类中查找动作并检查动作声明。
 internal static class Actions

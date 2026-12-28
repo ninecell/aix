@@ -9,7 +9,7 @@ namespace Aix.Cli;
 internal static class Aix
 {
     // 控制是否输出完整异常信息的环境变量名。
-    private const string DebugEnv = "AIX_DEBUG";
+    private const string AixDebug = "AIX_DEBUG";
 
     // 错误提示和用法页中显示的程序名。
     internal const string ProgramName = "aix";
@@ -21,13 +21,11 @@ internal static class Aix
         var logo = Logo.Render();
         if (logo != null) Output.WriteLine(logo);
 
-        CommandContext? ctx = null;
         try
         {
-            using var lifetime = Initialize(out var commands);
-            ctx = new CommandContext(args, commands);
-            using var scope = new CommandScope(commands);
-            return await CommandRunner.Execute(ctx, scope.Resolve);
+            using var lifetime = Initialize();
+            using var commands = Commands.Scan(Assemblies.Current);
+            return await commands.Execute(new CommandContext(args));
         }
         catch (UsageException e)
         {
@@ -35,7 +33,7 @@ internal static class Aix
             if (e is CommandUsageException { Command: var cmd })
             {
                 Output.WriteError($"{ProgramName}: {e.Message}, try '{ProgramName} help {cmd.Path}'");
-                Output.WriteError(Usage.Build(cmd, ProgramName, ctx?.Commands));
+                Output.WriteError(Usage.Build(cmd, ProgramName));
             }
             else
             {
@@ -46,7 +44,7 @@ internal static class Aix
         }
         catch (Exception e)
         {
-            var debug = Environment.GetEnvironmentVariable(DebugEnv) is { Length: > 0 };
+            var debug = Environment.GetEnvironmentVariable(AixDebug) is { Length: > 0 };
             var text = debug
                 ? e.ToString()
                 : e is AssemblyScanException
@@ -58,12 +56,11 @@ internal static class Aix
         }
     }
 
-    // 扫描并检查命令，成功后设置进程的初始程序集集合。
+    // 扫描程序目录和当前工作目录，设置进程的初始程序集集合。
     // 说明：同步完成扫描，避免 Main 等待命令结束时仍持有已被替换的集合。
-    private static IDisposable Initialize(out CommandCatalog commands)
+    private static IDisposable Initialize()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        commands = CommandDiscover.Scan(assemblies);
         return assemblies.Initialize();
     }
 }

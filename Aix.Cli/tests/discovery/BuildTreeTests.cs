@@ -1,5 +1,5 @@
-using Aix.Cli.Runtime;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -26,8 +26,8 @@ public class BuildTreeTests
             ["Ns.A"] = Node("alpha", "Ns.A", "Ns.Root", new ActionInfo("Run", "", []))
         };
 
-        var first = CommandDiscover.BuildTree(nodes)["GROUP"];
-        var second = CommandDiscover.BuildTree(nodes)["group"];
+        var first = Assert.IsType<CommandInfo>(CommandDiscover.BuildTree(nodes).Get("GROUP"));
+        var second = Assert.IsType<CommandInfo>(CommandDiscover.BuildTree(nodes).Get("group"));
         Assert.NotSame(first, second);
         Assert.Equal(["A", "Z"], actions.Select(a => a.Name));
         actions.Clear();
@@ -137,7 +137,7 @@ public class BuildTreeTests
                 new ActionInfo("Forward", "", []) { Raw = true }),
             ["Ns.Run"] = Node("run", "Ns.Run", "Ns.Group", new ActionInfo("Go", "", []))
         };
-        var root = CommandDiscover.BuildTree(nodes)["demo"];
+        var root = Assert.IsType<CommandInfo>(CommandDiscover.BuildTree(nodes).Get("demo"));
         Assert.Equal("Run", root.Actions.Single(a => a.Default).Name);
         Assert.Equal("Forward", root.Actions.Single(a => a.Raw).Name);
         Assert.Equal("demo run", Assert.Single(root.Children).Path);
@@ -153,7 +153,7 @@ public class BuildTreeTests
 
         nodes["Root"] = root with { Actions = [.. root.Actions, new ActionInfo("Run", "", []) { Default = true, Raw = true }] };
         nodes["Leaf"] = Node("leaf", "Leaf", "Root", new ActionInfo("Go", "", []));
-        var cmd = CommandDiscover.BuildTree(nodes)["root"];
+        var cmd = Assert.IsType<CommandInfo>(CommandDiscover.BuildTree(nodes).Get("root"));
         Assert.True(cmd.ForwardChildren);
         Assert.Equal("leaf", Assert.Single(cmd.Children).Name);
     }
@@ -192,7 +192,7 @@ public class BuildTreeTests
         {
             ["Ns.Leaf"] = Node("leaf", "Ns.Leaf", null, new ActionInfo("Forward", "", []) { Default = true, Raw = true })
         };
-        var leaf = CommandDiscover.BuildTree(nodes)["leaf"];
+        var leaf = Assert.IsType<CommandInfo>(CommandDiscover.BuildTree(nodes).Get("leaf"));
         Assert.True(leaf.IsSole);
         Assert.True(Assert.Single(leaf.Actions).Raw);
     }
@@ -229,7 +229,7 @@ public class BuildTreeTests
     public void 建树_别的程序集往开放扩展的命令下挂子命令照常()
     {
         var roots = CommandDiscover.BuildTree(Attach(true, "ChildAsm"));
-        Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
+        Assert.Equal(["child"], Assert.IsType<CommandInfo>(roots.Get("parent")).Children.Select(s => s.Name));
     }
 
     [Fact]
@@ -237,6 +237,6 @@ public class BuildTreeTests
     {
         // Extensible 不限制同一程序集中的嵌套声明或 Parent 指定的父子关系。
         var roots = CommandDiscover.BuildTree(Attach(false, "ParentAsm"));
-        Assert.Equal(["child"], roots["parent"].Children.Select(s => s.Name));
+        Assert.Equal(["child"], Assert.IsType<CommandInfo>(roots.Get("parent")).Children.Select(s => s.Name));
     }
 }

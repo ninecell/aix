@@ -3,8 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text.Json;
 using Aix.Cmd;
-using Aix.Cmd.Runtime;
 using Aix.Core;
+using Aix.Hosting.Booting;
 using Aix.Hosting.Configs;
 using Aix.Http;
 using Aix.Service.Messaging;
@@ -17,8 +17,11 @@ using Service = Service.Service;
 [ServiceDescriptor("Aix.AdminConsole", Conf = typeof(NodeSection))]
 public class AdminConsole : Service
 {
+    private const string AdminCommandName = "admin";
+
     // 已开始监听管理端口的服务器。
     private HttpServer? _server;
+
 
     // 按节点配置启动管理端口监听，监听失败时返回具体原因。
     public override Task<InitResponse> Init(InitRequest request)
@@ -74,7 +77,7 @@ public class AdminConsole : Service
     }
 
     // 检查请求格式，在本次请求的加载上下文中执行管理命令。
-    private static async Task<HttpResponse> Execute(HttpRequest request)
+    private async Task<HttpResponse> Execute(HttpRequest request)
     {
         if (request.Path != "/")
             return HttpResponse.Error(HttpStatusCode.NotFound, "unknown admin path");
@@ -102,11 +105,9 @@ public class AdminConsole : Service
         int code;
         try
         {
-            using var scope = new NodeCommandScope();
-            var ctx = new CommandContext(args, scope.Commands) { Output = stdout, Error = stderr };
-            if (!ctx.Commands.TryGetValue("admin", out var admin))
-                return HttpResponse.Error(HttpStatusCode.InternalServerError, "admin commands are not available");
-            code = await CommandRunner.Execute(ctx, scope.Resolve, admin);
+            var ctx = new CommandContext(args, NodeAssemblies.LoadCommand) { Output = stdout, Error = stderr };
+            var commands = Cmd.Commands.Get(AdminCommandName);
+            code = await commands.Execute(ctx);
         }
         catch (UsageException e)
         {

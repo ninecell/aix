@@ -151,9 +151,20 @@ public static class Fixtures
         }
     }
 
+    // 与内置 build 重名的子命令，用于检查帮助页按完整路径查找动作。
+    [Command("game")]
+    public static class Game
+    {
+        [Command("build")]
+        public sealed class Build(CommandContext ctx) : Command(ctx)
+        {
+            [Action]
+            public int Publish() => Ok;
+        }
+    }
+
     // 提供派生的命令上下文，验证构造函数选择不随实参类型变化。
-    internal sealed class DerivedCommandContext(string[] args, Dictionary<string, CommandInfo> commands)
-        : CommandContext(args, commands);
+    internal sealed class DerivedCommandContext(string[] args) : CommandContext(args);
 
     // 在命令构造函数中抛出异常，验证错误信息保留原始异常而不是反射调用的包装异常。
     [Command("ctor-boom")]

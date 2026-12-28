@@ -137,7 +137,7 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 - 插件要实现默认环境提供的接口时，可用 `assemblies.CreateContext("plugin", "Game.Plugin", typeof(IPlugin).Assembly)`。不能用这个公开入口借用其他可回收环境的私有程序集。框架内部以当前 Hosting 实例指定提供方，逐个列出可复用的契约，其他私有库不会随之共享。装载计划只记录来源和版本；创建环境时才借用来源，释放后自动归还。
 - [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。创建环境时才检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
 - [Assemblies.Current](../Aix.Alc/src/Assemblies.Current.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。框架初始化前或运行结束后读取会报错。`Scan`、`FromFiles`、`Update` 都不会改变它。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。内部 `TryPublish()` 校验完整依赖，只有父集合仍为当前版本时才能切换。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
-- **完整热更目标，尚未接入单例换代：** 从当前集合准备下一版，按变更文件和递归上行依赖确定全部受影响实例，包括尚未首次加载该依赖的实例。全部准备成功后统一提交实例、集合、命令清单及节点计划。例如只改 Agent 不换 Mail；若两者都引用 Inventory，更新 Inventory 必须让两者都换代。
+- **完整热更目标，尚未接入单例换代：** 从当前集合准备下一版，按变更文件和递归上行依赖确定全部受影响实例，包括尚未首次加载该依赖的实例。全部准备成功后统一提交实例、集合及节点计划，命令声明不变。例如只改 Agent 不换 Mail；若两者都引用 Inventory，更新 Inventory 必须让两者都换代。
 - **待验证：数据环境与逻辑环境分离。** 每个服务实例可独立保留数据类型和对象，只在逻辑变化时换掉执行代码，避免重建未改变的整份数据。还需验证对象引用关系、数据对旧逻辑的反向引用、取消时的状态隔离，以及数据类型本身换版时的迁移。
 - [单例换代](../Aix.Hosting/src/Reload/Reloader.cs)从该服务上一次提交的计划开始。`Reloader.Prepare(kind, files)` 只接收本次更新的文件，新增私有依赖必须随更新提供，传入与目标入口无关的文件会报错。`Apply()` 提交时再次核对原服务定义。新计划保留该入口需要的私有文件和契约来源，未更新的服务与命令不跟着切换。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。
 - [装载计划](../Aix.Alc/src/AssemblyPlan.cs)和[环境登记](../Aix.Alc/src/ContextRegistry.cs)只供框架内部使用。前者固定下行依赖，后者跟踪运行环境和借用关系。服务实例复用已选好的计划，不会按每个实例重新扫描目录。
@@ -188,9 +188,15 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ### 5.5 命令发现与真实部署
 
-[Aix.Cli](../Aix.Cli/src/Aix.cs) 每次启动只扫描一次程序集。[CommandDiscover.Scan](../Aix.Cli/src/Runtime/CommandDiscover.cs) 合并业务命令和内置命令，检查通过后由 Cli 初始化 `Assemblies.Current`，命令结束时清理本次运行最后生效的集合。[CommandContext](../Aix.Cmd/src/CommandContext.cs) 只保存本次调用的参数、输出目标和 [CommandCatalog](../Aix.Cmd/src/CommandCatalog.cs)。清单只包含命令描述和集合标识，不持有程序集内容。[CommandScope](../Aix.Cli/src/Runtime/CommandScope.cs) 核对版本并装载命令程序集，异步动作结束后释放本次创建的环境。
+[Aix.Cli](../Aix.Cli/src/Aix.cs) 初始化 `Assemblies.Current` 后，`using var commands = Commands.Scan(Assemblies.Current)` 一次性发现内置命令和业务命令，返回进程根树。`commands.Execute(new CommandContext(args))` 从根树开始解析。扫描失败不登记部分结果，运行结束时释放根树登记。
 
-`server start` 把命令清单传给 [Booter](../Aix.Hosting/src/Booting/Booter.cs)，后者读取 `Assemblies.Current`。[NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 核对清单版本，为节点入口生成装载计划。切换前先准备好新集合对应的清单和计划，再发布集合，不另设 `Commands.Current`。`aix admin` 客户端只转发参数；[服务器](../Aix.Hosting/src/Builtin/AdminConsole.cs)按本进程已生效的集合取得一次[命令和计划](../Aix.Hosting/src/Builtin/NodeCommandScope.cs)，仅在 `admin` 下选择动作交给[命令运行器](../Aix.Cmd/src/Runtime/Runner.cs)。已开始的请求继续使用原计划，不随新请求切换。
+[CommandTree](../Aix.Cmd/src/CommandTree.cs) 是一组同级命令，`tree.Get(name)` 查本层的命令声明，`CommandInfo.Children` 是它的子树。`Commands.GetInfo("admin")` 查根命令声明，`Commands.Get("admin")` 直接取得它的子树。`Commands.All()` 只列出根命令声明。命令树不保存运行时程序集、业务类型、装载计划或宿主委托。
+
+[AdminConsole](../Aix.Hosting/src/Builtin/AdminConsole.cs) 每次收到请求时，从进程已登记的命令树取得 `admin` 子树，无需重新扫描。它用原始参数、输出目标和[节点装载方法](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 创建本次 [CommandContext](../Aix.Cmd/src/CommandContext.cs)，再调用 `tree.Execute(ctx)`。子树只匹配子命令，不会执行 `admin` 自己的动作，不会回退到根命令。只有进程根树的空输入才执行 `help`。
+
+[执行器](../Aix.Cmd/src/Runtime/Runner.cs) 开始执行时取走本次装载方法，业务保留上下文不会连带保留宿主。选定动作后才装载代码，等异步动作结束后释放本次创建的环境。执行中的请求保留原环境，下次请求读取当前节点计划。运行中不重新扫描命令声明，增删命令或修改路径、类型名、动作签名和参数声明需重启。
+
+`Aix.Cmd` 引用 `Aix.Alc`。部署外部命令时不要整目录复制构建输出：`Aix.Cmd`、`Aix.Alc`、`Aix.Utils` 和 `System.Reflection.MetadataLoadContext` 由工具目录提供，不可重复部署。
 
 - 工具命令在命令行进程执行；节点命令由明确的节点入口执行；业务管理命令在指定的管理环境中执行，或通过消息交给目标服务。执行中的命令也属于需要跟踪的工作。
 - [Demo](../Aix.Demo/Aix.Demo.csproj#L14) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。
@@ -281,7 +287,7 @@ aix/
 
 - [命令行入口](../Aix.Cli/src/Aix.cs) 等外部命令异步返回再释放。`server start` 返回前启动环境一直存活；即使进程即将退出，也走同一清理路径。`BootingContext` 是建议的环境名，不是新类。
 - [服务 Actor](../Aix.Service.Runtime/src/ServiceActor.cs) 通过 [ServiceRuntime](../Aix.Service.Runtime/src/ServiceRuntime.cs) 管每代环境：准备失败或取消释放候选，提交后释放旧代，最终退出释放现役。仅收到 Stop 成功回复还不代表已经退出。
-- [编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 和[节点业务命令](../Aix.Hosting/src/Builtin/NodeCommandScope.cs) 分别在编排完成、命令返回后释放。业务自建环境遵循相同规则。发起 `Unload()` 不等于已经回收，仍须查看弱引用。
+- [编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 和[节点业务命令](../Aix.Cmd/src/Runtime/Runner.cs) 分别在编排完成、命令返回后释放。业务自建环境遵循相同规则。发起 `Unload()` 不等于已经回收，仍须查看弱引用。
 
 ### 本轮修复
 
@@ -312,5 +318,5 @@ aix/
 | P1-11 | 待讨论 | `table[key] = value` 直接修改配置是要求，不是缺陷。限制共享配置保存的值及嵌套容器，防止旧业务实例和委托滞留；只检查 `Set()` 无法管住原始字典写入。 |
 | 后台工作与资源 | 待讨论 | 跟踪旧代尚未完成的任务、回调和写入；验证取消能恢复、连接与进度只有一个有效使用者，参见 [ServiceVM §5](ServiceVM.md#switch)。 |
 | P1-04 / P1-07 | 延后 | 前者需额外停止并重建同名服务，后者人为改动程序集却保留模块版本标识；不是普通单例换代的必经步骤。支持这类操作时再核对实例编号与最终内容。 |
-| 节点与框架 | 待讨论 | 单例提交不是整个节点提交。多服务、命令表和共享来源统一切换、外部热更入口、旧框架执行栈和资源交接、Linux 生产验收仍未完成。 |
+| 节点与框架 | 待讨论 | 单例提交不是整个节点提交。多服务和共享来源统一切换、命令声明更新、外部热更入口、旧框架执行栈和资源交接、Linux 生产验收仍未完成。 |
 | P2-01、编排与参数 | 延后 | 最后处理大规模环境查询与退役性能、是否将编排移入 ServiceManager、如何收紧 `InitRequest.Args`。 |

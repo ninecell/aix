@@ -9,10 +9,10 @@ internal sealed class NodeAssemblies
 {
     // 读取、切换和停止使用同一把锁，避免请求读到两版数据。
     private static readonly Lock Gate = new();
-    // 仅保留当前节点的命令和入口计划，不登记历史版本。
+    // 仅保留当前节点的入口计划，不登记历史版本。
     private static NodeAssemblies? _current;
 
-    // 取得当前进程版本对应的节点命令和装载计划。
+    // 取得当前进程版本对应的节点装载计划。
     internal static NodeAssemblies Current
     {
         get
@@ -33,7 +33,7 @@ internal sealed class NodeAssemblies
     // 内置服务共用的装载计划。
     private readonly AssemblyPlan _builtin;
 
-    // 生成本版命令和装载计划所用的完整程序集集合。
+    // 生成本版装载计划所用的完整程序集集合。
     private readonly Assemblies _assemblies;
 
     // 将初始节点计划关联到当前进程版本。
@@ -65,15 +65,10 @@ internal sealed class NodeAssemblies
         lock (Gate) _current = null;
     }
 
-    // 与节点程序集来自同一次扫描的命令清单。
-    internal CommandCatalog Commands { get; }
-
-    // 为清单中的每个入口生成装载计划，并核对命令表是否来自同一次扫描。
-    internal NodeAssemblies(Assemblies assemblies, CommandCatalog commands, IReadOnlySet<string> files)
+    // 为本节点选中的每个入口生成装载计划。
+    internal NodeAssemblies(Assemblies assemblies, IReadOnlySet<string> files)
     {
         _assemblies = assemblies;
-        Commands = commands;
-        if (Commands.Version != assemblies.Id) throw new InvalidOperationException("Command catalog is out of date");
 
         // 内置服务和编排器必须使用同一个 Aix.Hosting 实例，否则相同的接口会被视为不同类型。
         _builtin = AssemblyPlan.FromFiles([], [Hosting], provider: Hosting);
@@ -97,6 +92,18 @@ internal sealed class NodeAssemblies
         typeof(Logging.LoggerFactory).Assembly,
         typeof(Microsoft.Extensions.Logging.ILogger).Assembly
     ];
+
+    // 每次调用取一次当前节点计划。内置命令复用宿主，其他命令必须是本节点允许的入口。
+    internal static Assembly LoadCommand(CommandInfo command, out AssemblyContext? context)
+    {
+        var node = Current;
+        context = null;
+        if (string.Equals(command.AsmName, Hosting.GetName().Name, StringComparison.OrdinalIgnoreCase))
+            return Hosting;
+
+        context = node.Get(command.AsmName).CreateContext(command.Path);
+        return context.Require(command.AsmName);
+    }
 
     // 按程序集名查找入口的装载计划。入口不在节点清单中时抛出异常。
     internal AssemblyPlan Get(string name)

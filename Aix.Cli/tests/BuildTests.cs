@@ -70,11 +70,9 @@ public class BuildTests
     [Fact]
     public async Task 帮助_业务子命令也叫build_仍显示指定动作()
     {
-        var publish = new ActionInfo("Publish", "", []);
-        var sub = new CommandInfo("build", "Game.Build", "", [publish]) { Path = "game build" };
-        var app = new CommandInfo("game", "Game", "", []) { Children = [sub] };
+        using var commands = Commands.Scan(Alc.Assemblies.Scan([AppContext.BaseDirectory]));
         using var stdout = new StringWriter();
-        var ctx = new CommandContext([], new Dictionary<string, CommandInfo> { [app.Name] = app }) { Output = stdout };
+        var ctx = new CommandContext([]) { Output = stdout };
         Assert.Equal(0, await new Help(ctx).ShowUsage(["game", "build", "Publish"]));
         Assert.Equal($"Usage: aix game build Publish [options]{Environment.NewLine}", stdout.ToString());
     }

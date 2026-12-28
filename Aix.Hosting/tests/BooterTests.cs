@@ -1,6 +1,5 @@
 using Xunit;
 using System.Collections.Concurrent;
-using System.Collections.Immutable;
 using System.Net;
 using System.Net.Sockets;
 using Aix.Alc;
@@ -26,6 +25,7 @@ public sealed class BootNode : IAsyncLifetime
     // 从节点启动到退出的任务，启动提前失败时不再等待它停服。
     private Task<int>? _run;
     private IDisposable? _lifetime;
+    private IDisposable? _commands;
     // 测试节点监听管理命令的端口。
     internal int Port { get; } = FreePort();
     // 测试节点启动时扫描到的程序集集合。
@@ -39,17 +39,6 @@ public sealed class BootNode : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    // 创建与本次启动的程序集版本对应的示例管理命令目录。
-    private CommandCatalog SampleCommands()
-    {
-        var probe = new CommandInfo("probe", "SampleBoot.AdminProbe", "",
-            [new ActionInfo("Run", "", []) { Default = true, Raw = true }]) { AsmName = "SampleBoot" };
-        // Admin 是已定义的非泛型命令类型，具有完整类型名。
-        var root = new CommandInfo("admin", typeof(Commands.Admin).FullName!, "", []) { Children = [probe] };
-        var roots = ImmutableDictionary.Create<string, CommandInfo>(StringComparer.OrdinalIgnoreCase);
-        return new CommandCatalog(Assemblies.Id, roots.Add(root.Name, root));
     }
 
     // 准备示例节点的配置和程序集，启动节点并等待 Agent 出现。
@@ -85,7 +74,8 @@ public sealed class BootNode : IAsyncLifetime
 
         // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
         _lifetime = Assemblies.Initialize();
-        var run = booter.Run(SampleCommands());
+        _commands = Cmd.Commands.Scan(Assemblies);
+        var run = booter.Run();
         var agent = new ServiceIdentity("sample.Agent", "main");
         _run = run;
         await WaitFor(() => run.IsCompleted || Serve.GetReference(agent) is not null);
@@ -101,6 +91,7 @@ public sealed class BootNode : IAsyncLifetime
     public async Task DisposeAsync()
     {
         using var lifetime = _lifetime;
+        using var commands = _commands;
         if (_run is null) return;
         StopGate.Stop("test");
         Assert.Equal(0, await _run.WaitAsync(TimeSpan.FromSeconds(10)));

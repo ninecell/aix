@@ -8,9 +8,9 @@ internal static class Usage
 {
     // 生成指定命令的完整用法页，包括子命令、动作和选项。
     public static string Build(CommandInfo cmd, string program,
-        IReadOnlyDictionary<string, CommandInfo>? commands = null)
+        Func<string, CommandInfo?>? findRoot = null)
     {
-        var path = PathForUsage(cmd, commands);
+        var path = PathForUsage(cmd, findRoot);
         var def = cmd.Actions.FirstOrDefault(a => a.Default);
         var named = cmd.Actions.Where(a => !a.Default).ToArray();
         var lines = CommandSyntax(cmd, $"Usage: {program} {path}", def, named);
@@ -57,9 +57,9 @@ internal static class Usage
 
     // 生成单个动作的用法页，只列出该动作的说明和选项。
     public static string Build(CommandInfo cmd, ActionInfo action, string program,
-        IReadOnlyDictionary<string, CommandInfo>? commands = null)
+        Func<string, CommandInfo?>? findRoot = null)
     {
-        var path = PathForUsage(cmd, commands);
+        var path = PathForUsage(cmd, findRoot);
         var lines = new List<string?> { $"Usage: {program} {ActionPath(path, action)} {TailSyntax(action.Raw)}" };
         if (action.Desc != "") lines.Add(action.Desc);
 
@@ -77,10 +77,10 @@ internal static class Usage
 
     // 生成用法页中显示的命令路径。
     // 说明：根命令转发子命令时，在根命令后标出目标节点参数。
-    private static string PathForUsage(CommandInfo cmd, IReadOnlyDictionary<string, CommandInfo>? commands)
+    private static string PathForUsage(CommandInfo cmd, Func<string, CommandInfo?>? findRoot)
     {
         var space = cmd.Path.IndexOf(' ');
-        if (space < 0 || commands?.GetValueOrDefault(cmd.Path[..space]) is not { ForwardChildren: true } root)
+        if (space < 0 || findRoot?.Invoke(cmd.Path[..space]) is not { ForwardChildren: true } root)
             return cmd.Path;
         return $"{root.Name} --node=<node>{cmd.Path[space..]}";
     }

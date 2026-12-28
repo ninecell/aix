@@ -559,7 +559,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 
 ## 11. 后续怎么推进
 
-**当前进度：** [两个服务的私有请求与回信、同地址换代和取消](../Aix.Service.Runtime/tests/ServiceGenerationTests.cs)、[独立集合、并发切换与回收](../Aix.Alc/tests/AssembliesTests.cs)、[同一入口迟加载两版依赖](../Aix.Alc/tests/ContextRegistryTests.cs)和[请求跨命令版本切换](../Aix.Hosting/tests/NodeCommandScopeTests.cs)已有回归。调用方可以切换自己持有的集合；[单例换代](../Aix.Hosting/src/Reload/Reloader.cs)只提交目标实例和后续创建使用的定义，不发布全节点版本。尚未实现多服务、命令和共享提供方的统一提交。
+**当前进度：** [两个服务的私有请求与回信、同地址换代和取消](../Aix.Service.Runtime/tests/ServiceGenerationTests.cs)、[独立集合、并发切换与回收](../Aix.Alc/tests/AssembliesTests.cs)、[同一入口迟加载两版依赖](../Aix.Alc/tests/ContextRegistryTests.cs)和[管理请求跨装载计划切换](../Aix.Hosting/tests/NodeCommandsTests.cs)已有回归。调用方可以切换自己持有的集合；[单例换代](../Aix.Hosting/src/Reload/Reloader.cs)只提交目标实例和后续创建使用的定义，不发布全节点版本。命令树在启动时固定，尚未实现多服务和共享提供方的统一提交。
 
 下表是全程验收清单，不表示前几步所有细项均已完成。当前重点为第 4 步。
 

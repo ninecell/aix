@@ -14,7 +14,7 @@ public class CommandInfoTests
         var actions = new List<ActionInfo> { run };
         var leaf = new CommandInfo("leaf", "App.Leaf", "", actions);
         var subs = new List<CommandInfo> { leaf };
-        var root = new CommandInfo("app", "App", "", actions) { Children = subs };
+        var root = new CommandInfo("app", "App", "", actions) { Children = new CommandTree(subs) };
 
         args.Clear();
         actions.Clear();

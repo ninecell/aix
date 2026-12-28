@@ -1,8 +1,6 @@
 ﻿using System.Reflection;
-using Aix.Cmd;
-using Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
 // 识别单个类型上的 [Command]，读取命令声明并检查它是否符合约定。
 internal static partial class CommandDiscover

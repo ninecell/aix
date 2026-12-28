@@ -11,34 +11,26 @@ namespace Aix.Cli.Tests;
 public partial class AixTests
 {
     [Fact]
-    public async Task 无关程序集和命令碰巧叫Hosting和server_普通动作仍用临时环境且失败释放()
+    public async Task 命令声明固定_入口被换成不含原命令类型的版本时仍释放环境()
     {
-        // 空程序集足以触发命令类解析失败，无需引入服务器实现。
-        var dir = Directory.CreateTempSubdirectory("aix-hosting-");
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
+        using var lifetime = assemblies.Initialize();
+        using var tree = Commands.Scan(assemblies);
+        var before = ContextIds();
+        var dir = Directory.CreateTempSubdirectory("aix-changed-command-");
         try
         {
-            const string name = "Aix.Hosting";
+            const string name = "SampleHot";
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
             assembly.DefineDynamicModule(name);
-            assembly.Save(Path.Combine(dir.FullName, name + ".dll"));
-            var assemblies = Assemblies.Scan([dir.FullName]);
-            var before = ContextIds();
-            var cmd = new CommandInfo("server", "Missing.Server", "", [new ActionInfo("Start", "", [])])
-                { AsmName = name };
-            var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
-            using var lifetime = assemblies.Initialize();
-            var ctx = new CommandContext([cmd.Name, "start"], commands);
-            Exception error;
-            using (var scope = new CommandScope(commands))
-                error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
-            Assert.Contains("command class 'Missing.Server' not found", error.Message);
-            var context = ExecutedContext(before, name);
-            Assert.True(context.IsCollectible);
+            var file = Path.Combine(dir.FullName, name + ".dll");
+            assembly.Save(file);
+            Assert.True(assemblies.Update([file]).TryPublish());
+            var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));
+            Assert.Contains("command class 'SampleHot.Hot' not found", error.Message);
+            Assert.True(ExecutedContext(before, name).IsCollectible);
         }
-        finally
-        {
-            dir.Delete(true);
-        }
+        finally { dir.Delete(true); }
     }
 
     [Theory]
@@ -81,27 +73,16 @@ public partial class AixTests
     }
 
     [Fact]
-    public async Task 两次扫描的命令清单互不影响_只能搭配各自的程序集执行()
+    public async Task 切换进程集合后继续使用同一棵命令树()
     {
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
-        var commands = CommandDiscover.Scan(first);
-        var second = Assemblies.FromFiles([]);
-        var builtins = CommandDiscover.Scan(second);
-
-        Assert.Equal(second.Id, builtins.Version);
-        Assert.Contains("help", builtins.Roots.Keys);
-        Assert.False(builtins.Roots.ContainsKey("bare"));
-        Assert.True(commands.Roots.ContainsKey("BARE"));
-        using var scope = new CommandScope(commands);
-        var ctx = new CommandContext(["bare"], commands);
-        using (second.Initialize())
-        {
-            var error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
-            Assert.Equal("Command catalog is out of date", error.Message);
-        }
         using var lifetime = first.Initialize();
-        Assert.Same(commands.Roots, ctx.Commands);
-        Assert.Equal(Command.Ok, await Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
+        using var tree = Commands.Scan(first);
+        var command = Commands.GetInfo("BARE");
+        Assert.NotNull(command);
+        Assert.True(first.Update([]).TryPublish());
+        Assert.Same(command, Commands.GetInfo("bare"));
+        Assert.Equal(Command.Ok, await tree.Execute(new CommandContext(["bare"])));
     }
 
     [Fact]
@@ -112,10 +93,11 @@ public partial class AixTests
         Fixtures.Startup.Start = ctx =>
         {
             var first = Assemblies.Current;
-            Assert.Equal(first.Id, ctx.Catalog.Version);
+            var command = Commands.GetInfo(ctx.Args[0]);
+            Assert.NotNull(command);
             old = new WeakReference(first);
             Assert.True(first.Update([]).TryPublish());
-            Assert.NotEqual(ctx.Catalog.Version, Assemblies.Current.Id);
+            Assert.Same(command, Commands.GetInfo(ctx.Args[0]));
             return stop.Task;
         };
 
@@ -156,16 +138,28 @@ public partial class AixTests
     }
 
     [Fact]
-    public void 只有显式传入清单的调用才复用扫描结果()
+    public void 空命令树重复释放旧登记不影响新运行()
     {
-        var commands = CommandDiscover.Scan(Assemblies.FromFiles([]));
-        var first = new CommandContext(["player", "list"], commands);
-        var second = new CommandContext(["player", "info"], commands);
-        Assert.Empty(new CommandContext(["help"]).Commands);
-        Assert.Same(commands.Roots, first.Commands);
-        Assert.Same(first.Commands, second.Commands);
-        Assert.Same(first.Commands["help"], second.Commands["HELP"]);
-        Assert.Equal(["player", "list"], first.Args);
-        Assert.Equal(["player", "info"], second.Args);
+        var empty = Assemblies.FromFiles([]);
+        using var first = Commands.Scan(empty);
+        first.Dispose();
+        using var second = Commands.Scan(empty);
+        first.Dispose();
+        Assert.Empty(Commands.All());
+    }
+
+    [Fact]
+    public void 扫描失败不留下部分命令_结束后可以再次启动()
+    {
+        var source = Assemblies.Scan([AppContext.BaseDirectory]);
+        var broken = source.Update([BrokenSample.DllPath]);
+        Assert.Throws<AssemblyScanException>(() => Commands.Scan(broken));
+        Assert.Throws<InvalidOperationException>(() => Commands.GetInfo("help"));
+        using var first = Commands.Scan(source);
+        Assert.NotNull(Commands.GetInfo("HELP"));
+        first.Dispose();
+        using var second = Commands.Scan(source);
+        first.Dispose();
+        Assert.NotNull(Commands.GetInfo("help"));
     }
 }

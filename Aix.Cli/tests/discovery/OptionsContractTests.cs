@@ -1,4 +1,3 @@
-using Aix.Cli.Runtime;
 using Aix.Cmd;
 using Aix.Cmd.Runtime;
 using Xunit;

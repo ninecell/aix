@@ -1,24 +1,19 @@
-﻿using System.Collections.Immutable;
-using Aix.Cmd;
-using CommandDictionary = System.Collections.Generic.Dictionary<string, Aix.Cli.Runtime.CommandDeclaration>;
+﻿using CommandDictionary = System.Collections.Generic.Dictionary<string, Aix.Cmd.Runtime.CommandDeclaration>;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
 internal static partial class CommandDiscover
 {
     // 根据命令声明建立命令树，返回按名称索引的根命令。
     // 说明：构建过程中不修改声明，失败后可用同一组声明重试。
-    public static Dictionary<string, CommandInfo> BuildTree(CommandDictionary commands)
+    internal static CommandTree BuildTree(CommandDictionary commands)
     {
         var roots = new CommandDictionary(StringComparer.OrdinalIgnoreCase);
         var children = new Dictionary<string, CommandDictionary>(StringComparer.Ordinal);
         MakeIndex(commands, roots, children);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var tree = roots.Values
-            .ToDictionary(n => n.Name, n
-                    => BuildNode(n, n.Name, children, seen),
-                StringComparer.OrdinalIgnoreCase);
+        var tree = new CommandTree(roots.Values.Select(n => BuildNode(n, n.Name, children, seen)), isRoot: true);
         // 已排除父命令缺失的情况；仍无法从根到达的命令，其父级关系必然包含循环。
         if (seen.Count == commands.Count) return tree;
 
@@ -91,9 +86,8 @@ internal static partial class CommandDiscover
             Extensible = node.Extensible,
             ForwardChildren = node.ForwardChildren,
             Children = subs is null
-                ? ImmutableArray<CommandInfo>.Empty
-                : subs.Values.OrderBy(s => s.Name, StringComparer.Ordinal)
-                    .Select(s => BuildNode(s, $"{path} {s.Name}", children, seen)).ToImmutableArray()
+                ? CommandTree.Empty
+                : new CommandTree(subs.Values.Select(s => BuildNode(s, $"{path} {s.Name}", children, seen)))
         };
     }
 
@@ -107,18 +101,5 @@ internal static partial class CommandDiscover
         var under = parent is null ? "" : $" under '{parent}'";
         var (first, second) = string.CompareOrdinal(a.Classname, b.Classname) <= 0 ? (a, b) : (b, a);
         return $"duplicate {kind} '{shown}'{under} found in {first.Classname} and {second.Classname}";
-    }
-
-    // 将新发现的根命令合并到已有命令表。
-    // 说明：重复发现相同命令时保留第一份；同名但声明类或程序集不同则报错。
-    internal static void Merge(Dictionary<string, CommandInfo> roots, Dictionary<string, CommandInfo> incoming)
-    {
-        foreach (var (name, cmd) in incoming)
-        {
-            if (roots.TryAdd(name, cmd)) continue;
-            var first = roots[name];
-            if (!first.Equals(cmd))
-                throw new Exception(DuplicateMessage((name, cmd.Classname), (first.Name, first.Classname), null));
-        }
     }
 }

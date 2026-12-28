@@ -1,5 +1,6 @@
 using Aix.Cli.Runtime;
 using Aix.Cmd;
+using Aix.Cmd.Runtime;
 using Xunit;
 
 namespace Aix.Cli.Tests;
@@ -15,7 +16,7 @@ public class UsageTests
         var problems = new List<string>();
         CommandDiscover.Collect(typeof(Fixtures).Assembly.GetTypes(), commands, problems);
         Assert.Empty(problems);
-        return CommandDiscover.BuildTree(commands).Values.SelectMany(SelfAndSubs)
+        return CommandDiscover.BuildTree(commands).SelectMany(SelfAndSubs)
             .Single(c => c.Classname == type.FullName);
     }
 
@@ -103,7 +104,7 @@ public class UsageTests
         var def = new ActionInfo("VeryLongInternalMethod", "check status", []) { Default = true };
         var cmd = new CommandInfo("tool", "Tool", "", [def, new ActionInfo("Stop", "stop tool", [])])
         {
-            Children = [new CommandInfo("child", "Child", "child tool", [def])]
+            Children = new CommandTree([new CommandInfo("child", "Child", "child tool", [def])])
         };
         Assert.Equal(
             [
@@ -146,7 +147,7 @@ public class UsageTests
         var raw = new ActionInfo("Forward", "", []) { Raw = true, Default = !typedDefault };
         var typed = new ActionInfo("Run", "", []) { Default = typedDefault };
         var cmd = new CommandInfo("tool", "Tool", "", [raw, typed])
-            { Path = "parent tool", Children = hasChild ? [new CommandInfo("child", "Child", "", [typed])] : [] };
+            { Path = "parent tool", Children = hasChild ? new CommandTree([new CommandInfo("child", "Child", "", [typed])]) : CommandTree.Empty };
 
         var expected = new List<string>
         {

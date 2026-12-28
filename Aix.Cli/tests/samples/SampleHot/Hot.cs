@@ -23,13 +23,13 @@ public sealed class Hot(CommandContext ctx) : Command(ctx)
         return Ok;
     }
 
-    // 输出指定根命令及其子命令的描述，验证外部命令能读取本次调用的命令表。
+    // 输出指定根命令及其子命令的描述，验证外部命令能读取进程的命令表。
     [Action("显示命令元数据")]
     public int Inspect(string[] names)
     {
         foreach (var name in names)
         {
-            if (!CommandContext.Commands.TryGetValue(name, out var command))
+            if (Commands.GetInfo(name) is not { } command)
                 throw new UsageException($"unknown command '{name}'");
             Describe(command);
         }

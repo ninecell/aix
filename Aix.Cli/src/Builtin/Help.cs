@@ -21,7 +21,8 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
     }
 
     // 按输入顺序将直接给出的名称和 --commands=name 解析为命令路径。
-    private string[] ParsePath(string[] args)
+    // 说明：help 本身由根命令表选中，因此报告用法错误时一定能查到它。
+    private static string[] ParsePath(string[] args)
     {
         var path = new string[args.Length];
         for (var i = 0; i < args.Length; i++)
@@ -36,9 +37,9 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
             var equals = arg.IndexOf('=');
             var option = equals < 0 ? arg : arg[..equals];
             if (!string.Equals(option, "--commands", StringComparison.OrdinalIgnoreCase))
-                throw new CommandUsageException($"unknown option {option} for 'help'", CommandContext.Commands["help"]);
+                throw new CommandUsageException($"unknown option {option} for 'help'", Commands.GetInfo("help")!);
             if (equals < 0)
-                throw new CommandUsageException("expected --commands=name", CommandContext.Commands["help"]);
+                throw new CommandUsageException("expected --commands=name", Commands.GetInfo("help")!);
             path[i] = arg[(equals + 1)..];
         }
 
@@ -52,10 +53,10 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
         WriteLine();
         WriteLine("Commands:");
         // 按终端显示宽度保留两列间距，避免宽字符导致说明错位。
-        var width = CommandContext.Commands.Values.Max(c => Display.Width(c.Name)) + 2;
+        var width = Commands.All().Max(c => Display.Width(c.Name)) + 2;
         // 按名称排序，使列表顺序不受程序集扫描先后影响。
         foreach (var cmd in
-                 CommandContext.Commands.Values.OrderBy(c => c.Name, StringComparer.Ordinal))
+                 Commands.All().OrderBy(c => c.Name, StringComparer.Ordinal))
         {
             var subs = cmd.Children.Count > 0
                 ? $" (subs: {string.Join(", ", cmd.Children.Select(s => s.Name))})"
@@ -82,8 +83,8 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
 
         var (cmd, action) = found.Value;
         WriteLine(action is null
-            ? Usage.Build(cmd, Aix.ProgramName, CommandContext.Commands)
-            : Usage.Build(cmd, action, Aix.ProgramName, CommandContext.Commands));
+            ? Usage.Build(cmd, Aix.ProgramName, Commands.GetInfo)
+            : Usage.Build(cmd, action, Aix.ProgramName, Commands.GetInfo));
         return Task.FromResult(0);
     }
 
@@ -91,11 +92,10 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
     // 说明：只有最后一段可以是动作名。建立命令树时已排除同级子命令和具名动作重名的情况。
     private (CommandInfo Cmd, ActionInfo? Action)? Find(string[] commands)
     {
-        if (!CommandContext.Commands.TryGetValue(commands[0], out var cmd)) return null;
+        if (Commands.GetInfo(commands[0]) is not { } cmd) return null;
         for (var i = 1; i < commands.Length; i++)
         {
-            var sub = cmd.Children.FirstOrDefault(s =>
-                string.Equals(s.Name, commands[i], StringComparison.OrdinalIgnoreCase));
+            var sub = cmd.Children.Get(commands[i]);
             if (sub is not null)
             {
                 cmd = sub;

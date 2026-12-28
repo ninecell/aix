@@ -1,25 +1,57 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Aix.Alc;
 
 namespace Aix.Cmd.Runtime;
 
-// 根据命令行输入选择并执行动作。
-// 说明：命令表不保存类型或程序集对象，选定动作后才解析对应的程序集和方法。
+// 为本次调用取得命令程序集。新建的环境交由执行器在动作结束后释放。
+internal delegate Assembly CommandLoader(CommandInfo command, out AssemblyContext? context);
+
+// 只在传入的树中选择并执行命令。执行完毕后释放本次创建的装载环境。
 internal static partial class CommandRunner
 {
-    private const StringComparison NoCase = StringComparison.OrdinalIgnoreCase;
-    // 没有输入命令时默认执行的帮助命令。
-    private const string HelpCommand = "help";
-
-    // 从根命令或指定父命令的子命令中选择动作，执行并返回退出码。
-    internal static async Task<int> Execute(CommandContext ctx, Func<CommandInfo, Assembly> resolve,
-        CommandInfo? parent = null)
+    // 只有本次执行可以使用调用方提供的装载方法，不把它保存在树或业务上下文中。
+    internal static async Task<int> Execute(CommandTree tree, CommandContext ctx)
     {
+        var load = ctx.TakeLoader();
         var index = 0;
-        var cmd = FindCommand(ctx, parent, ref index);
+        var cmd = FindCommand(tree, ctx.Args, ref index);
         var action = PickAction(cmd, ctx, ref index);
+        AssemblyContext? context = null;
+        try
+        {
+            var assembly = load(cmd, out context);
+            return await Invoke(ctx, assembly, (cmd, action, index));
+        }
+        finally
+        {
+            context?.Dispose();
+        }
+    }
 
-        var asm = resolve(cmd);
+    // 从进程当前版本取得命令程序集，默认环境已提供的程序集不重复加载。
+    internal static Assembly Load(CommandInfo cmd, out AssemblyContext? context)
+    {
+        context = null;
+        var assemblies = Assemblies.Current;
+        var meta = assemblies.Get(cmd.AsmName)
+                   ?? throw new Exception($"assembly '{cmd.AsmName}' is not registered");
+        if (Defaults.TryLoad(meta.Dll) is { } existing)
+        {
+            if (existing.ManifestModule.ModuleVersionId != meta.Guid)
+                throw new FileLoadException($"Default assembly mismatch: {meta.Dll}");
+            return existing;
+        }
+
+        context = assemblies.CreateContext(cmd.Path, cmd.AsmName, typeof(Command).Assembly);
+        return context.Require(cmd.AsmName);
+    }
+
+    // 创建命令实例，将剩余参数绑定到选定的动作并调用。
+    private static Task<int> Invoke(CommandContext ctx, Assembly asm,
+        (CommandInfo Command, ActionInfo Action, int Index) selected)
+    {
+        var (cmd, action, index) = selected;
         var type = asm.GetType(cmd.Classname) ??
                    throw new Exception($"command class '{cmd.Classname}' not found in {asm.Location}");
         var method = ResolveMethod(type, action);
@@ -30,20 +62,19 @@ internal static partial class CommandRunner
         var args = action.Raw
             ? [tail.ToArray()]
             : BindArguments(cmd, action, method, tail);
-        return await Invoke(instance, method, args);
+        return Invoke(instance, method, args);
     }
 
     // 从输入开头匹配命令路径，将索引移到第一个未匹配的参数。
-    // 说明：未指定父命令且输入为空时默认执行 help。
-    private static CommandInfo FindCommand(CommandContext ctx, CommandInfo? parent, ref int index)
+    // 说明：只有根入口在没有参数时才默认执行 help。
+    private static CommandInfo FindCommand(CommandTree tree, IReadOnlyList<string> input, ref int index)
     {
-        var input = ctx.Args;
-        if (parent is not null && input.Count == 0)
-            throw new UsageException($"expected a sub command of '{parent.Path}'");
-        var name = input.Count == 0 ? HelpCommand : input[index++];
+        if (!tree.IsRoot && input.Count == 0)
+            throw new UsageException("expected a sub command");
+        var name = input.Count == 0 ? "help" : input[index++];
         if (IsOption(name)) throw new UsageException($"expected a command before '{name}'");
-        // 指定父命令时只从它的下一层查找，不能退回根命令表。
-        var cmd = parent is null ? ctx.Commands.GetValueOrDefault(name) : FindChild(parent, name);
+        // 受限入口找不到子命令时不得回退到根命令或入口自己的动作。
+        var cmd = tree.Get(name);
         if (cmd is null) throw new UsageException($"unknown command '{name}'");
 
         while (!cmd.ForwardChildren && index < input.Count)
@@ -52,7 +83,7 @@ internal static partial class CommandRunner
             // 选项标志着命令路径结束，不能越过它继续找子命令。
             if (IsOption(nextWord)) break;
 
-            var matchingSub = FindChild(cmd, nextWord);
+            var matchingSub = cmd.Children.Get(nextWord);
             // 未匹配的名称可能是动作名，需留给后续的动作查找。
             if (matchingSub is null) break;
 
@@ -65,12 +96,6 @@ internal static partial class CommandRunner
             ? $"command '{cmd.Path}' requires a sub command"
             : $"unknown sub command '{input[index]}' for command '{cmd.Path}'";
         throw new CommandUsageException(message, cmd);
-    }
-
-    // 按名称查找直接子命令，不区分大小写。
-    private static CommandInfo? FindChild(CommandInfo cmd, string name)
-    {
-        return cmd.Children.FirstOrDefault(sub => string.Equals(sub.Name, name, NoCase));
     }
 
     // 根据命令路径后的输入选择具名动作或默认动作。

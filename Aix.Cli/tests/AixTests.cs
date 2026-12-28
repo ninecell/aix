@@ -337,11 +337,11 @@ public partial class AixTests
     [Fact]
     public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
     {
-        string[] args = ["ctor-boom", "Run"];
-        var commands = CommandDiscover.Scan(Assemblies.Scan([AppContext.BaseDirectory]));
-        var ctx = new Fixtures.DerivedCommandContext(args, new(commands.Roots, StringComparer.OrdinalIgnoreCase));
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Cmd.Runtime.CommandRunner.Execute(ctx, _ => typeof(Fixtures).Assembly));
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
+        using var lifetime = assemblies.Initialize();
+        using var tree = Commands.Scan(assemblies);
+        var ctx = new Fixtures.DerivedCommandContext(["ctor-boom", "Run"]);
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => tree.Execute(ctx));
         Assert.Equal("ctor boom", e.Message);
     }
 
@@ -1026,20 +1026,17 @@ public partial class AixTests
     public async Task 运行_未登记的命令程序集不创建环境()
     {
         var before = ContextIds();
-        var cmd = new CommandInfo("missing", "Missing.Command", "", [new ActionInfo("Run", "", []) { Default = true }])
-            { AsmName = "Missing.Command" };
-        var assemblies = Assemblies.FromFiles([]);
-        var commands = new CommandCatalog(assemblies.Id, new Dictionary<string, CommandInfo> { [cmd.Name] = cmd });
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
         using var lifetime = assemblies.Initialize();
-        using var scope = new CommandScope(commands);
-        var ctx = new CommandContext([cmd.Name], commands);
-        var error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
-        Assert.Contains("assembly 'Missing.Command' is not registered", error.Message);
+        using var tree = Commands.Scan(assemblies);
+        Assert.True(assemblies.Update([], ["SampleHot"]).TryPublish());
+        var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));
+        Assert.Contains("assembly 'SampleHot' is not registered", error.Message);
         AssertNoNewContext(before);
     }
 
     [Fact]
-    public async Task 运行_外部命令通过Context读取内置命令与业务命令树()
+    public async Task 运行_外部命令读取进程中的内置命令与业务命令树()
     {
         var dir = HotDeployDir();
         try
@@ -1244,7 +1241,7 @@ public partial class AixTests
     [Fact]
     public void aix自己dll里的命令_都关了扩展()
     {
-        // 内置命令单独构建命令树，不能接受其他程序集声明的子命令。
+        // 内置命令和业务命令一起建树，必须明确禁止其他程序集挂接子命令。
         var builtins = typeof(Aix).Assembly.GetTypes()
             .Where(t => t.IsDefined(typeof(CommandAttribute), false))
             .ToList();

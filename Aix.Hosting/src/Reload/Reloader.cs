@@ -31,7 +31,7 @@ internal sealed class Reloader
         CheckSingleton(baseline.Descriptor);
         var entry = baseline.Descriptor.AssemblyName;
         // TODO: 从 Assemblies.Current 准备完整候选集合，沿上行依赖找出所有受影响的服务实例。
-        // 全部准备成功后，统一切换这些实例、程序集集合、命令清单和节点装载计划。
+        // 全部准备成功后，统一切换这些实例、程序集集合和节点装载计划。命令声明变化需要重启。
         // 下面的集合只包含目标服务所需的程序集，不能作为进程版本发布。
         var (assemblies, plan) = baseline.Plan.Update(entry, files);
         using var types = assemblies.ScanTypes([assemblies.Find(entry).Dll]);

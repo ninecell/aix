@@ -1,8 +1,6 @@
 ﻿using Aix.Alc;
-using Aix.Cmd;
-using Aix.Cmd.Runtime;
 
-namespace Aix.Cli.Runtime;
+namespace Aix.Cmd.Runtime;
 
 // 记录单个类型声明的命令及其动作。
 // 说明：用类全名表示父命令，不保留类型对象或构建命令树时的临时状态。
@@ -22,8 +20,8 @@ internal sealed record CommandDeclaration(string Name, string Classname, string 
 // 说明：扫描完成后只保留命令描述，不持有命令类型。
 internal static partial class CommandDiscover
 {
-    // 扫描指定程序集中的命令，与内置命令合并后返回本次扫描的命令清单。
-    internal static CommandCatalog Scan(Assemblies assemblies)
+    // 从指定集合读取命令声明，统一检查内置命令和外部命令的父子关系与重名冲突。
+    internal static CommandTree Scan(Assemblies assemblies)
     {
         var problems = new List<string>();
         var declarations = new Dictionary<string, CommandDeclaration>();
@@ -34,21 +32,7 @@ internal static partial class CommandDiscover
 
         if (problems.Count > 0) throw new AssemblyScanException(problems);
 
-        var discovered = BuildTree(declarations);
-        var roots = BuiltinCommands();
-        Merge(roots, discovered);
-        return new CommandCatalog(assemblies.Id, roots);
-    }
-
-    // 从当前运行的 aix 程序集构建内置命令树。
-    private static Dictionary<string, CommandInfo> BuiltinCommands()
-    {
-        var commands = new Dictionary<string, CommandDeclaration>();
-        foreach (var type in typeof(Aix).Assembly.GetTypes())
-            if (Resolve(type) is { } cmd)
-                commands.Add(cmd.Classname, cmd);
-
-        return BuildTree(commands);
+        return BuildTree(declarations);
     }
 
     // 按类全名收集命令声明，并记录各类型的扫描错误。

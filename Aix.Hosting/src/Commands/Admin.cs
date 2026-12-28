@@ -22,14 +22,14 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
     [Action("list available admin commands")]
     public int List()
     {
-        ListChildren(CommandContext.Commands["admin"], "");
+        ListChildren(Cmd.Commands.Get("admin"), "");
         return Ok;
     }
 
     // 按层级输出指定命令下的所有子命令及其操作。
-    private void ListChildren(CommandInfo parent, string prefix)
+    private void ListChildren(CommandTree commands, string prefix)
     {
-        foreach (var child in parent.Children)
+        foreach (var child in commands)
         {
             var path = prefix + child.Name;
             foreach (var action in child.Actions)
@@ -38,7 +38,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
                 WriteLine(action.Desc.Length == 0 ? name : $"{name}  {action.Desc}");
             }
 
-            ListChildren(child, path + " ");
+            ListChildren(child.Children, path + " ");
         }
     }
 

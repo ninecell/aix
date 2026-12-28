@@ -1,5 +1,4 @@
 ﻿using Aix.Alc;
-using Aix.Cmd;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Orchestration;
 using Aix.Logging;
@@ -30,11 +29,11 @@ internal partial class Booter
     private string NodeName { get; }
 
     // 启动节点并等待停服，正常退出时返回 0。
-    internal async Task<int> Run(CommandCatalog commands)
+    internal async Task<int> Run()
     {
         // 启动期间也可能收到停止信号，等服务启动完毕后再处理。
         using var gate = new StopGate();
-        var services = Prepare(commands);
+        var services = Prepare();
         try
         {
             return await RunServices(gate, services);
@@ -46,9 +45,9 @@ internal partial class Booter
     }
 
     // 从进程当前版本编排服务。同步完成准备，避免等待停服时一直引用初始装载计划。
-    private List<ServiceEntry> Prepare(CommandCatalog commands)
+    private List<ServiceEntry> Prepare()
     {
-        var plan = NodeOrchestrator.Scan(Basedir, Assemblies.Current, commands);
+        var plan = NodeOrchestrator.Scan(Basedir, Assemblies.Current);
         var services = StartOrchestration(plan);
         ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
         plan.Assemblies.Start();
