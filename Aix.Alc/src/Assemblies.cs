@@ -65,7 +65,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     }
 
     // 读取指定文件中的程序集信息，创建 Assemblies 实例。
-    // 注意：请传入托管程序集的绝对路径。同一路径只读取一次。
+    // 注意：同一路径只读取一次。
     public static Assemblies FromFiles(IEnumerable<string> files)
     {
         return new Assemblies(ReadFiles(files));
@@ -95,7 +95,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     {
         var meta = Find(assemblyName);
         var plan = AssemblyPlan.FromSnapshot(this, [meta.Dll], shared);
-        if (!plan.IsPrivate(assemblyName)) throw new FileLoadException($"Entry must be a private assembly: {assemblyName}");
+        if (!plan.IsPrivate(assemblyName))
+            throw new FileLoadException($"Entry must be a private assembly: {assemblyName}");
         return plan.CreateContext(contextName);
     }
 
