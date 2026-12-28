@@ -103,7 +103,7 @@ public sealed class ServiceActorTests
             var change = main.Request(new ReloadRequest(baseline, baseline with { }, tx), Timeout);
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             var candidate = Assert.Single(ContextRegistry.List(), c =>
-                c.Owner == $"{Kind}:main" && c.State == ContextState.Candidate);
+                c.Name == $"{Kind}:main" && c.State == ContextState.Candidate);
 
             ServiceRegistry.RegisterDescriptors(new Dictionary<string, ServiceDescriptor>
             {
@@ -117,7 +117,7 @@ public sealed class ServiceActorTests
             Assert.Contains("definition changed", error.Message);
             Assert.Same(replacement, ServiceRegistry.GetDefinition(Kind));
             var active = Assert.Single(ContextRegistry.List(), c =>
-                c.Owner == candidate.Owner && c.State == ContextState.Active);
+                c.Name == candidate.Name && c.State == ContextState.Active);
             Assert.Equal(candidate.ReplacesId, active.Id);
             Assert.NotEqual(ContextState.Candidate, ContextRegistry.GetInfo(candidate.Id)?.State);
             Assert.True((await main.Request(new InitRequest(), Timeout))?.Ok);

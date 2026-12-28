@@ -20,7 +20,7 @@ public sealed class RetirementTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, WeakReference[] References) LoadDuringUnload()
     {
-        using var context = ContextRegistry.CreateTemporary("late-cleanup", AssemblyPlan.FromFiles([Samples.A, Samples.B]));
+        using var context = AssemblyPlan.FromFiles([Samples.A, Samples.B]).CreateContext("late-cleanup");
         var root = context.Require("SampleA");
         var loader = context.LoadContext;
         var type = root.GetType("SampleA.Alpha", true)!;
@@ -66,9 +66,9 @@ public sealed class RetirementTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Child, long Source, WeakReference[] References) FailOnLastAccess(Action laterCallback)
     {
-        var source = ContextRegistry.CreateShared("retry", AssemblyPlan.FromFiles([Samples.B]));
+        var source = AssemblyPlan.FromFiles([Samples.B]).CreateContext("retry");
         var shared = source.Require("SampleB");
-        var child = ContextRegistry.CreateTemporary("retry-child", AssemblyPlan.FromFiles([Samples.A], shared));
+        var child = AssemblyPlan.FromFiles([Samples.A], [shared], provider: shared).CreateContext("retry-child");
         var root = child.Require("SampleA");
         var loader = child.LoadContext;
         loader.Unloading += _ => throw new InvalidOperationException("unload callback failed");
@@ -78,6 +78,23 @@ public sealed class RetirementTests
         child.Dispose();
         Assert.Throws<InvalidOperationException>(access.Dispose);
         return (child.Id, source.Id, [new(loader, true), new(root, true), new(shared, true)]);
+    }
+
+    [Fact]
+    public void 创建者可以在卸载回调失败后再次释放()
+    {
+        var assemblies = Assemblies.FromFiles([Samples.C]);
+        using var context = assemblies.CreateContext("retry", "SampleC");
+        var loader = AssemblyLoadContext.GetLoadContext(context.Require("SampleC"));
+        Assert.NotNull(loader);
+        loader.Unloading += _ => throw new InvalidOperationException("cleanup failed");
+        Assert.Throws<InvalidOperationException>(context.Dispose);
+        Assert.Equal(ContextState.UnloadFailed, Info(context.Id).State);
+        context.Dispose();
+        context.Dispose();
+        Assert.Equal(ContextState.Unloading, Info(context.Id).State);
+        Assert.Contains("cleanup failed", Info(context.Id).UnloadError);
+        GC.KeepAlive(loader);
     }
 
     [Theory]
@@ -93,7 +110,7 @@ public sealed class RetirementTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, WeakReference[] References) UnloadDirectly(bool throws)
     {
-        using var context = ContextRegistry.CreateTemporary("direct", AssemblyPlan.FromFiles([Samples.C]));
+        using var context = AssemblyPlan.FromFiles([Samples.C]).CreateContext("direct");
         var assembly = context.Require("SampleC");
         var loader = AssemblyLoadContext.GetLoadContext(assembly)!;
         if (throws)
@@ -108,6 +125,26 @@ public sealed class RetirementTests
         context.Dispose();
         Assert.Equal(ContextState.Unloading, Info(context.Id).State);
         return (context.Id, [new(loader, true), new(assembly, true)]);
+    }
+
+    [Fact]
+    public void 持有已释放的环境对象不影响加载器和私有程序集回收()
+    {
+        var context = AssemblyPlan.FromFiles([Samples.A, Samples.B]).CreateContext("released");
+        var references = LoadAndRelease(context);
+        AssertCollected(context.Id, references);
+        GC.KeepAlive(context);
+    }
+
+    // 只让环境对象和弱引用离开此调用栈，避免测试自身保留加载器或程序集。
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] LoadAndRelease(AssemblyContext context)
+    {
+        using (context)
+        {
+            return [new(context.LoadContext, true), new(context.Require("SampleA"), true),
+                new(context.Require("SampleB"), true)];
+        }
     }
 
     [Theory]
@@ -138,7 +175,7 @@ public sealed class RetirementTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (long Id, object Holder, WeakReference[] References) Retire(bool holdLoader)
     {
-        using var context = ContextRegistry.CreateTemporary("held", AssemblyPlan.FromFiles([Samples.A, Samples.B]));
+        using var context = AssemblyPlan.FromFiles([Samples.A, Samples.B]).CreateContext("held");
         var root = context.Require("SampleA");
         var dependency = context.Require("SampleB");
         var loader = context.LoadContext;
@@ -151,9 +188,10 @@ public sealed class RetirementTests
     public void 显式请求私有或共享程序集时冷暖缓存都校验令牌(bool shared)
     {
         var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var source = ContextRegistry.CreateShared("identity", plan);
-        using var child = ContextRegistry.CreateTemporary("identity-child",
-            shared ? AssemblyPlan.FromFiles([], source.Require("SampleC")) : plan);
+        using var source = plan.CreateContext("identity");
+        var contract = source.Require("SampleC");
+        var selected = shared ? AssemblyPlan.FromFiles([], [contract], provider: contract) : plan;
+        using var child = selected.CreateContext("identity-child");
         var mismatch = new AssemblyName("SampleC, PublicKeyToken=1122334455667788");
         Assert.Throws<FileLoadException>(() => child.LoadFromAssemblyName(mismatch));
         var valid = child.LoadFromAssemblyName(new AssemblyName("SampleC"));
@@ -162,34 +200,33 @@ public sealed class RetirementTests
     }
 
     [Fact]
-    public void 同一所有者只有一份现役_取消不改现役_确认后旧子环境仍按原来源延迟加载()
+    public void 取消不改现役_替换后旧借用仍按原来源延迟加载()
     {
         var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var active = ContextRegistry.CreateShared("versions", plan);
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.CreateShared("versions", plan, 2));
+        using var active = plan.CreateContext("versions", instanceId: 1, generation: 1);
         var nextPlan = AssemblyPlan.FromFiles([Samples.Cv2]);
-        using var cancelled = ContextRegistry.CreateSharedCandidate(active.Id, nextPlan, 2);
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.CreateSharedCandidate(active.Id, nextPlan, 3));
-        ContextRegistry.CancelShared(cancelled.Id);
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.PromoteShared(cancelled.Id));
+        using var cancelled = nextPlan.CreateCandidate(active, 2);
+        cancelled.Dispose();
+        Assert.Throws<InvalidOperationException>(() => cancelled.Replace(active));
         Assert.Equal(ContextState.Active, Info(active.Id).State);
 
         var oldAssembly = active.Require("SampleC");
-        var oldPlan = AssemblyPlan.FromFiles([], oldAssembly);
-        using var old = ContextRegistry.CreateService("old", 1, 1, oldPlan);
-        using var candidate = ContextRegistry.CreateSharedCandidate(active.Id, nextPlan, 2);
+        var oldPlan = AssemblyPlan.FromFiles([], [oldAssembly], provider: oldAssembly);
+        using var old = oldPlan.CreateContext("old");
+        using var candidate = nextPlan.CreateCandidate(active, 3);
         var nextAssembly = candidate.Require("SampleC");
-        using var next = ContextRegistry.CreateTemporary("next", AssemblyPlan.FromFiles([], nextAssembly));
         Assert.Equal(ContextState.Candidate, Info(candidate.Id).State);
         Assert.Equal(active.Id, Info(candidate.Id).ReplacesId);
         Assert.Equal(active.Id, Info(old.Id).SharedId);
-        Assert.Equal(candidate.Id, Info(next.Id).SharedId);
-        Assert.Same(nextAssembly, next.LoadFromAssemblyName(new AssemblyName("SampleC")));
-        ContextRegistry.PromoteShared(candidate.Id);
+        Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([], [nextAssembly], provider: nextAssembly));
+        candidate.Replace(active);
         Assert.Equal(ContextState.Active, Info(candidate.Id).State);
         Assert.Equal(ContextState.Retiring, Info(active.Id).State);
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.CancelShared(candidate.Id));
-        Assert.Throws<ObjectDisposedException>(() => ContextRegistry.CreateTemporary("stale", oldPlan));
+        Assert.Throws<ObjectDisposedException>(() => oldPlan.CreateContext("stale"));
+        active.Dispose();
+        using var next = AssemblyPlan.FromFiles([], [nextAssembly], provider: nextAssembly).CreateContext("next");
+        Assert.Equal(candidate.Id, Info(next.Id).SharedId);
+        Assert.Same(nextAssembly, next.Require("SampleC"));
         Assert.Same(oldAssembly, old.LoadFromAssemblyName(new AssemblyName("SampleC")));
         Assert.Contains(Info(old.Id).Assemblies, a => a.Name == "SampleC" && a.SourceId == active.Id);
         old.Dispose();
@@ -201,13 +238,14 @@ public sealed class RetirementTests
     public void 旧代卸载失败不撤销已确认的切换()
     {
         var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var previous = ContextRegistry.CreateShared("switch", plan);
-        using var next = ContextRegistry.CreateSharedCandidate(previous.Id, plan, 2);
+        using var previous = plan.CreateContext("switch");
+        using var next = plan.CreateCandidate(previous, 2);
         previous.LoadContext.Unloading += _ => throw new InvalidOperationException("cleanup failed");
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.PromoteShared(next.Id));
+        next.Replace(previous);
+        Assert.Equal(ContextState.Retiring, Info(previous.Id).State);
+        Assert.Throws<InvalidOperationException>(previous.Dispose);
         Assert.Equal(ContextState.UnloadFailed, Info(previous.Id).State);
         Assert.Equal(ContextState.Active, Info(next.Id).State);
-        Assert.Throws<InvalidOperationException>(() => ContextRegistry.CreateShared("switch", plan));
         ContextRegistry.RetryUnload(previous.Id);
         Assert.Equal(ContextState.Active, Info(next.Id).State);
     }

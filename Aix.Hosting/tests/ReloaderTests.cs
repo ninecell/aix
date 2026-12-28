@@ -56,7 +56,7 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
 
     // 查找指定示例单例当前使用的唯一活动加载上下文。
     private static ContextInfo Active(string kind) =>
-        Assert.Single(BootNode.RunningSamples(), c => c.Owner == $"{kind}:main");
+        Assert.Single(BootNode.RunningSamples(), c => c.Name == $"{kind}:main");
 
     // 检查准备阶段能否拒绝不支持的服务、改动过的依赖关系和无关文件。
     private void RejectInvalidCandidates()

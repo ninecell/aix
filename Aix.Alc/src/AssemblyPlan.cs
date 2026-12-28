@@ -24,18 +24,23 @@ internal sealed class AssemblyPlan
     private sealed record SharedSource(AssemblyName Name, long Id, Guid Mvid, Metadata? Image);
 
     // 根据已加载的共享程序集创建计划，并检查提供方是否允许共享。
-    private AssemblyPlan(IEnumerable<Assembly> shared, Assemblies? assemblies = null)
+    private AssemblyPlan(IEnumerable<Assembly> shared, Assemblies? assemblies, Assembly? provider)
     {
+        var allowed = provider is null ? AssemblyLoadContext.Default : AssemblyLoadContext.GetLoadContext(provider);
         foreach (var assembly in shared)
         {
             var identity = assembly.GetName();
             var name = identity.Name!;
             var source = AssemblyLoadContext.GetLoadContext(assembly);
-            if (source != AssemblyLoadContext.Default && source is not AssemblyContext.Loader { Owner.Kind: ContextKind.Shared })
-                throw new FileLoadException($"Cannot share a private assembly: {name}");
+            if (source != AssemblyLoadContext.Default)
+            {
+                if (source != allowed || source is not AssemblyContext.Loader loader)
+                    throw new FileLoadException($"Cannot share a private assembly: {name}");
+                loader.Owner.CheckSource(assembly);
+            }
             if (IsDefault(name) && source != AssemblyLoadContext.Default)
                 throw new FileLoadException($"Reserved assembly: {name}");
-            var id = source is AssemblyContext.Loader loader ? loader.Owner.Id : ContextRegistry.DefaultId;
+            var id = source is AssemblyContext.Loader origin ? origin.Owner.Id : ContextRegistry.DefaultId;
             var image = assemblies?.Get(name);
             var binding = new SharedSource(identity, id, assembly.ManifestModule.ModuleVersionId, image);
             if (!_shared.TryAdd(name, binding) && _shared[name].Id != id)
@@ -50,14 +55,28 @@ internal sealed class AssemblyPlan
         _contracts = contracts;
     }
 
-    // 按此计划创建一个独立的装载环境。
-    internal AssemblyContext CreateContext(string name) => ContextRegistry.CreateTemporary(name, this);
+    // 创建独立环境，实例编号和代次仅用于标识创建者管理的同一系列环境。
+    internal AssemblyContext CreateContext(string contextName, long instanceId = 0, long generation = 0) =>
+        ContextRegistry.Create(this, contextName, (instanceId, generation));
+
+    // 为指定环境准备下一代。只有现役环境可以被替换。
+    internal AssemblyContext CreateCandidate(AssemblyContext previous, long generation)
+    {
+        var active = previous.Info;
+        if (active.State != ContextState.Active || generation <= active.Generation)
+            throw new InvalidOperationException($"Invalid context generation: {active.Id} -> {generation}");
+        return ContextRegistry.Create(this, active.Name, (active.InstanceId, generation), active.Id);
+    }
 
     // 读取指定文件，创建并校验装载计划。
     // 注意：必须列出入口所需的全部私有依赖。
-    public static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared)
+    internal static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared) =>
+        FromFiles(files, shared, provider: null);
+
+    // 从指定文件建立计划，允许复用 provider 所在环境中明确列出的契约。
+    internal static AssemblyPlan FromFiles(IEnumerable<string> files, IEnumerable<Assembly> shared, Assembly? provider)
     {
-        var plan = new AssemblyPlan(shared);
+        var plan = new AssemblyPlan(shared, null, provider);
         foreach (var file in files)
         {
             var path = Path.GetFullPath(file);
@@ -74,9 +93,14 @@ internal sealed class AssemblyPlan
 
     // 从指定的程序集集合中选取入口及其下行依赖，生成装载计划。
     // 说明：共享程序集的依赖由提供方负责，不再复制到当前计划中。
-    public static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files, params Assembly[] shared)
+    internal static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files, params Assembly[] shared) =>
+        FromSnapshot(assemblies, files, shared, provider: null);
+
+    // 从集合中建立计划。除默认环境外，只接受来自指定提供方的契约。
+    internal static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files,
+        IEnumerable<Assembly> shared, Assembly? provider)
     {
-        var plan = new AssemblyPlan(shared, assemblies);
+        var plan = new AssemblyPlan(shared, assemblies, provider);
         plan.SelectDependencies(assemblies, files);
         return plan;
     }

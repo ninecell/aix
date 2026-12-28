@@ -33,7 +33,7 @@ public partial class AixTests
                 error = await Assert.ThrowsAsync<Exception>(() => Cmd.Runtime.CommandRunner.Execute(ctx, scope.Resolve));
             Assert.Contains("command class 'Missing.Server' not found", error.Message);
             var context = ExecutedContext(before, name);
-            Assert.Equal(ContextKind.Temporary, context.Kind);
+            Assert.True(context.IsCollectible);
         }
         finally
         {
@@ -52,8 +52,8 @@ public partial class AixTests
         if (fail) Assert.Contains("launch failed", error);
         else Assert.Empty(error);
         var context = ExecutedContext(before, "SampleHot");
-        Assert.Equal(ContextKind.Temporary, context.Kind);
-        Assert.Equal("hot-demo", context.Owner);
+        Assert.True(context.IsCollectible);
+        Assert.Equal("hot-demo", context.Name);
     }
 
     [Theory]

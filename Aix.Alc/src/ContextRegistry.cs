@@ -15,7 +15,7 @@ internal static class ContextRegistry
     // 最近分配的环境编号。
     private static long _lastId = DefaultId;
 
-    // 保护环境登记、角色变更和版本切换的锁。
+    // 保护环境登记、查询和版本切换的锁。
     internal static readonly Lock Gate = new();
 
     // 仍在管理的装载环境，包括尚未完成卸载的环境。
@@ -24,131 +24,16 @@ internal static class ContextRegistry
     // 已发起卸载的环境记录，用于查询最后状态和确认回收。
     private static readonly Dictionary<long, Retired> History = [];
 
-    // 为指定所有者创建共享环境，供其他环境复用其中的程序集。
-    public static AssemblyContext CreateShared(string owner, AssemblyPlan plan, long generation = 1)
+    // 按计划创建并登记独立环境。名称仅用于诊断，同名环境用编号区分。
+    internal static AssemblyContext Create(AssemblyPlan plan, string contextName,
+        (long InstanceId, long Generation) version, long? replacesId = null)
     {
-        lock (Gate)
-        {
-            CheckSharedOwner(owner);
-            return Create(ContextKind.Shared, owner, plan, 0, generation);
-        }
-    }
-
-    // 检查该所有者是否已有生效或待切换的共享环境。
-    private static void CheckSharedOwner(string owner)
-    {
-        if (Registered.Values.Any(c => c.Kind == ContextKind.Shared && c.Info.Owner == owner &&
-                                       c.Info.State is ContextState.Active or ContextState.Candidate))
-            throw new InvalidOperationException($"Shared context already registered: {owner}");
-    }
-
-    // 允许其他环境借用指定程序集所在的临时环境。
-    // 说明：不重新加载程序集，也不改变由谁负责释放环境。
-    internal static void MakeShared(Assembly assembly)
-    {
-        var source = AssemblyLoadContext.GetLoadContext(assembly);
-        if (source == AssemblyLoadContext.Default) return;
-        if (source is not AssemblyContext.Loader loader)
-            throw new InvalidOperationException($"Unregistered assembly context: {assembly.FullName}");
-
-        lock (Gate)
-        {
-            var context = loader.Owner;
-            if (Registered.GetValueOrDefault(context.Id) != context || context.Info.State != ContextState.Active)
-                throw new InvalidOperationException($"Context not active: {context.Id}");
-            if (context.Kind == ContextKind.Shared) return;
-            if (context.Kind != ContextKind.Temporary)
-                throw new InvalidOperationException($"Cannot share a {context.Kind} context: {context.Id}");
-
-            CheckSharedOwner(context.Info.Owner);
-            context.MakeShared();
-        }
-    }
-
-    // 为指定的共享环境创建候选版本，现有装载计划仍使用原版本。
-    public static AssemblyContext CreateSharedCandidate(long activeId, AssemblyPlan plan, long generation)
-    {
-        lock (Gate)
-        {
-            var active = Shared(activeId, ContextState.Active);
-            if (generation <= active.Info.Generation) throw new ArgumentOutOfRangeException(nameof(generation));
-            if (Registered.Values.Any(c => c.Info.ReplacesId == activeId && c.Info.State == ContextState.Candidate))
-                throw new InvalidOperationException($"Shared candidate already registered for context: {activeId}");
-            return Create(ContextKind.Shared, active.Info.Owner, plan, 0, generation, activeId);
-        }
-    }
-
-    // 启用候选共享环境，并让旧环境停止接受新借用。
-    // 注意：旧环境卸载失败不会撤销已经生效的切换。
-    public static void PromoteShared(long candidateId)
-    {
-        AssemblyContext previous;
-        lock (Gate)
-        {
-            var candidate = Shared(candidateId, ContextState.Candidate);
-            previous = Shared(candidate.Info.ReplacesId.GetValueOrDefault(), ContextState.Active);
-            previous.BeginRetirement();
-            candidate.Promote();
-        }
-
-        previous.Release();
-    }
-
-    // 取消候选共享环境，保留原来生效的版本。
-    public static void CancelShared(long candidateId)
-    {
-        AssemblyContext candidate;
-        lock (Gate)
-        {
-            candidate = Shared(candidateId, ContextState.Candidate);
-            candidate.BeginRetirement();
-        }
-
-        candidate.Release();
-    }
-
-    // 按编号查找共享环境，并确认其状态符合要求。
-    private static AssemblyContext Shared(long id, ContextState state)
-    {
-        if (Registered.TryGetValue(id, out var context) && context.Kind == ContextKind.Shared &&
-            context.Info.State == state)
-            return context;
-        throw new InvalidOperationException($"Expected a shared context in state {state}: {id}");
-    }
-
-    // 为一次独立操作创建临时装载环境。
-    public static AssemblyContext CreateTemporary(string owner, AssemblyPlan plan)
-    {
-        return Create(ContextKind.Temporary, owner, plan, 0, 0);
-    }
-
-    // 为指定服务实例创建一个独立的装载环境。
-    public static AssemblyContext CreateService(string owner, long instanceId, long generation, AssemblyPlan plan)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instanceId);
-        return Create(ContextKind.Service, owner, plan, instanceId, generation);
-    }
-
-    // 为同一个服务实例创建下一代的候选环境。
-    internal static AssemblyContext CreateServiceCandidate(AssemblyContext previous, long generation, AssemblyPlan plan)
-    {
-        var active = previous.Info;
-        if (active.Kind != ContextKind.Service || active.State != ContextState.Active ||
-            generation <= active.Generation)
-            throw new InvalidOperationException($"Invalid service generation: {active.Id} -> {generation}");
-        return Create(ContextKind.Service, active.Owner, plan, active.InstanceId, generation, active.Id);
-    }
-
-    // 创建并登记装载环境，为它分配唯一编号。
-    private static AssemblyContext Create(ContextKind kind, string owner, AssemblyPlan plan, long instanceId,
-        long generation, long? replacesId = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ArgumentNullException.ThrowIfNull(plan);
-        if (kind != ContextKind.Temporary) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(generation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contextName);
+        ArgumentOutOfRangeException.ThrowIfNegative(version.InstanceId);
+        ArgumentOutOfRangeException.ThrowIfNegative(version.Generation);
         var id = Interlocked.Increment(ref _lastId);
         var state = replacesId.HasValue ? ContextState.Candidate : ContextState.Active;
-        var info = new ContextInfo(id, kind, owner, instanceId, generation, state, true, 0, [])
+        var info = new ContextInfo(id, contextName, version.InstanceId, version.Generation, state, true, 0, [])
             { ReplacesId = replacesId };
         var context = new AssemblyContext(info, plan);
         lock (Gate)
@@ -169,7 +54,7 @@ internal static class ContextRegistry
             context = Registered.GetValueOrDefault(id) ?? throw new InvalidOperationException($"Unknown context: {id}");
         }
 
-        if (context.BeginRetirement(true)) context.Release();
+        context.RetryUnload();
     }
 
     // 按编号借用装载环境，返回访问凭证。
@@ -193,7 +78,7 @@ internal static class ContextRegistry
         {
             TrimHistory();
             result = [.. History.Values.Select(r => r.Info)];
-            // 角色转换和版本切换也使用这把锁，避免一次查询同时看到切换前后的状态。
+            // 版本切换也使用这把锁，避免一次查询同时看到切换前后的状态。
             result.AddRange(Registered.Values.Select(c => c.Snapshot()));
         }
 
@@ -236,7 +121,7 @@ internal static class ContextRegistry
     private static ContextInfo DefaultInfo()
     {
         var context = AssemblyLoadContext.Default;
-        return new ContextInfo(DefaultId, ContextKind.Default, "process", 0, 0, ContextState.Active, false, 0,
+        return new ContextInfo(DefaultId, "Default", 0, 0, ContextState.Active, false, 0,
             context.Assemblies.Select(a => Describe(a, context)).ToArray());
     }
 

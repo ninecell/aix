@@ -27,15 +27,14 @@ internal sealed partial class ServiceRuntime : IDisposable
     // 标识当前版本所在的程序集加载上下文。
     internal long ContextId => _context.Id;
 
-    // 表示当前加载上下文是否已被新版本替换。
-    private bool _replaced;
-
     // 按已发布的服务定义创建运行环境和初始服务对象。
     internal static ServiceRuntime Create(ServiceDefinition definition, IServiceContext context,
         long instanceId, long generation)
     {
         var id = context.Identity;
-        var alc = ContextRegistry.CreateService($"{id.Kind}:{id.Uid}", instanceId, generation, definition.Plan);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instanceId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(generation);
+        var alc = definition.Plan.CreateContext($"{id.Kind}:{id.Uid}", instanceId, generation);
         return Load(definition.Descriptor, context, alc, null);
     }
 
@@ -43,15 +42,14 @@ internal sealed partial class ServiceRuntime : IDisposable
     internal ServiceRuntime Prepare(ServiceDefinition definition, IServiceContext context, long generation)
     {
         var previous = Service;
-        var alc = ContextRegistry.CreateServiceCandidate(_context, generation, definition.Plan);
+        var alc = definition.Plan.CreateCandidate(_context, generation);
         return Load(definition.Descriptor, context, alc, previous);
     }
 
-    // 将本版本的加载上下文设为当前版本，并标记被替换的旧版本。
+    // 提交候选版本，停止旧环境的新访问。旧环境在提交锁外释放。
     internal void Replace(ServiceRuntime previous)
     {
-        _context.ReplaceService(previous._context);
-        previous._replaced = true;
+        _context.Replace(previous._context);
     }
 
     // 加载并校验服务实现，创建或迁移服务对象，设置上下文并检查配置。
@@ -97,8 +95,6 @@ internal sealed partial class ServiceRuntime : IDisposable
         if (_service is null) return;
         _handlers.Clear();
         _service = null;
-        // 切换时已标记旧上下文待卸载。此处结束切换期间的访问，让卸载回调在提交锁外执行。
-        if (_replaced) _context.Release();
-        else _context.Dispose();
+        _context.Dispose();
     }
 }

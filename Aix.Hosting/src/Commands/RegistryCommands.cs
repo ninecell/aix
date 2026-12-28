@@ -85,8 +85,10 @@ internal static class RegistryDisplay
 
     // 将加载上下文的状态、归属和共享关系整理成一行文本。
     internal static string Context(ContextInfo context) =>
-        $"id={context.Id} {context.Kind} {context.State} owner={context.Owner} instance={context.InstanceId} " +
-        $"generation={context.Generation} collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
+        $"id={context.Id} {context.Name} {context.State} " +
+        (context.InstanceId == 0 ? "" : $"instance={context.InstanceId} ") +
+        (context.Generation == 0 ? "" : $"generation={context.Generation} ") +
+        $"collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
         $"assemblies={context.Assemblies.Count}" +
         (context.SharedIds.Count == 0 ? "" : $" shared={string.Join(',', context.SharedIds)}") +
         (context.ReplacesId is { } id ? $" replaces={id}" : "") +

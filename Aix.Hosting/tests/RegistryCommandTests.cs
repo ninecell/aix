@@ -16,7 +16,7 @@ public class RegistryCommandTests
     [Fact]
     public void 查询默认上下文_按编号查看程序集_按名称只显示匹配项()
     {
-        var context = Assert.Single(ContextRegistry.List(), c => c.Kind == ContextKind.Default);
+        var context = Assert.Single(ContextRegistry.List(), c => c.Id == ContextRegistry.DefaultId);
         var assembly = Assert.Single(context.Assemblies, a => a.Name == "Aix.Alc");
         using var output = new StringWriter();
         using var error = new StringWriter();
@@ -39,7 +39,7 @@ public class RegistryCommandTests
     [Fact]
     public void 诊断保留共享来源_替换目标和卸载失败原因()
     {
-        var context = new ContextInfo(8, ContextKind.Shared, "node", 0, 2, ContextState.UnloadFailed, true, 0, [])
+        var context = new ContextInfo(8, "node", 0, 2, ContextState.UnloadFailed, true, 0, [])
         {
             SharedIds = [2, 3], ReplacesId = 6, UnloadError = "callback failed"
         };

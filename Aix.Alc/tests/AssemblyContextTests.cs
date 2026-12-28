@@ -45,7 +45,7 @@ public class AssemblyContextTests
         Assert.False(registry.IsAlive);
         Assert.False(unused.IsAlive);
         Assert.True(dependency.IsAlive);
-        using var context = ContextRegistry.CreateTemporary("entry", plan);
+        using var context = plan.CreateContext("entry");
         Assert.Equal("alpha-beta", InvokeUseBeta(context.Require("SampleA")));
     }
 
@@ -61,7 +61,7 @@ public class AssemblyContextTests
     [Fact]
     public void 显式装载_不返回原始加载器缓存的另一版或未声明的程序集()
     {
-        using var context = ContextRegistry.CreateTemporary("cache", AssemblyPlan.FromFiles([Samples.B, Samples.C]));
+        using var context = AssemblyPlan.FromFiles([Samples.B, Samples.C]).CreateContext("cache");
         var loader = AssemblyLoadContext.GetLoadContext(context.Require("SampleB"))!;
         var other = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.Cv2));
         Assert.Equal(AssemblyName.GetAssemblyName(Samples.C).FullName, other.FullName);
@@ -77,9 +77,9 @@ public class AssemblyContextTests
     [Fact]
     public void 显式装载_同一份共享文件装入私有环境也不能代替计划来源()
     {
-        using var source = ContextRegistry.CreateShared("cache-source", AssemblyPlan.FromFiles([Samples.C]));
+        using var source = AssemblyPlan.FromFiles([Samples.C]).CreateContext("cache-source");
         var shared = source.Require("SampleC");
-        using var context = ContextRegistry.CreateTemporary("cache-child", AssemblyPlan.FromFiles([Samples.B], shared));
+        using var context = AssemblyPlan.FromFiles([Samples.B], [shared], provider: shared).CreateContext("cache-child");
         var loader = AssemblyLoadContext.GetLoadContext(context.Require("SampleB"))!;
         var copy = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
         Assert.Equal(shared.ManifestModule.ModuleVersionId, copy.ManifestModule.ModuleVersionId);
@@ -97,17 +97,17 @@ public class AssemblyContextTests
             var assemblies = Assemblies.Scan([dir.FullName]);
             File.Delete(file);
 
-            using var source = ContextRegistry.CreateShared("source", AssemblyPlan.FromSnapshot(assemblies, [file]));
+            using var source = AssemblyPlan.FromSnapshot(assemblies, [file]).CreateContext("source");
             var shared = source.RequireFile(file);
-            var plan = AssemblyPlan.FromSnapshot(assemblies, [file], shared);
+            var plan = AssemblyPlan.FromSnapshot(assemblies, [file], [shared], provider: shared);
             Assert.False(plan.IsPrivate("SampleC"));
-            using var child = ContextRegistry.CreateTemporary("child", plan);
+            using var child = plan.CreateContext("child");
             Assert.Same(shared, child.LoadFromAssemblyName(shared.GetName()));
 
-            using var other = ContextRegistry.CreateShared("other", AssemblyPlan.FromFiles([Samples.Cv2]));
+            using var other = AssemblyPlan.FromFiles([Samples.Cv2]).CreateContext("other");
             var replacement = other.Require("SampleC");
             Assert.Equal(shared.FullName, replacement.FullName);
-            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(assemblies, [file], replacement));
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(assemblies, [file], [replacement], provider: replacement));
         }
         finally { dir.Delete(true); }
     }
@@ -118,7 +118,7 @@ public class AssemblyContextTests
         var e = Assert.Throws<FileLoadException>(() =>
         {
             var plan = AssemblyPlan.FromFiles([Samples.A]);
-            using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), plan);
+            using var context = plan.CreateContext(nameof(AssemblyContextTests));
         });
         Assert.Contains("SampleB", e.Message);
     }
@@ -129,7 +129,7 @@ public class AssemblyContextTests
         // 即使集合中有平台程序集，也必须由运行时检查请求的版本。
         var registry = Assemblies.FromFiles([Defaults.FrameworkFile("System.Net.Ping")!, Samples.C]);
         var plan = AssemblyPlan.FromSnapshot(registry, [Samples.C]);
-        using var context = ContextRegistry.CreateTemporary(nameof(AssemblyContextTests), plan);
+        using var context = plan.CreateContext(nameof(AssemblyContextTests));
 
         Assert.Throws<FileNotFoundException>(() =>
             context.LoadFromAssemblyName(new AssemblyName("System.Net.Ping, Version=99.0.0.0")));

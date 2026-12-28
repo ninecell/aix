@@ -8,13 +8,15 @@ namespace Aix.Alc;
 public sealed class AssemblyContext : IDisposable
 {
     // 保护环境状态、访问计数和已解析的依赖记录。
-    private readonly Lock _gate;
-    // 当前环境的角色、版本和生命周期状态。
+    private readonly Lock _gate = new();
+    // 当前环境的名称、代次和生命周期状态。
     internal ContextInfo Info
     {
         get => Volatile.Read(ref field);
         private set => Volatile.Write(ref field, value);
     }
+    // 仅这些由装载计划实际加载的实例可以提供给其他环境，不能直接信任加载器缓存。
+    private readonly HashSet<Assembly> _owned = new(ReferenceEqualityComparer.Instance);
     // 本环境已从其他环境取得的程序集及其来源。
     private readonly Dictionary<string, AssemblyInfo> _bindings = new(StringComparer.OrdinalIgnoreCase);
     // 本环境借用的共享环境，按来源编号查找。
@@ -25,22 +27,21 @@ public sealed class AssemblyContext : IDisposable
     private AssemblyPlan? _plan;
     // 尚未结束的访问次数，包括正在解析的依赖。
     private int _accesses;
+    // 创建者已经结束使用。切换时先停止接受新访问，提交锁释放后才由创建者调用 Dispose。
+    private bool _disposed;
     // 首次卸载失败的原因，重试成功后仍可查看。
     private string? _unloadFailure;
 
     // 按给定计划创建加载器，借用计划中指定的共享环境。
     internal AssemblyContext(ContextInfo info, AssemblyPlan plan)
     {
-        // 临时环境可能在启动时转为共享，必须从创建时就和登记表共用一把锁。
-        _gate = info.Kind == ContextKind.Service ? new Lock() : ContextRegistry.Gate;
         Info = info with { SharedIds = Array.AsReadOnly(plan.Sources.ToArray()) };
         _plan = plan;
         try
         {
             // 一个环境可能提供多个程序集，借用一次就能保证它在使用期间不会卸载。
             foreach (var id in Info.SharedIds) _sources.Add(id, ContextRegistry.Acquire(id));
-            // 加载器名称不能随角色变化，当前角色以登记表为准。
-            _loader = new Loader(this, $"{info.Owner}#{info.Id}");
+            _loader = new Loader(this, $"{info.Name}#{info.Id}");
             _loader.Unloading += OnUnloading;
         }
         catch
@@ -52,8 +53,8 @@ public sealed class AssemblyContext : IDisposable
 
     // 当前装载环境的唯一编号。
     public long Id => Info.Id;
-    // 当前环境的用途。
-    internal ContextKind Kind => Info.Kind;
+    // 创建时指定的环境名，供日志和诊断使用。
+    public string Name => Info.Name;
     // 返回当前环境的底层加载器。环境已释放时抛出异常。
     internal AssemblyLoadContext LoadContext => _loader ?? throw new ObjectDisposedException(nameof(AssemblyContext));
 
@@ -88,6 +89,18 @@ public sealed class AssemblyContext : IDisposable
         return access.Get(name);
     }
 
+    // 核对指定契约确实是本环境按计划加载的私有程序集。
+    // 说明：创建借用环境时会再次检查来源并取得访问凭证。
+    internal void CheckSource(Assembly assembly)
+    {
+        using var access = ContextRegistry.Acquire(Id);
+        lock (_gate)
+        {
+            if (Info.State != ContextState.Active || !_owned.Contains(assembly))
+                throw new FileLoadException($"Invalid assembly source: {assembly.FullName}");
+        }
+    }
+
     // 将 .NET 的程序集加载请求交给所属环境处理。
     internal sealed class Loader(AssemblyContext owner, string name) : AssemblyLoadContext(name, true)
     {
@@ -112,7 +125,11 @@ public sealed class AssemblyContext : IDisposable
         {
             var assembly = plan.Load(LoadContext, name, _sources);
             var source = AssemblyLoadContext.GetLoadContext(assembly);
-            if (source != _loader)
+            if (source == _loader)
+            {
+                lock (_gate) _owned.Add(assembly);
+            }
+            else
             {
                 var binding = ContextRegistry.Describe(assembly, source);
                 lock (_gate) _bindings[binding.Name] = binding;
@@ -169,7 +186,7 @@ public sealed class AssemblyContext : IDisposable
         lock (_gate)
         {
             if (--_accesses != 0) return;
-            unload = Info.State == ContextState.Retiring;
+            unload = _disposed && Info.State == ContextState.Retiring;
             if (unload)
                 Info = Info with { State = ContextState.Unloading, UnloadError = _unloadFailure };
             else if (Info.State != ContextState.Unloading || _plan is not null)
@@ -212,6 +229,7 @@ public sealed class AssemblyContext : IDisposable
     private void Detach()
     {
         ContextRegistry.Detach(this);
+        _owned.Clear();
         _loader = null;
         ReleaseSources();
     }
@@ -229,48 +247,44 @@ public sealed class AssemblyContext : IDisposable
         if (errors is not null) throw new AggregateException(errors);
     }
 
-    // 将当前临时环境转为共享环境，保留原有加载器、依赖和访问计数。
-    // 注意：调用前须持有登记表的锁。
-    internal void MakeShared() => Info = Info with { Kind = ContextKind.Shared, Generation = 1 };
-
-    // 将候选环境标记为正在使用。
-    internal void Promote() => Info = Info with { State = ContextState.Active };
-
-    // 用当前候选环境接替同一服务实例的旧环境。
-    // 注意：这里只切换状态，旧环境的卸载回调要等提交完成、释放锁后再执行。
-    internal void ReplaceService(AssemblyContext previous)
+    // 将候选环境设为现役，停止旧环境的新访问。旧环境仍由创建者在提交后释放。
+    internal void Replace(AssemblyContext previous)
     {
         lock (ContextRegistry.Gate)
         lock (previous._gate)
         lock (_gate)
         {
-            if (Kind != ContextKind.Service || Info.State != ContextState.Candidate ||
-                Info.ReplacesId != previous.Id || previous.Info.State != ContextState.Active)
-                throw new InvalidOperationException($"Invalid service replacement: {previous.Id} -> {Id}");
-            previous.BeginRetirement();
-            Promote();
+            if (Info.State != ContextState.Candidate || Info.ReplacesId != previous.Id ||
+                previous.Info.State != ContextState.Active)
+                throw new InvalidOperationException($"Invalid replacement: {previous.Id} -> {Id}");
+            previous.Info = previous.Info with { State = ContextState.Retiring };
+            Info = Info with { State = ContextState.Active };
         }
     }
 
-    // 停止接受新访问，开始退役。已经在退役或卸载时返回 false。
-    // 注意：返回 true 时，调用者要在锁外调用 Release 继续清理。
-    internal bool BeginRetirement(bool retry = false)
+    // 重新发起上次失败的卸载。
+    internal void RetryUnload() => Retire(retry: true);
+
+    // 停止接受新访问，安排卸载当前环境。
+    // 注意：如果还有访问未结束，此方法直接返回，由最后一个访问者发起卸载。
+    public void Dispose() => Retire(retry: false);
+
+    // 创建者和借用者均已结束使用后，在锁外执行卸载回调。
+    private void Retire(bool retry)
     {
         lock (_gate)
         {
             if (retry && Info.State != ContextState.UnloadFailed)
                 throw new InvalidOperationException($"No failed unload to retry: {Id}");
-            if (Info.State is ContextState.Retiring or ContextState.Unloading) return false;
-            Info = Info with { State = ContextState.Retiring };
-            _accesses++;
-            return true;
+            if (_disposed && Info.State != ContextState.UnloadFailed) return;
+            _disposed = true;
+            if (_accesses != 0)
+            {
+                Info = Info with { State = ContextState.Retiring };
+                return;
+            }
+            Info = Info with { State = ContextState.Unloading, UnloadError = _unloadFailure };
         }
-    }
-
-    // 停止接受新访问，安排卸载当前环境。
-    // 注意：如果还有访问未结束，此方法直接返回，由最后一个访问者发起卸载。
-    public void Dispose()
-    {
-        if (BeginRetirement()) Release();
+        Unload();
     }
 }

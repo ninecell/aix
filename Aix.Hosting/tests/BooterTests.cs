@@ -109,12 +109,12 @@ public sealed class BootNode : IAsyncLifetime
         Assert.Empty(RunningSamples());
         Assert.Null(Serve.GetReference<ServiceManager>());
         Assert.Null(Serve.GetReference<AdminConsole>());
-        Assert.DoesNotContain(ContextRegistry.List(), c => c.Kind == ContextKind.Service && c.State == ContextState.Active);
+        Assert.DoesNotContain(ContextRegistry.List(), c => c.InstanceId > 0 && c.State == ContextState.Active);
     }
 
     // 按创建顺序返回仍在运行的示例服务的加载上下文。
     internal static ContextInfo[] RunningSamples() => ContextRegistry.FindByAssembly("SampleBoot")
-        .Where(c => c.Kind == ContextKind.Service && c.State == ContextState.Active)
+        .Where(c => c.InstanceId > 0 && c.State == ContextState.Active)
         .OrderBy(c => c.Id).ToArray();
 
     // 等待节点满足指定条件，约十秒后仍未满足则报错。
@@ -139,10 +139,10 @@ public class BooterTests
     {
         // 不同服务各有一份静态字段，必须通过加载上下文的创建顺序判断哪个服务先启动。
         var business = BootNode.RunningSamples();
-        Assert.Equal(["sample.Counter:main", "sample.Agent:main"], business.Select(c => c.Owner));
+        Assert.Equal(["sample.Counter:main", "sample.Agent:main"], business.Select(c => c.Name));
         Assert.All(business, c => Assert.Contains(c.Assemblies, a => a.Name == "SampleBoot" && a.SourceId == c.Id));
-        var framework = ContextRegistry.List().Where(c => c.Kind == ContextKind.Service && c.Owner.StartsWith("Aix."));
-        Assert.Equal(["Aix.AdminConsole:main", "Aix.ServiceManager:main"], framework.Select(c => c.Owner).Order());
+        var framework = ContextRegistry.List().Where(c => c.InstanceId > 0 && c.Name.StartsWith("Aix."));
+        Assert.Equal(["Aix.AdminConsole:main", "Aix.ServiceManager:main"], framework.Select(c => c.Name).Order());
     }
 
     [Theory]
@@ -199,6 +199,6 @@ public class BooterTests
                 AppContext.SetData("SampleBoot.RejectCleanup", null);
             }
         }
-        Assert.DoesNotContain(BootNode.RunningSamples(), c => c.Owner.StartsWith("sample.Cleanup:"));
+        Assert.DoesNotContain(BootNode.RunningSamples(), c => c.Name.StartsWith("sample.Cleanup:"));
     }
 }

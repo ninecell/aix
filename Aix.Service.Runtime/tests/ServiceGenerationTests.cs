@@ -32,7 +32,7 @@ public sealed class ServiceGenerationTests
 
     // 查找指定服务和版本唯一处于使用状态的加载上下文。
     private static ContextInfo Active(string kind, long generation) => Assert.Single(
-        ContextRegistry.FindByAssembly(AssemblyName), c => c.Owner == $"{kind}:main" &&
+        ContextRegistry.FindByAssembly(AssemblyName), c => c.Name == $"{kind}:main" &&
             c.Generation == generation && c.State == ContextState.Active);
 
     // 更新计数器时保留原调用方和服务引用，通过累计值判断状态是否保留、请求由哪个版本执行。

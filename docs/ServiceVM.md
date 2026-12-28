@@ -577,7 +577,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 
 ### 仍需确认的决定
 
-外部命令不再声明 `Host`，节点在需要提供共享类型时才转换当前环境。`BootingContext` 表示启动环境的名字，不是新类；即使环境可回收，旧 `Server.Start()` 和 `Booter.Run()` 的异步执行、访问凭证与借用关系未结束，框架本身仍不能完成回收。
+外部命令不声明 `Host`，节点直接指定需要复用的契约程序集及其来源，不改变提供方的角色或释放责任。启动环境由命令行程序创建，等 `server start` 返回后释放。即使环境可回收，旧 `Server.Start()` 和 `Booter.Run()` 的异步执行、访问凭证与借用关系未结束，框架本身仍不能完成回收。
 
 [审查与修复状态](ServiceVM-Plan.md#review-fixes) 按原问题编号记录已验证的修复与后续设计。不能因框架也引用某个库或公开方法签名中出现某个类型，就自动共享该库的静态状态。`InitRequest.Args` 仍允许任意对象，不能把私有业务消息的双向编码当成所有传参都安全。
 
@@ -718,7 +718,7 @@ Windows x64、.NET 10、Release。沿用 `54d3d42` 的 `Aix.Alc`、`Aix.Service`
 |---|---|
 | [ServiceActor](../Aix.Service.Runtime/src/ServiceActor.cs)、[ServiceRuntime](../Aix.Service.Runtime/src/ServiceRuntime.cs)、[处理表](../Aix.Service.Runtime/src/ServiceRuntime.Handler.cs) | 地址、邮箱和上下文属于 Actor，业务类型、实例、方法表随代替换。 |
 | [发现](../Aix.Service.Runtime/src/ServiceDiscovery.cs)、[服务登记](../Aix.Service.Runtime/src/ServiceRegistry.cs)、[工厂](../Aix.Service.Runtime/src/ServiceFactory.cs) | 区分纯数据描述、装载计划和实例引用；过期定义不能在提交后登记。 |
-| [程序集集合](../Aix.Alc/src/Assemblies.cs)、[命令执行](../Aix.Cli/src/Aix.cs)、[节点装载](../Aix.Hosting/src/Booting/NodeAssemblies.cs)、[计划](../Aix.Alc/src/AssemblyPlan.cs)、[上下文登记](../Aix.Alc/src/ContextRegistry.cs) | 区分 Default、Shared、Service 和 Temporary；只读元数据扫描不等于实际装载。 |
+| [程序集集合](../Aix.Alc/src/Assemblies.cs)、[命令执行](../Aix.Cli/src/Aix.cs)、[节点装载](../Aix.Hosting/src/Booting/NodeAssemblies.cs)、[计划](../Aix.Alc/src/AssemblyPlan.cs)、[上下文登记](../Aix.Alc/src/ContextRegistry.cs) | 按入口选择私有依赖，按程序集指定契约来源；装载环境不按用途分类。只读元数据扫描不等于实际装载。 |
 | [请求](../Aix.Service.Runtime/src/ServiceReference.Messaging.cs)、[回信](../Aix.Service.Runtime/src/ServiceContext.cs)、[生命周期消息](../Aix.Service/src/Messaging/Builtin.cs)、[优先消息](优先消息队列.md) | 私有业务消息、框架消息、初始化参数和回调走不同路径。 |
 | [服务生命周期](../Aix.Service/src/Service.Lifecycle.cs)、[迁移](../Aix.Service/src/Transfer.cs)、[迁移测试](../Aix.Service/tests/TransferTests.cs) | 按成员名迁移；声明类型相同的引用直接复用，注意取消污染及跨代引用。 |
 | [Actor 换代](../Aix.Service.Runtime/src/ServiceActor.Reloader.cs)、[协调](../Aix.Hosting/src/Reload/Reloader.cs)、[决定](../Aix.Service.Runtime/src/Reloading/Transaction.cs) | 单实例准备、提交和取消。查清可撤销边界及旧代清理结果。 |

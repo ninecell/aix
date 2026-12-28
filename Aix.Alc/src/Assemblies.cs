@@ -86,15 +86,17 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return TypeScanner.Scan(this, files, problems);
     }
 
-    // 为指定的入口程序集和它的依赖创建独立的装载环境。
-    // 说明：entry 是程序集简单名。需要复用已有的契约类型时，用 shared 指定它们所在的程序集。
-    // 注意：请用 using 管理返回的环境。
-    public AssemblyContext CreateContext(string name, string entry, params Assembly[] shared)
+    /// <summary>为入口程序集和它的依赖创建独立的装载环境。用完后请释放该环境。</summary>
+    /// <param name="contextName">用于诊断的环境名，例如 Agent:1001。允许重名，不是文件路径。</param>
+    /// <param name="assemblyName">入口程序集的简单名，例如 Game.Agent，不带目录和 .dll 后缀。</param>
+    /// <param name="shared">需要复用的默认环境中的契约程序集，例如 typeof(IPlugin).Assembly。</param>
+    /// <example><code>using var context = assemblies.CreateContext("Agent:1001", "Game.Agent");</code></example>
+    public AssemblyContext CreateContext(string contextName, string assemblyName, params Assembly[] shared)
     {
-        var root = Find(entry);
-        var plan = AssemblyPlan.FromSnapshot(this, [root.Dll], shared);
-        if (!plan.IsPrivate(entry)) throw new FileLoadException($"Entry must be a private assembly: {entry}");
-        return plan.CreateContext(name);
+        var meta = Find(assemblyName);
+        var plan = AssemblyPlan.FromSnapshot(this, [meta.Dll], shared);
+        if (!plan.IsPrivate(assemblyName)) throw new FileLoadException($"Entry must be a private assembly: {assemblyName}");
+        return plan.CreateContext(contextName);
     }
 
     // 按简单名获取程序集的元数据。找不到时抛出异常。

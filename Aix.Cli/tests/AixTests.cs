@@ -984,7 +984,7 @@ public partial class AixTests
 
     // 确认调用期间没有新建非默认加载上下文。
     private static void AssertNoNewContext(HashSet<long> before) =>
-        Assert.DoesNotContain(ContextRegistry.List(), c => c.Kind != ContextKind.Default && !before.Contains(c.Id));
+        Assert.DoesNotContain(ContextRegistry.List(), c => c.Id != ContextRegistry.DefaultId && !before.Contains(c.Id));
 
     [Fact]
     public async Task 运行_业务命令dll按需装载不进Default_异步动作结束释放临时环境()
@@ -996,8 +996,8 @@ public partial class AixTests
         Assert.Equal($"hot run{Environment.NewLine}", stdout);
 
         var context = ExecutedContext(before, "SampleHot");
-        Assert.Equal(ContextKind.Temporary, context.Kind);
-        Assert.Equal("hot-demo", context.Owner);
+        Assert.True(context.IsCollectible);
+        Assert.Equal("hot-demo", context.Name);
         Assert.DoesNotContain(AssemblyLoadContext.Default.Assemblies, a => a.GetName().Name == "SampleHot");
     }
 
@@ -1019,7 +1019,7 @@ public partial class AixTests
         Assert.Equal(Command.Invalid, code);
         Assert.Contains("unknown command 'missing'", error);
         var context = ExecutedContext(before, "SampleHot");
-        Assert.Equal(ContextKind.Temporary, context.Kind);
+        Assert.True(context.IsCollectible);
     }
 
     [Fact]

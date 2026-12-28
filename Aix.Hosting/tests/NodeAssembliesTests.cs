@@ -43,7 +43,7 @@ public sealed class NodeAssembliesTests
     }
 
     [Fact]
-    public void 节点准备装载计划时_临时环境原地转共享_内置服务借用同一份Hosting()
+    public void 节点只借用指定契约_内置服务与业务环境复用同一份Hosting()
     {
         // 测试进程已在默认上下文加载 Aix.Hosting，另加载一份才能区分节点实际使用的实例。
         var hosting = typeof(NodeAssemblies).Assembly;
@@ -51,7 +51,7 @@ public sealed class NodeAssembliesTests
         var plan = AssemblyPlan.FromFiles([hosting.Location], references);
         using var context = plan.CreateContext("server");
         var entry = context.RequireFile(hosting.Location);
-        Assert.Equal(ContextKind.Temporary, context.Kind);
+        var id = context.Id;
         Assert.NotSame(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(entry));
 
         // 同一程序集中的 NodeAssemblies 必有完整类型名，查找失败时会直接抛出异常。
@@ -62,17 +62,19 @@ public sealed class NodeAssembliesTests
         var commands = new Cmd.CommandCatalog(assemblies.Id, ImmutableDictionary<string, Cmd.CommandInfo>.Empty);
         var node = Activator.CreateInstance(type, BindingFlags.NonPublic | BindingFlags.Instance,
             null, [assemblies, commands, new HashSet<string> { file }], null);
-        Assert.Equal(ContextKind.Shared, context.Kind);
+        Assert.Equal(id, context.Id);
+        Assert.Equal("server", context.Name);
+        Assert.Equal(ContextState.Active, context.Info.State);
         // ForService 是已知的内部实例方法，刚创建的服务上下文也仍在登记表中。
         var method = type.GetMethod(nameof(NodeAssemblies.ForService), BindingFlags.NonPublic | BindingFlags.Instance)!;
         var builtin = Assert.IsType<AssemblyPlan>(method.Invoke(node, [entry.GetName().Name]));
-        using var service = ContextRegistry.CreateService("builtin", 1, 1, builtin);
+        using var service = builtin.CreateContext("builtin", 1, 1);
         Assert.Same(entry, service.Require(Assert.IsType<string>(entry.GetName().Name)));
         Assert.Equal(context.Id, ContextRegistry.GetInfo(service.Id)!.SharedId);
 
         // 只检查共享列表无法发现类型解析错误，必须从实际加载的业务程序集读取字段类型。
         var business = Assert.IsType<AssemblyPlan>(method.Invoke(node, ["SampleBoot"]));
-        using var child = ContextRegistry.CreateService("business", 2, 1, business);
+        using var child = business.CreateContext("business", 2, 1);
         var sample = child.RequireFile(file);
         // 示例程序集定义了 Contracts 类型及其公开的 Logger 方法。
         var contracts = sample.GetType("SampleBoot.Contracts", true)!;

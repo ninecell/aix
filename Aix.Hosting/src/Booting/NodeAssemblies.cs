@@ -76,9 +76,8 @@ internal sealed class NodeAssemblies
         if (Commands.Version != assemblies.Id) throw new InvalidOperationException("Command catalog is out of date");
 
         // 内置服务和编排器必须使用同一个 Aix.Hosting 实例，否则相同的接口会被视为不同类型。
-        ContextRegistry.MakeShared(Hosting);
-        _builtin = AssemblyPlan.FromFiles([], Hosting);
-        var plan = AssemblyPlan.FromSnapshot(assemblies, files, Contracts);
+        _builtin = AssemblyPlan.FromFiles([], [Hosting], provider: Hosting);
+        var plan = AssemblyPlan.FromSnapshot(assemblies, files, Contracts, provider: Hosting);
         _entries = assemblies.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Identity.Name))
             .ToDictionary(m => m.Identity.Name, m => plan.ForEntry(m.Identity.Name), StringComparer.OrdinalIgnoreCase);
     }

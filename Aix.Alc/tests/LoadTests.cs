@@ -105,7 +105,7 @@ public class LoadTests
             var empty = Assemblies.Scan([dir.FullName]);
             Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(empty, [file]));
             var plan = AssemblyPlan.FromSnapshot(snapshot, [file]);
-            using var context = ContextRegistry.CreateShared(nameof(LoadTests), plan.ForEntry("SampleA"));
+            using var context = plan.ForEntry("SampleA").CreateContext(nameof(LoadTests));
             var entry = context.RequireFile(file);
             Assert.Null(context.Get("SampleB"));
             Assert.Equal("alpha-beta", InvokeUseBeta(entry));
@@ -257,7 +257,7 @@ public class LoadTests
                 var e = Assert.ThrowsAny<Exception>(() =>
                 {
                     var plan = AssemblyPlan.FromFiles([file]);
-                    using var context = ContextRegistry.CreateTemporary(nameof(LoadTests), plan);
+                    using var context = plan.CreateContext(nameof(LoadTests));
                 });
                 Assert.Contains(AssemblyName.GetAssemblyName(file).Name!, e.Message);
             }
@@ -308,7 +308,7 @@ public class LoadTests
             var next = AssemblyPlan.FromFiles([file]);
             Assert.Same(original, assemblies.Get("SampleC"));
             using var current = assemblies.CreateContext(nameof(LoadTests), "SampleC");
-            using var candidate = ContextRegistry.CreateTemporary(nameof(LoadTests), next);
+            using var candidate = next.CreateContext(nameof(LoadTests));
             File.Delete(file);
 
             Assert.Equal(original.Guid, current.RequireFile(file).ManifestModule.ModuleVersionId);

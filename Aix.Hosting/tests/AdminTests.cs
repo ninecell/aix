@@ -201,7 +201,7 @@ public class AdminTests(BootNode node)
         Assert.NotNull(result);
         Assert.Equal(7, result.ExitCode);
         Assert.Equal("node", result.Output);
-        var scope = Assert.Single(ContextRegistry.List(), c => !before.Contains(c.Id) && c.Owner == "probe");
+        var scope = Assert.Single(ContextRegistry.List(), c => !before.Contains(c.Id) && c.Name == "probe");
         Assert.Equal(0, scope.ActiveAccesses);
         for (var i = 0; i < 15 && ContextRegistry.GetInfo(scope.Id)?.State != ContextState.Unloaded; i++)
         {
