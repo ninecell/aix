@@ -29,7 +29,7 @@ public static class Node
         return Current.Name;
     }
 
-    // 返回用于选择应用程序集的节点类型。
+    // 返回用于选择应用程序集和编排方法的节点类型。
     public static string Type()
     {
         return Current.Type;

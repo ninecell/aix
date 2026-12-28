@@ -7,33 +7,34 @@ using Aix.Service.Runtime;
 namespace Aix.Hosting.Booting;
 
 // 记录节点的服务声明、编排器位置和程序集加载方案。
-// 说明：只记录编排器的程序集名和类型全名，以便释放扫描时使用的类型。
+// 说明：入口只记录程序集名和方法标识，不保留扫描时使用的反射对象。
 internal sealed record NodeOrchestrator(
     IDictionary<string, ServiceDescriptor> Services,
     string AssemblyName,
-    string ClassName,
+    int MethodToken,
     NodeAssemblies Assemblies)
 {
     // 扫描节点程序集，查找服务和唯一的编排器。
-    internal static NodeOrchestrator Scan(string basedir, Assemblies assemblies)
+    internal static NodeOrchestrator Scan(string basedir)
     {
-        var files = AssemblyFiles(basedir, assemblies);
-        using var types = assemblies.ScanTypes([BuiltinAssemblyFile(assemblies), .. files]);
+        var assemblies = Alc.Assemblies.Current;
+        var nodeType = Node.Type();
+        var files = AssemblyFiles(basedir, assemblies, nodeType);
+        using var types = assemblies.ScanTypes();
         var services = ServiceDiscovery.Discover(types);
-        var entry = OrchestratorFinder.Find(types, files);
-        // 编排器来自已命名的程序集，且已确认是具体的封闭类型，两者都有名称。
-        return new NodeOrchestrator(services, entry.Assembly.GetName().Name!, entry.FullName!,
+        var entry = OrchestratorFinder.Find(types, files, nodeType);
+        return new NodeOrchestrator(services, entry.AssemblyName, entry.MethodToken,
             new NodeAssemblies(assemblies, files));
     }
 
     // 从清单中选出公共库和当前节点类型的应用程序集，返回它们的绝对路径。
     // 说明：其他节点的程序集只能用于解析依赖。
-    private static HashSet<string> AssemblyFiles(string basedir, Assemblies assemblies)
+    private static HashSet<string> AssemblyFiles(string basedir, Assemblies assemblies, string nodeType)
     {
         var file = Path.Combine(basedir, Node.Manifest());
         LoggerFactory.Create<NodeOrchestrator>().Info($"reading manifest for {Node.Name()} from {file}");
         var manifest = Manifest.Load(file);
-        if (!manifest.Apps.TryGetValue(Node.Type(), out var apps))
+        if (!manifest.Apps.TryGetValue(nodeType, out var apps))
             throw new Exception($"no assemblies found for node {Node.Name()} in manifest {file}");
 
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;

@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Aix.Alc;
-using Aix.Core;
 using Aix.Hosting.Booting;
 using Aix.Hosting.Orchestration;
 using Xunit;
@@ -10,150 +10,146 @@ namespace Aix.Hosting.Tests;
 
 using Orchestration = Aix.Hosting.Orchestration.Orchestration;
 
-// 检查节点能否在指定的程序集范围内找出唯一可实例化的编排器。
+// 验证编排入口的元数据筛选、签名检查和运行时定位。
 public sealed class OrchestratorFinderTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-orchestrator-");
 
     public void Dispose() => _dir.Delete(true);
 
-    // 用于区分可正常实例化的编排器和各类无效声明。
-    private enum Shape { Normal, Abstract, Generic, PrivateConstructor, Interface }
+    public enum Shape { Valid, Unmarked, Private, Instance, GenericMethod, GenericClass, NoArgs, ExtraArg, WrongType, ByRef, ReturnsValue, AsyncVoid }
 
-    // 生成一个包含服务和指定编排器声明的示例程序集，返回文件路径。
-    // 说明：每个样例单独写入文件，方便验证扫描类型时无需加载程序集执行代码。
-    private string Sample(string kind, Shape shape = Shape.Normal)
+    // 生成一份包含多个编排方法的程序集，供元数据扫描和运行时装载使用。
+    private string Sample(string className, params (string Name, string NodeType, Shape Shape)[] methods)
     {
         var name = $"Sample{Guid.NewGuid():N}";
         var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
         var module = assembly.DefineDynamicModule(name);
-        DefineOrchestrator(module, kind + ".Boot", shape);
-
-        var service = module.DefineType("Sample.Agent", TypeAttributes.Public, typeof(Aix.Service.Service));
-        service.DefineDefaultConstructor(MethodAttributes.Public);
-        // 服务声明特性提供只接收服务名称的公共构造函数。
-        var ctor = typeof(ServiceDescriptorAttribute).GetConstructor([typeof(string)])!;
-        service.SetCustomAttribute(new CustomAttributeBuilder(ctor, [kind]));
-        service.CreateType();
+        var type = module.DefineType(className, TypeAttributes.Public);
+        if (methods.Any(m => m.Shape == Shape.GenericClass)) type.DefineGenericParameters("T");
+        type.DefineDefaultConstructor(MethodAttributes.Private);
+        foreach (var (method, nodeType, shape) in methods) Define(type, method, nodeType, shape);
+        type.CreateType();
         var file = Path.Combine(_dir.FullName, name + ".dll");
         assembly.Save(file);
         return file;
     }
 
-    // 根据测试场景生成正常实现、接口或不满足实例化条件的编排器类型。
-    private static void DefineOrchestrator(ModuleBuilder module, string name, Shape shape)
+    // 按测试场景改变编排方法的修饰符、参数或返回类型。
+    private static void Define(TypeBuilder type, string name, string nodeType, Shape shape)
     {
-        if (shape == Shape.Interface)
+        var flags = shape == Shape.Private ? MethodAttributes.Private : MethodAttributes.Public;
+        if (shape != Shape.Instance) flags |= MethodAttributes.Static;
+        Type[] parameters = shape switch
         {
-            module.DefineType(name, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
-                null, [typeof(IOrchestrator)]).CreateType();
-            return;
-        }
-
-        var flags = TypeAttributes.Public;
-        if (shape == Shape.Abstract) flags |= TypeAttributes.Abstract;
-        var type = module.DefineType(name, flags, typeof(object), [typeof(IOrchestrator)]);
-        if (shape == Shape.Generic) type.DefineGenericParameters("T");
-        type.DefineDefaultConstructor(shape == Shape.PrivateConstructor ? MethodAttributes.Private : MethodAttributes.Public);
-        var method = type.DefineMethod(nameof(IOrchestrator.Orchestrate),
-            MethodAttributes.Public | MethodAttributes.Virtual, typeof(Orchestration), Type.EmptyTypes);
+            Shape.NoArgs => [],
+            Shape.ExtraArg => [typeof(Orchestration), typeof(int)],
+            Shape.WrongType => [typeof(object)],
+            Shape.ByRef => [typeof(Orchestration).MakeByRefType()],
+            _ => [typeof(Orchestration)]
+        };
+        var result = shape == Shape.ReturnsValue ? typeof(Orchestration) : typeof(void);
+        var method = type.DefineMethod(name, flags, result, parameters);
+        if (shape == Shape.GenericMethod) method.DefineGenericParameters("T");
+        // 两个特性都提供对应的单参数公共构造函数。
+        if (shape != Shape.Unmarked)
+            method.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(OrchestratorAttribute).GetConstructor([typeof(string)])!, [nodeType]));
+        if (shape == Shape.AsyncVoid)
+            method.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(AsyncStateMachineAttribute).GetConstructor([typeof(Type)])!, [typeof(object)]));
         var il = method.GetILGenerator();
-        il.Emit(OpCodes.Ldnull);
+        if (shape == Shape.ReturnsValue) il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Ret);
-        type.CreateType();
     }
 
-    // 在指定文件中查找唯一的编排器，返回其完整类型名。
-    // 说明：测试生成的具体编排器都带有完整类型名。
-    private static string Find(params string[] files)
+    // 每次扫描释放后只保留程序集名和方法编号。
+    private static (string AssemblyName, int MethodToken) Find(string nodeType, params string[] files)
     {
         using var types = TypeScanner.ScanFiles(files);
-        return OrchestratorFinder.Find(types, files.ToHashSet()).FullName!;
+        return OrchestratorFinder.Find(types, files.ToHashSet(), nodeType);
     }
 
     [Fact]
-    public void 编排器必须来自候选文件_不执行样例程序集()
+    public void 同一类型可编排多种节点_忽略大小写_仅扫描元数据()
     {
-        var file = Sample("test.App");
-        var builtin = Sample("test.Builtin");
-        using var types = TypeScanner.ScanFiles([builtin, file, file]);
-        var entry = OrchestratorFinder.Find(types, new HashSet<string> { file });
-        Assert.Equal(file, entry.Assembly.Location);
-        Assert.Equal(file, types.SourceFile(entry));
-        Assert.Equal("test.App.Boot", entry.FullName);
-        foreach (var path in new[] { file, builtin })
-            Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(),
-                a => a.GetName().Name == Path.GetFileNameWithoutExtension(path));
+        var file = Sample("Game.Boot", ("Start", "game", Shape.Valid), ("Login", "login", Shape.Valid));
+        using var types = TypeScanner.ScanFiles([file, file]);
+        var files = new HashSet<string> { file };
+        var game = OrchestratorFinder.Find(types, files, "GAME");
+        var login = OrchestratorFinder.Find(types, files, "Login");
+        Assert.Equal(Path.GetFileNameWithoutExtension(file), game.AssemblyName);
+        Assert.NotEqual(game.MethodToken, login.MethodToken);
+        Assert.Equal(game, OrchestratorFinder.Find(types, files, "game"));
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == game.AssemblyName);
     }
 
     [Fact]
-    public void 登记文件删除后_清单外程序集里的编排器不能入选()
+    public void 清单外的同类型入口不参与选择_删除文件后仍能从原集合定位方法()
     {
-        var file = Sample("test.App", Shape.Abstract);
-        var other = Sample("test.Other");
-        var assemblies = Assemblies.FromFiles([file, other, typeof(IOrchestrator).Assembly.Location,
-            typeof(Aix.Service.Service).Assembly.Location, typeof(IService).Assembly.Location]);
+        var file = Sample("Game.Boot", ("Configure", "game", Shape.Valid));
+        var other = Sample("Other.Boot", ("Other", "game", Shape.Valid));
+        var hosting = typeof(OrchestratorAttribute).Assembly;
+        var assemblies = Assemblies.FromFiles([file, other, hosting.Location]);
         File.Delete(file);
         File.Delete(other);
         using var types = assemblies.ScanTypes([file, other]);
-        var e = Assert.Throws<Exception>(() => OrchestratorFinder.Find(types, new HashSet<string> { file }));
-        Assert.Contains("no IOrchestrator", e.Message);
-
-        var entry = OrchestratorFinder.Find(types, new HashSet<string> { other });
-        Assert.Equal("test.Other.Boot", entry.FullName);
-        Assert.Equal(other, types.SourceFile(entry));
+        var first = OrchestratorFinder.Find(types, new HashSet<string> { file }, "game");
+        var second = OrchestratorFinder.Find(types, new HashSet<string> { other }, "game");
+        Assert.NotEqual(first.AssemblyName, second.AssemblyName);
+        using var context = assemblies.CreateContext("test", first.AssemblyName, hosting);
+        var assembly = context.Require(first.AssemblyName);
+        var method = Assert.IsAssignableFrom<MethodInfo>(assembly.ManifestModule.ResolveMethod(first.MethodToken));
+        Assert.Equal("Configure", method.Name);
+        method.CreateDelegate<Action<Orchestration>>()(new Orchestration());
     }
 
     [Fact]
-    public void 同一份类型快照可以按不同候选范围独立查找编排器()
+    public void 无匹配时指出节点类型_不回退到其他入口或未标注方法()
     {
-        var file = Sample("test.App");
-        var other = Sample("test.Other");
-        using var types = TypeScanner.ScanFiles([file, other]);
-        var candidates = new HashSet<string> { file };
-        var entry = OrchestratorFinder.Find(types, candidates);
-        Assert.Equal("test.App.Boot", entry.FullName);
-        var second = OrchestratorFinder.Find(types, new HashSet<string> { other });
-        Assert.Equal("test.Other.Boot", second.FullName);
-        Assert.Same(entry, OrchestratorFinder.Find(types, candidates));
+        var file = Sample("Game.Boot", ("Game", "game", Shape.Unmarked), ("Login", "login", Shape.Valid));
+        var error = Assert.Throws<Exception>(() => Find("game", file));
+        Assert.Equal("No orchestrator found for node type 'game'", error.Message);
     }
 
     [Fact]
-    public void 一个都没有_报错()
+    public void 不同程序集声明同一节点类型时报出两个入口()
     {
-        var e = Assert.Throws<Exception>(() => Find());
-        Assert.Contains("no IOrchestrator", e.Message);
+        var first = Sample("First.Boot", ("Start", "game", Shape.Valid));
+        var second = Sample("Second.Boot", ("Configure", "GAME", Shape.Valid));
+        var error = Assert.Throws<Exception>(() => Find("game", first, second));
+        Assert.Contains("Duplicate orchestrators", error.Message);
+        Assert.Contains("First.Boot.Start", error.Message);
+        Assert.Contains("Second.Boot.Configure", error.Message);
     }
 
-    [Fact]
-    public void 两个_报错点名两边()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void 拒绝空节点类型(string nodeType)
     {
-        var e = Assert.Throws<Exception>(() => Find(Sample("First"), Sample("Second")));
-        Assert.Contains("First.Boot", e.Message);
-        Assert.Contains("Second.Boot", e.Message);
+        var file = Sample("Game.Boot", ("Start", nodeType, Shape.Valid));
+        var error = Assert.Throws<Exception>(() => Find("game", file));
+        Assert.Contains("Empty orchestrator node type", error.Message);
+        Assert.Contains("Game.Boot.Start", error.Message);
     }
 
-    [Fact]
-    public void 没有public无参构造_报错()
+    [Theory]
+    [InlineData(Shape.Private)]
+    [InlineData(Shape.Instance)]
+    [InlineData(Shape.GenericMethod)]
+    [InlineData(Shape.GenericClass)]
+    [InlineData(Shape.NoArgs)]
+    [InlineData(Shape.ExtraArg)]
+    [InlineData(Shape.WrongType)]
+    [InlineData(Shape.ByRef)]
+    [InlineData(Shape.ReturnsValue)]
+    [InlineData(Shape.AsyncVoid)]
+    public void 拒绝无效编排方法并报告要求的签名(Shape shape)
     {
-        var file = Sample("test.App", Shape.PrivateConstructor);
-        var e = Assert.Throws<Exception>(() => Find(file));
-        Assert.Contains("no public parameterless constructor", e.Message);
-    }
-
-    [Fact]
-    public void 抽象类和接口不算数()
-    {
-        var files = new[] { Sample("abstract", Shape.Abstract), Sample("interface", Shape.Interface) };
-        var e = Assert.Throws<Exception>(() => Find(files));
-        Assert.Contains("no IOrchestrator", e.Message);
-    }
-
-    [Fact]
-    public void 开放泛型_报错()
-    {
-        var file = Sample("test.App", Shape.Generic);
-        var e = Assert.Throws<Exception>(() => Find(file));
-        Assert.Contains("closed type", e.Message);
+        var file = Sample("Game.Boot", ("Start", "game", shape));
+        var error = Assert.Throws<Exception>(() => Find("game", file));
+        Assert.Contains("Game.Boot.Start", error.Message);
+        Assert.Contains("public static void method(Orchestration)", error.Message);
     }
 }

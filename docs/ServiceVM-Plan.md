@@ -167,14 +167,16 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ```text
 读取节点配置和目标产物，核对完整性
-  → 在可释放的编排环境中执行一次 IOrchestrator
+  → 按 [node].type 选择唯一的 [Orchestrator] 静态方法，在独立环境中执行一次
   → 取回配置路径、kind、数量、依赖、权重等纯数据
   → 释放编排环境，绑定节点配置，补全依赖并排序
   → 登记服务描述和生效工厂，分别创建各实例的 ServiceVM
   → 确认实际就绪后开放对应入口
 ```
 
-保留 [Demo 的编排写法](../Aix.Demo/src/Orchestrator.cs#L11)，包括 `s.Add<Agent>()` 和按节点模式选择服务。`IOrchestrator`、`Orchestration`、`ServiceList`、`ConfList` 等开发接口建议移到 `Aix.Service`；跨环境返回的计划只含约定数据，不传业务 `Type`、工厂或闭包。[StartupOrder](../Aix.Hosting/src/Booting/StartupOrder.cs) 仍在 Hosting，改读不含业务类型的描述。
+`--name=game1` 默认读取 `conf/game1.toml`，由 `[node].type`（如 `game`）选择清单中的应用和对应的 `[Orchestrator("game")]`，不区分大小写。每个节点类型在候选程序集内只能有一个入口，缺失、重复或签名无效时启动失败。框架先从元数据确定入口，只保留程序集名和方法标识，再从同一份程序集内容加载并调用 `public static void Game(Orchestration o)`。`o` 由框架创建，业务同步填写，方法名不限。不要使用 `async void`。
+
+保留 [Demo 的编排写法](../Aix.Demo/src/Orchestrator.cs#L11)，包括 `s.Add<Agent>()` 和按节点模式选择服务。`OrchestratorAttribute`、`Orchestration`、`ServiceList`、`ConfList` 等开发接口建议移到 `Aix.Service`；跨环境返回的计划只含约定数据，不传业务 `Type`、工厂或闭包。[StartupOrder](../Aix.Hosting/src/Booting/StartupOrder.cs) 仍在 Hosting，改读不含业务类型的描述。
 
 内置管理服务若仍需先于业务装载启动，应由宿主先核对其自身产物、配置和权限，不能要求它依赖尚未完成的业务编排。
 

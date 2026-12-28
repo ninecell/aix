@@ -1,7 +1,7 @@
 # demo 节点配置。aix server start --name=demo 不带 --conf 时默认就读 conf/demo.toml
 
 [node]
-type = "demo"              # 节点类型, 对应 manifest.toml 里的段名
+type = "demo"              # 节点类型，对应 [apps] 中的键和 [Orchestrator("demo")]
 id = 1
 name = "demo-1"
 adminPort = 8181

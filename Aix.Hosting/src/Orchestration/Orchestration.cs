@@ -1,10 +1,10 @@
 namespace Aix.Hosting.Orchestration;
 
 // 汇总节点要额外加载的配置文件和要启动的服务。
-// 说明：可以分开填写两份清单，也可以连续调用，例如：
-//     new Orchestration()
-//         .Config(c => c.Include("conf/db.toml"))
-//         .Services(s => s.Add<Agent>());
+// 说明：框架创建清单并传给编排方法，可以分开填写，也可以连续调用。
+//     [Orchestrator("game")]
+//     public static void Game(Orchestration o) =>
+//         o.Config(c => c.Include("conf/db.toml")).Services(s => s.Add<Agent>());
 public sealed class Orchestration
 {
     private readonly ConfList _conf = new();

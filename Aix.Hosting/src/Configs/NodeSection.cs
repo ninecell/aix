@@ -9,7 +9,7 @@ public sealed record NodeSection : Section
     // 节点配置的段名。
     public override string SectionName => "node";
 
-    // 节点类型，用于选择程序集清单中对应的应用。
+    // 节点类型，用于选择应用程序集和对应的编排方法。
     [Item("server type", Required = true)] public string Type { get; init; } = "";
 
     // 节点的正整数编号。

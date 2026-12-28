@@ -25,6 +25,7 @@ internal partial class Booter
 
     // 解析节点配置和程序集清单相对路径时使用的基准目录。
     private string Basedir { get; }
+
     // 当前节点的名称。
     private string NodeName { get; }
 
@@ -47,7 +48,7 @@ internal partial class Booter
     // 从进程当前版本编排服务。同步完成准备，避免等待停服时一直引用初始装载计划。
     private List<ServiceEntry> Prepare()
     {
-        var plan = NodeOrchestrator.Scan(Basedir, Assemblies.Current);
+        var plan = NodeOrchestrator.Scan(Basedir);
         var services = StartOrchestration(plan);
         ServiceSystem.Start(plan.Services, plan.Assemblies.ForService);
         plan.Assemblies.Start();
@@ -77,6 +78,7 @@ internal partial class Booter
             {
                 throw new AggregateException("Node failed and admin console cleanup failed", failure, cleanup);
             }
+
             throw;
         }
 
@@ -110,8 +112,10 @@ internal partial class Booter
             }
             catch (Exception cleanup)
             {
-                throw new AggregateException($"Initialization and cleanup failed: {service.Identity}", failure, cleanup);
+                throw new AggregateException($"Initialization and cleanup failed: {service.Identity}", failure,
+                    cleanup);
             }
+
             throw;
         }
     }

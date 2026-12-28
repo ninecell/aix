@@ -95,7 +95,7 @@ XIS 对位速记：`ENGINE/core→Aix.Core`、`booter+server→Aix.Hosting`、`n
 ## 4. 运行时架构：服务模型与编排
 
 **架构原则：不变沉框架，可变沉业务。** 启动/装载/排序/起服务等不变流程沉淀于 `Aix.Hosting`；
-这个节点跑哪些服务、按模式怎么微调等可变项，下放业务工程里的编排器（`IOrchestrator`）。
+这个节点跑哪些服务、按模式怎么微调等可变项，下放业务工程里的 `[Orchestrator]` 方法。
 
 ### 两层概念：Service 与 Entity
 
@@ -113,10 +113,10 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 ### 启动流程
 
 ```
-配置装载（conf/node.toml）
-→ manifest 装载程序集（Registry.Load：libs/apps 合并装载，每个 dll 一个可热更的 ALC）
-→ 扫 [Service] 登记
-→ 找编排器（IOrchestrator，有且只有一个）→ Orchestrate() 拿服务/配置两份清单
+按 --name 读取 conf/<name>.toml（可由 --conf 覆盖）
+→ 按 [node].type 从 manifest 的 [apps] 选择应用，合并公共库
+→ 扫描元数据，发现服务和匹配节点类型的唯一编排方法
+→ 框架创建 Orchestration，调用编排方法填写服务和配置清单
 → 依赖补全 + 累计权重排序（权重是启动顺序的唯一指标：被依赖方吃进依赖方的累计，累计大的先起；成环启动即报错，XIS 同款算法）
 → 按序逐个 Services.New → 挂住进程（Ctrl+C / SIGTERM / 框架内部 Stop 三源汇一，管理口以后接）
 ```
@@ -129,28 +129,27 @@ skynet 中一切皆 service；aix 在 Proto.Actor 上显式分两层：
 
 ### 编排器与部署模型
 
-编排器是业务工程里的普通 .cs 类（`IOrchestrator`），随工程一起编译、随业务程序集一起被装载；
-无每节点 csproj，也无独立编排文件——开新节点 = 拷贝产物 + 换配置文件。
+编排入口是业务工程中带 `[Orchestrator]` 的同步静态方法。`--name=game1` 选择配置文件，
+`[node].type = "game"` 选择下方的 `Game` 方法。多个节点实例可以共用同一份编排。
 
 ```csharp
-// Orchestrator.cs —— 每个业务工程一个
-public sealed class Orchestrator : IOrchestrator
+public static class Orchestrator
 {
-    public Orchestration Orchestrate() =>
-        new Orchestration()
-            .Conf(c => c.Include("conf/db.toml"))
-            .Services(s =>
-            {
-                s.Add("game.Agent", "game.Alliance");
-                if (Node.Mode() == Modes.Dev)
-                    s.Add("game.Gm");
-            });
+    [Orchestrator("game")]
+    public static void Game(Orchestration o)
+    {
+        o.Config(c => c.Include("conf/db.toml"));
+        o.Services(s =>
+        {
+            s.Add("game.Agent", "game.Alliance");
+            if (Node.Mode() == Modes.Dev) s.Add("game.Gm");
+        });
+    }
 }
 ```
 
-关键规则：框架调一次即弃，长期只留 kind 字符串等纯数据（不钉住业务程序集，热更不被框架
-堵死）；有且只有一个（共享库放编排器当场拦住）；`manifest.toml`（程序集清单）与
-`node.toml`（节点参数）保留纯数据格式，与编排代码按信任边界分离。
+节点类型不区分大小写。选定的程序集内可以有多种节点的入口，但同一类型不能重复。
+编排结束后释放装载环境，只保留配置路径和服务清单等数据，不长期保存业务反射对象或委托。
 
 ## 5. 配置体系
 
@@ -162,7 +161,7 @@ ops/装服工具生成的文件不给代码执行能力。运行时 `Config` 配
 node.toml（TOML 纯数据；${VAR} 插值：--var → 环境变量，:- 默认、$$ 转义，密钥不落盘）
    │ Load 装载
    ▼
-编排器的 Configure.Set 路径级覆盖（只覆盖显式写出的键；对象分解按键合并）
+编排方法通过 Config.Space("main").Set(...) 按路径更新配置
    │
    ▼
 Bind<T>() 类型绑定（未写出的键由类型默认值兜底）

@@ -156,38 +156,35 @@ public sealed class Gate : ServiceBase;
 生命周期：`Services.New` 起服务（spawn actor + 登记名册）；Init 按依赖顺序逐个调用，
 与消息分发一起是下一前沿。
 
-### 编排：业务工程里的 IOrchestrator
+### 编排：业务工程里的静态方法
 
 **架构原则：不变沉框架、可变沉业务。** 节点启动、程序集装载、依赖展开、累计权重排序、逐个起服务
 等不变流程沉淀于 `Aix.Hosting`；这个节点跑哪些服务、按模式怎么微调等可变项下放业务。
 
-编排器是业务工程里的一个普通 .cs 类，随工程一起编译、随业务程序集一起被装载：
+框架根据 `[node].type` 选择编排方法，创建空的 `Orchestration` 交给业务填写。
+一个类或程序集可以为不同的节点类型声明多个入口。
 
 ```csharp
-// Orchestrator.cs —— 每个业务工程一个
-public sealed class Orchestrator : IOrchestrator
+public static class Orchestrator
 {
-    public Orchestration Orchestrate() =>
-        new Orchestration()
-            .Conf(c => c.Include("conf/db.toml"))          // 配置桶：额外装载的配置文件
-            .Services(s =>
-            {
-                s.Add("demo.Agent", "demo.Counter");      // 服务桶：本节点的业务
-                if (Node.Mode() == Modes.Dev)             // 条件表达就是普通 C#
-                    s.Add("demo.Gm");
-            });
+    [Orchestrator("game")]
+    public static void Game(Orchestration o)
+    {
+        o.Config(c => c.Include("conf/db.toml"));
+        o.Services(s =>
+        {
+            s.Add("game.Agent", "game.Alliance");
+            if (Node.Mode() == Modes.Dev) s.Add("game.Gm");
+        });
+    }
 }
 ```
 
-两个装桶方法都返回自身：链着写是一句，拆成两句各装各的也行；桶类型不露面，使用者只见
-闭包参数 `c`/`s`。
-
 规则：
 
-- **有且只有一个**：框架在装载完的程序集里扫 `IOrchestrator` 实现，0 个或多个都启动报错
-  （共享库里放编排器会跟节点工程的撞上，当场拦住）；要求 public 无参构造；
-- **调用一次即弃**：`Orchestrate()` 返回后实例与类型即弃，框架长期持有的只有清单里的
-  kind 字符串等纯数据——不钉住业务程序集，热更的路不被框架自己堵死；
+- **按类型唯一**：候选程序集中的 `[Orchestrator]` 按节点类型匹配，忽略大小写。缺少当前类型的入口或同一类型重复声明时，启动报错；
+- **同步填写清单**：方法必须是公开静态、非泛型、返回 `void`，只接收一个 `Orchestration`，不能是 `async void`。框架不实例化声明类；
+- **调用一次即弃**：释放编排环境，不长期保存业务类型或方法委托；
 - **没有组件桶**：组件不进框架词表，它是作者模式——锚服务 + 点前缀 kind + 静态门面，
   捆绑写在锚服务自己的 `[Service(Depends)]` 里；报名走服务桶，配置走配置桶；
 - **配置桶只记账**：记要额外装载的配置文件路径，装载顺序 = 书写顺序、后装的盖先装的，
@@ -196,7 +193,7 @@ public sealed class Orchestrator : IOrchestrator
 - **条目级 `Depends` 为替换语义**：条目上写了就替换该服务特性里的 `Depends`；
 - 对账错误启动期报清楚：kind 没登记（报出被谁引用）、依赖非单例、同一服务列两次、
   成环（报出环路径）；
-- 条件表达就是 C# 本身（`if`/`&&`）：模式用 `Node.Mode()` 取，配置特例用 `Configure.Set` 写。
+- 条件表达就是 C# 本身（`if`/`&&`）：模式用 `Node.Mode()` 取，配置特例用 `Config.Space("main").Set(...)` 写。
 
 ### 部署模型
 

@@ -234,13 +234,14 @@ public sealed class NavMeshComponent : ServiceBase { }
 Scene/src/Orchestrator.cs——scene 节点，全量：
 
 ```csharp
-public sealed class Orchestrator : IOrchestrator
+public static class Orchestrator
 {
-    public Orchestration Orchestrate()
+    [Orchestrator("scene")]
+    public static void Scene(Orchestration o)
     {
-        return new Orchestration()
+        o
             // 配置桶：只报文件路径（纯数据），装载归 Booter，按书写顺序、后装盖先装
-            .Conf(c =>
+            .Config(c =>
             {
                 c.Include("conf/inc/db.toml");
                 c.Include("conf/inc/navmesh.toml");
@@ -263,21 +264,21 @@ public sealed class Orchestrator : IOrchestrator
 game 节点——db 之外演示按模式做条件 include（对位 xis 的 `if server.ismode(...) then include ...`）：
 
 ```csharp
-return new Orchestration()
-    .Conf(c =>
+[Orchestrator("game")]
+public static void Game(Orchestration o)
+{
+    o.Config(c =>
     {
         c.Include("conf/inc/db.toml");
-        if (Node.Mode() == Modes.Run)
-        {
-            c.Include("conf/inc/tlog.toml");
-        }
-    })
-    .Services(s =>
+        if (Node.Mode() == Modes.Run) c.Include("conf/inc/tlog.toml");
+    });
+    o.Services(s =>
     {
         s.Add<DbComponent>();
         s.Add<TlogComponent>();
         s.Add<PlayerService>();
     });
+}
 ```
 
 login 节点——最少引用：不写 navmesh 的 include、不 Add NavMeshComponent，
@@ -295,7 +296,7 @@ Aix.Db.dll 等组件产物，部署脚本把它们挑出去——**冷层文件�
    （login 节点同一份 manifest：pathfind 也照装）
 5. AppAssemblies 装业务热层；解析依赖时命中 libs 里的名字 → 直接返回 libs 那份实例，不重装
 6. Discover 扫三层（框架 + 冷层 + 业务），登记锚与业务服务
-7. 调 Orchestrate() 拿清单；Booter 按序装载 Conf 桶里的文件进 main 空间 → [db]、[navmesh] 就位
+7. 调用 `[Orchestrator("scene")]` 标注的方法填写清单；Booter 按序装载 Conf 桶里的文件进 main 空间 → [db]、[navmesh] 就位
 8. 依赖展开 + 累计权重 → 启动顺序表
 9. 逐个 New：
    - `db`：框架查 [db] 段在（在）→ `new DbConfigurator().Setup()` → 门面装好 → spawn 锚

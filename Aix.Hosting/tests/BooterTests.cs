@@ -70,7 +70,8 @@ public sealed class BootNode : IAsyncLifetime
         ConfigSpaces.LoadMain(dir, "conf/node.toml");
         // 测试直接启动节点，绕过了命令行入口中的日志配置。
         TestLog.Ensure();
-        var booter = new Booter(dir, "boot");
+        // 启动名、节点名称和类型各不相同，必须由 [node].type 选择编排方法。
+        var booter = new Booter(dir, "node");
 
         // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
         _lifetime = Assemblies.Initialize();
@@ -125,6 +126,20 @@ public sealed class BootNode : IAsyncLifetime
 [Collection(nameof(BootNode))]
 public class BooterTests
 {
+    [Fact]
+    public void 节点运行期间编排环境已经可以回收()
+    {
+        var entry = Assert.Single(ContextRegistry.List(), c => c.Name == "orchestrator:node");
+        Assert.True(entry.State is ContextState.Unloading or ContextState.Unloaded);
+        for (var i = 0; i < 10 && ContextRegistry.GetInfo(entry.Id)?.State != ContextState.Unloaded; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.Equal(ContextState.Unloaded, ContextRegistry.GetInfo(entry.Id)?.State);
+    }
+
     [Fact]
     public void 启动到喊停_装载编排起服务走通_依赖在前()
     {

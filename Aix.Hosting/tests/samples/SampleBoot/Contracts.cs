@@ -3,7 +3,7 @@ namespace SampleBoot;
 // 通过示例程序集引用框架类型，检查不同加载上下文是否共用相同的程序集实例。
 public sealed class Contracts
 {
-    public Aix.Hosting.Orchestration.IOrchestrator? Orchestrator;
+    public Aix.Hosting.Orchestration.Orchestration? Orchestration;
     public Aix.Cmd.Command? Command;
     public Aix.Conf.Section? Section;
     public Aix.Core.IService? IdentityOwner;

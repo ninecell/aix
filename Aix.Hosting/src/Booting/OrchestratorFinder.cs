@@ -1,31 +1,65 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Aix.Alc;
 using Aix.Hosting.Orchestration;
 
 namespace Aix.Hosting.Booting;
 
-// 查找并检查节点的编排器类型。
+using Orchestration = Aix.Hosting.Orchestration.Orchestration;
+
+// 从节点选中的程序集里查找编排入口，只读取元数据，不执行业务代码。
 internal static class OrchestratorFinder
 {
-    // 从指定的程序集中找出唯一可实例化的编排器。
-    // 注意：编排器必须是封闭类型，并提供公共无参构造函数。
-    internal static Type Find(TypeSnapshot types, IReadOnlySet<string> candidates)
+    // 同时检查非公开方法和实例方法，避免把错误的声明误报为缺少入口。
+    private const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
+                                          BindingFlags.Static | BindingFlags.Instance;
+
+    // 按节点类型选择唯一的编排方法，返回其程序集名和模块内的方法标识。
+    internal static (string AssemblyName, int MethodToken) Find(TypeSnapshot types, IReadOnlySet<string> candidates,
+        string nodeType)
     {
-        var contract = types.Resolve<IOrchestrator>();
-        var matches = types.FindAll(type =>
-            candidates.Contains(types.SourceFile(type)) &&
-            !type.IsInterface && !type.IsAbstract && contract.IsAssignableFrom(type));
+        var attribute = types.Resolve<OrchestratorAttribute>();
+        var entries = new Dictionary<string, MethodInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var type in types)
+        {
+            if (!candidates.Contains(types.SourceFile(type))) continue;
+            foreach (var method in type.GetMethods(Declared))
+            {
+                var attrs = method.GetCustomAttributesData();
+                var attr = attrs.SingleOrDefault(a => a.AttributeType == attribute);
+                if (attr is null) continue;
+                var key = attr.ConstructorArguments[0].Value as string;
+                if (string.IsNullOrWhiteSpace(key))
+                    throw new Exception($"Empty orchestrator node type: {Describe(method)}");
+                Validate(types, method, attrs);
+                if (!entries.TryAdd(key, method))
+                    throw new Exception($"Duplicate orchestrators for node type '{key}': " +
+                                        $"{Describe(entries[key])} and {Describe(method)}");
+            }
+        }
 
-        if (matches.Length == 0)
-            throw new Exception("no IOrchestrator in the selected assemblies, implement one in the node project");
-        if (matches.Length > 1)
-            throw new Exception($"duplicate IOrchestrator: {matches[0].FullName} and {matches[1].FullName}, " +
-                                "keep exactly one in the selected assemblies (shared libraries must not have one)");
+        if (!entries.TryGetValue(nodeType, out var entry))
+            throw new Exception($"No orchestrator found for node type '{nodeType}'");
 
-        var entry = matches[0];
-        if (entry.ContainsGenericParameters)
-            throw new Exception($"orchestrator must be a closed type: {entry.FullName}");
-        if (entry.GetConstructor(Type.EmptyTypes) is null)
-            throw new Exception($"orchestrator has no public parameterless constructor: {entry.FullName}");
-        return entry;
+        // 装载计划使用与扫描相同的程序集内容，按方法标识调用不会误选同名重载。
+        var assembly = entry.Module.Assembly;
+        if (entry.Module != assembly.ManifestModule)
+            throw new NotSupportedException($"Orchestrator must be in the main module: {Describe(entry)}");
+        var name = assembly.GetName().Name ?? throw new Exception("Missing orchestrator assembly name");
+        return (name, entry.MetadataToken);
     }
+
+    // 编排方法必须在返回前填完清单，不能使用 async void。
+    private static void Validate(TypeSnapshot types, MethodInfo method, IList<CustomAttributeData> attrs)
+    {
+        if (!method.IsPublic || !method.IsStatic || method.IsAbstract || method.ContainsGenericParameters ||
+            method.CallingConvention.HasFlag(CallingConventions.VarArgs) || method.ReturnType != types.Resolve(typeof(void)) ||
+            method.GetParameters() is not [{ ParameterType: var input }] || input != types.Resolve<Orchestration>() ||
+            attrs.Any(a => a.AttributeType == types.Resolve<AsyncStateMachineAttribute>()))
+            throw new Exception($"Invalid orchestrator {Describe(method)}: expected synchronous public static void method(Orchestration)");
+    }
+
+    // 标出程序集、类型和方法，便于定位重复或无效的声明。
+    private static string Describe(MethodInfo method) =>
+        $"{method.Module.Assembly.GetName().Name}:{method.DeclaringType?.FullName}.{method.Name}";
 }
