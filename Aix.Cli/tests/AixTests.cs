@@ -312,7 +312,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_动作异常的消息有多行_第一行仍带异常类型()
     {
-        // 只有 AssemblyScanException 省略类型名，不能根据消息是否换行判断异常类型。
+        // 只有汇总的问题清单省略类型名，不能根据消息是否换行判断异常类型。
         var (exitCode, stdout, stderr) = await Run("start-demo", "boomlines");
         Assert.Equal((int)Command.Error, exitCode);
         Assert.Empty(stdout);

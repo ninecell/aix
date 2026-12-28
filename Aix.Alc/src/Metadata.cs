@@ -57,7 +57,7 @@ public sealed partial record Metadata
 }
 
 // 文件中没有托管元数据时抛出的异常。
-public sealed class NoMetadataException(string file) : Exception($"No metadata found in assembly: '{file}'.")
+public sealed class NoMetadataException(string file) : AlcException($"No metadata found in assembly: '{file}'.")
 {
     // 缺少托管元数据的文件路径。
     public string FilePath { get; } = file;
@@ -65,7 +65,7 @@ public sealed class NoMetadataException(string file) : Exception($"No metadata f
 
 // 将卫星资源程序集当作普通程序集读取时抛出的异常。
 public sealed class SatelliteAssemblyException(string file, string culture)
-    : Exception($"Satellite assembly (culture '{culture}') cannot be used on its own: '{file}'.")
+    : AlcException($"Satellite assembly (culture '{culture}') cannot be used on its own: '{file}'.")
 {
     // 卫星资源程序集的文件路径。
     public string FilePath { get; } = file;

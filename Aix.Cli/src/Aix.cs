@@ -47,7 +47,7 @@ internal static class Aix
             var debug = Environment.GetEnvironmentVariable(AixDebug) is { Length: > 0 };
             var text = debug
                 ? e.ToString()
-                : e is AssemblyScanException
+                : e is AlcException { Problems.Count: > 0 }
                     ? e.Message
                     : $"{e.GetType().Name}: {e.Message}";
             foreach (var line in text.Split('\n'))

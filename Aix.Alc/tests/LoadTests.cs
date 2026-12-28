@@ -170,7 +170,7 @@ public class LoadTests
         File.WriteAllText(bad, "not a managed dll");
         try
         {
-            var problems = Assert.Throws<AssemblyScanException>(() => Assemblies.Scan([root])).Problems;
+            var problems = Assert.Throws<AlcException>(() => Assemblies.Scan([root])).Problems;
             Assert.Contains(problems, p => p.Contains("assembly 'SampleB' is deployed more than once"));
             foreach (var file in new[] { a, b, renamed, bad, ping })
                 Assert.Contains(problems, p => p.Contains(file));
@@ -193,7 +193,7 @@ public class LoadTests
         CopyTo(Samples.Cv2, copy);
         try
         {
-            var problems = Assert.Throws<AssemblyScanException>(() => Assemblies.Scan([dir, Path.GetDirectoryName(c)!]))
+            var problems = Assert.Throws<AlcException>(() => Assemblies.Scan([dir, Path.GetDirectoryName(c)!]))
                 .Problems;
             Assert.Contains(problems, p => p.Contains("assembly 'SampleC' is deployed more than once"));
             Assert.Contains(problems, p => p.Contains(copy));
@@ -219,7 +219,7 @@ public class LoadTests
         Fake(v99, name, new Version(99, 0, 0, 0));
         try
         {
-            var lines = Assert.Throws<AssemblyScanException>(() => Assemblies.Scan([root])).Problems;
+            var lines = Assert.Throws<AlcException>(() => Assemblies.Scan([root])).Problems;
             Assert.Equal(2, lines.Count);
             Assert.Contains(lines, l => l.Contains(same) && l.Contains("provided by aix or .NET itself"));
             Assert.Contains(lines, l => l.Contains(v99) && l.Contains($"{name} 99.0.0.0"));

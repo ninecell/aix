@@ -30,7 +30,7 @@ internal static partial class CommandDiscover
             Collect(types, declarations, problems);
         }
 
-        if (problems.Count > 0) throw new AssemblyScanException(problems);
+        if (problems.Count > 0) throw new AlcException(problems);
 
         return BuildTree(declarations);
     }

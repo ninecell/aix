@@ -75,7 +75,7 @@ internal static class Defaults
 
             var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
             if (tpa is not string { Length: > 0 } list)
-                throw new Exception("'TRUSTED_PLATFORM_ASSEMBLIES' is not available");
+                throw new AlcException("'TRUSTED_PLATFORM_ASSEMBLIES' is not available");
             // 不同平台的路径分隔符不同，路径写法也可能和扫描结果不同。
             const StringSplitOptions options = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
             FrameworkFiles.AddRange(list.Split(Path.PathSeparator, options).Select(Path.GetFullPath).Distinct());

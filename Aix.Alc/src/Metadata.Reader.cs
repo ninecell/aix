@@ -31,9 +31,9 @@ public partial record Metadata
         {
             throw new BadImageFormatException($"invalid assembly '{file}'", e);
         }
-        catch (Exception e) when (e is not (NoMetadataException or SatelliteAssemblyException))
+        catch (Exception e) when (e is not AlcException)
         {
-            throw new Exception($"failed to load assembly '{file}'", e);
+            throw new AlcException($"failed to load assembly '{file}'", e);
         }
     }
 }

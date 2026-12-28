@@ -12,6 +12,29 @@ public class MetaTests
     }
 
     [Fact]
+    public void 单个装载错误保留原始异常_换行不代表问题清单()
+    {
+        var cause = new IOException("read failed");
+        var error = new AlcException("load failed\nsecond line", cause);
+        Assert.Same(cause, error.InnerException);
+        Assert.Empty(error.Problems);
+    }
+
+    [Fact]
+    public void 汇总问题保留顺序和快照_单条问题也能按清单读取()
+    {
+        var problems = new List<string> { "first" };
+        var single = new AlcException(problems);
+        problems.Add("second");
+        var multiple = new AlcException(problems);
+        problems.Clear();
+
+        Assert.Equal("first", Assert.Single(single.Problems));
+        Assert.Equal(["first", "second"], multiple.Problems);
+        Assert.Equal("first\nsecond", multiple.Message);
+    }
+
+    [Fact]
     public void 读表_名字取自程序集内部_不看文件名()
     {
         // 更改文件名不会改变程序集内部声明的名称。

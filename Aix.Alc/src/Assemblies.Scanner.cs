@@ -14,7 +14,7 @@ public sealed partial class Assemblies
         var entries = ReadAssemblies(files, problems);
         CheckConflicts(entries, problems);
         return problems.Count > 0
-            ? throw new AssemblyScanException(problems)
+            ? throw new AlcException(problems)
             : new Assemblies(entries);
     }
 

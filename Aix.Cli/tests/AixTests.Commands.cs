@@ -153,7 +153,7 @@ public partial class AixTests
     {
         var source = Assemblies.Scan([AppContext.BaseDirectory]);
         var broken = source.Update([BrokenSample.DllPath]);
-        Assert.Throws<AssemblyScanException>(() => Commands.Scan(broken));
+        Assert.Throws<AlcException>(() => Commands.Scan(broken));
         Assert.Throws<InvalidOperationException>(() => Commands.GetInfo("help"));
         using var first = Commands.Scan(source);
         Assert.NotNull(Commands.GetInfo("HELP"));
