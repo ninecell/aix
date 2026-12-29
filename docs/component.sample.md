@@ -8,7 +8,7 @@
 
 - **db 组件**：纯托管，业务函数库 + 连接池门面
 - **navmesh 组件**：托管壳 P/Invoke 原生 C++ 寻路库，只有 scene 节点用
-- login、game 节点不碰寻路——用来演示"登记全局一份，装载各节点算各自的子集"
+- login、game 节点不启动寻路服务，三个节点共用一套部署目录
 
 ---
 
@@ -16,13 +16,13 @@
 
 ```
 basedir/
-├── aix.exe, Aix.*.dll            # 框架（默认 ALC，冷）
-├── manifest.toml                 # 部署清单
-├── libs/                         # 冷层：组件与它们的第三方依赖
+├── aix.exe, Aix.*.dll            # 通用宿主及其依赖
+├── libs/                         # 框架、组件及其依赖
+│   ├── Aix.Hosting.dll
 │   ├── Aix.Db.dll
-│   ├── MySqlConnector.dll        # db 的第三方依赖，也是冷件，逐件登记
+│   ├── MySqlConnector.dll        # db 的第三方依赖
 │   ├── Aix.NavMesh.dll
-│   └── navmesh-native.dll        # 原生库：不是程序集，不进 manifest，只是文件
+│   └── navmesh-native.dll        # 原生库，扫描程序集时跳过
 ├── apps/                         # 热层：纯业务，可热更
 │   ├── game/Game.dll
 │   ├── scene/Scene.dll
@@ -39,44 +39,12 @@ basedir/
     └── scene1.nav                # 寻路网格数据（组件自己 Init 时读）
 ```
 
-## 2. manifest.toml（部署清单）
+## 2. 入口和服务选择
 
-```toml
-# manifest.toml
-# 一次部署里有哪些 dll：libs 是组件、库、第三方依赖，apps 是各节点类型的业务 dll
-# 段名是框架定的，段里的键自己起；路径相对本文件所在目录（也可写绝对路径），写全，装载不搜索
-
-[libs]
-# 装载侧与 apps 同机制：每个 dll 一个可卸载 ALC，都参与热更（换版单位 = 上行依赖）
-# 组只是写起来分堆，装载不按组；一个 dll 只能写一处
-
-# 数据库（第三方依赖跟着组件一起登记）
-db = [
-    "libs/Aix.Db.dll",
-    "libs/MySqlConnector.dll",
-]
-
-# 寻路（navmesh-native.dll 是原生文件不是程序集，不登记，放同目录）
-pathfind = ["libs/Aix.NavMesh.dll"]
-
-[apps]
-# 装进可卸载的 ALC（Registry.Load），可热更；键是节点类型名，跟 [node] type 对上
-# 游戏服
-game = ["apps/game/Game.dll"]
-
-# 场景服
-scene = ["apps/scene/Scene.dll"]
-
-# 登录服
-login = ["apps/login/Login.dll"]
-```
-
-装载规则：
-
-- **校验全量**：[libs] 全段与各节点清单的撞名、缺文件，boot 期全查（PEReader 只读元数据）；一个 dll 只能写一处：[libs] 组间重复、libs/apps 两段间重复都按重名拒；[apps] 各节点清单之间的重复不算——业务公共 dll 跨节点共列是正常姿势，每进程只装一种节点类型
-- **装载按子集**：组不参与计算，boot 时从本节点业务程序集的引用表出发算可达的下行依赖，只装够得着的冷件。
-  scene 算出三件，login 只算出两件，寻路一字节不进 login 进程
-- 没被引用到的条目不会装，一份部署跑所有节点类型正好全用上
+- `aix` 扫描程序目录和当前工作目录，建立进程程序集集合。每个程序集只部署一份，目录名不决定节点类型。
+- 按 `[node].type` 从集合元数据中选择唯一的 `[Orchestrator]`，在临时独立环境中执行一次。
+- 编排完成后，按 `Kind` 查找启动服务、递归补全服务依赖并校验。内置服务和选中程序集中的其他服务可以动态创建。
+- 命令树在进程启动时只建一次。业务管理命令只对编排入口和所选服务所在的程序集开放，同一程序集内不按方法隔离。例如，`scene` 节点可执行 `Scene.dll` 中的管理命令，不会自动开放 `Login.dll`、仅作为依赖的 `MySqlConnector.dll` 或独立命令库中的命令。
 
 ## 3. 节点配置
 
@@ -86,7 +54,8 @@ conf/scene.toml（mode 不写在这里，只从命令行来）：
 [node]
 name = "scene"
 type = "scene"
-manifest = "manifest.toml"
+id = 1
+adminPort = 8181
 ```
 
 conf/inc/db.toml（文件名、位置都是业务定的，组件只知道自己的段名）：
@@ -248,8 +217,7 @@ public static class Orchestrator
             })
             .Services(s =>
             {
-                // Add<T> 的类型引用就是"本节点要用这个冷件"的声明，
-                // boot 的下行依赖计算据此把 Aix.Db / Aix.NavMesh 装进冷层
+                // Add<T> 只记录服务的 Kind，不保留编排环境中的类型。
                 s.Add<DbComponent>();
                 s.Add<NavMeshComponent>();
 
@@ -281,37 +249,25 @@ public static void Game(Orchestration o)
 }
 ```
 
-login 节点——最少引用：不写 navmesh 的 include、不 Add NavMeshComponent，
-Scene 的业务代码里也没有任何 Nav 引用——三处一处不沾，寻路就不进这个进程。
+login 节点不包含寻路配置，也不添加或依赖 `NavMeshComponent`，因此不启动寻路服务。
 
-业务工程（Scene.csproj）正常 ProjectReference 组件工程；发布 Scene 时输出目录会带出
-Aix.Db.dll 等组件产物，部署脚本把它们挑出去——**冷层文件以 manifest 对账为准**。
+业务工程（Scene.csproj）正常引用组件工程。发布 Scene 时输出目录会带出 `Aix.Db.dll` 等组件产物，
+部署时只在 `libs/` 保留一份，不再复制到 `apps/`。
 
-## 6. boot 走一遍（scene 节点，`aix server start scene --mode=run`）
+## 6. 启动过程（scene 节点，`aix server start --name=scene --mode=run`）
 
-1. conf/scene.toml 装进 main 空间；mode 写进 node.mode
-2. 读 manifest：[libs] 两组三件（db 两件、pathfind 一件）+ [apps] 本节点类型（scene）一件
-3. 校验全量（PEReader，不装载）：撞名 / 缺文件 / 冷层引用表无业务名
-4. libs 按清单全量装（不按引用裁子集）：一组一个 ALC，LibAssemblies 装上并登记名字
-   （login 节点同一份 manifest：pathfind 也照装）
-5. AppAssemblies 装业务热层；解析依赖时命中 libs 里的名字 → 直接返回 libs 那份实例，不重装
-6. Discover 扫三层（框架 + 冷层 + 业务），登记锚与业务服务
-7. 调用 `[Orchestrator("scene")]` 标注的方法填写清单；Booter 按序装载 Conf 桶里的文件进 main 空间 → [db]、[navmesh] 就位
-8. 依赖展开 + 累计权重 → 启动顺序表
-9. 逐个 New：
-   - `db`：框架查 [db] 段在（在）→ `new DbConfigurator().Setup()` → 门面装好 → spawn 锚
-   - `navmesh`：同上；缺段则报错并打出模板，节点起不来
-   - 业务服务照旧
-10. 挂住等停止信号；停时锚的 Stop 关池、放原生句柄
+1. 读取 `conf/scene.toml`，按命令行设置 `node.mode`。
+2. 根据 `type = "scene"` 选中 `Scene.dll` 的 `[Orchestrator("scene")]` 方法，在临时独立环境中执行后释放该环境。
+3. 按编排顺序加载 `conf/inc/db.toml` 和 `conf/inc/navmesh.toml`。
+4. 按 `Kind` 找出 `db`、`navmesh`、`aoi`、`move` 和递归依赖，校验后按累计权重排序。
+5. 按序创建服务。在本提案中，`db` 和 `navmesh` 的配置器分别检查配置、初始化组件；缺段时打印模板并停止启动。
+6. 等待停止信号；停服时由锚服务关闭连接池、释放原生句柄。
 
-启动日志（节选）：
+启动日志（示意）：
 
 ```
 loading conf/scene.toml
-manifest: libs 3, apps [Scene.dll]
-libs closure: Aix.Db, Aix.NavMesh, MySqlConnector
-loading libs: 3 assemblies (cold)
-loading apps: Scene.dll (hot)
+orchestrator: Scene.dll (scene)
 included conf/inc/db.toml → [db]
 included conf/inc/navmesh.toml → [navmesh]
 
@@ -341,4 +297,3 @@ scene(scene) up, mode run: 4 services
 - native dll 的探测路径：摆 basedir 根，或给冷层 ALC 挂 LoadUnmanagedDll 指到 libs/
 - 锚的 Stop 依赖 Init 握手（Booter.cs:87 TODO）
 - 可选配置组件（段缺不炸、用默认值）没有覆盖，需要时给 IConfigurator 加口子
-- 冷件以裸串 kind 指向且零类型引用时，下行依赖算不进——boot 报错提示补引用，报错文案待写

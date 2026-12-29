@@ -9,7 +9,7 @@ public sealed record NodeSection : Section
     // 节点配置的段名。
     public override string SectionName => "node";
 
-    // 节点类型，用于选择应用程序集和对应的编排方法。
+    // 节点类型，用于选择对应的编排方法。
     [Item("server type", Required = true)] public string Type { get; init; } = "";
 
     // 节点的正整数编号。
@@ -28,9 +28,13 @@ public sealed record NodeSection : Section
     // 是否启用守护进程模式。
     [Item("daemon")] public bool Daemon { get; set; }
 
-    // 节点使用的程序集清单路径，相对路径以节点基准目录为准。
-    [Item("manifest file", Required = true)]
-    public string Manifest { get; init; } = "";
+    // 编排结束后核对启动参数，避免附加配置改变已选的入口、启动模式或管理端口。
+    internal void CheckUnchanged(NodeSection actual)
+    {
+        if (!string.Equals(Type, actual.Type, StringComparison.OrdinalIgnoreCase) || Id != actual.Id ||
+            Name != actual.Name || Mode != actual.Mode || AdminPort != actual.AdminPort || Daemon != actual.Daemon)
+            throw new ConfigException("Orchestration cannot override node settings");
+    }
 
     // 检查必填项、节点编号和管理端口，返回所有校验错误。
     public override bool Validate(out List<string> messages)

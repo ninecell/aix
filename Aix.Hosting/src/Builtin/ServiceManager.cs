@@ -14,8 +14,10 @@ namespace Aix.Hosting.Builtin;
 internal class ServiceManager : Service.Service
 {
     private static readonly Microsoft.Extensions.Logging.ILogger Log = LoggerFactory.Create<ServiceManager>();
+
     // 按启动顺序记录已成功初始化的服务实例。
     private readonly List<ServiceReference> _started = [];
+
     // 等待单个服务响应初始化或停止请求的最长时间。
     private readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
 
@@ -87,7 +89,7 @@ internal class ServiceManager : Service.Service
             for (var i = 0; i < amount; i++)
             {
                 var svc = (ServiceReference)New(entry.Kind, amount == 1 ? null : (i + 1).ToString());
-                await Booter.Initialize(svc, new InitRequest(), _timeout);
+                await Booter.InitService(svc, new InitRequest(), _timeout);
                 _started.Add(svc);
             }
 

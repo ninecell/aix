@@ -4,9 +4,9 @@ aix 的运行观察场：一个最小的"业务侧"，把整套框架从命令�
 
 ## 结构
 
-- `src/`：demo 服务与消息，以及编排入口 `[Orchestrator("demo")] public static void Demo(Orchestration o)`（由 `[node].type` 选择，框架创建并传入清单）。编译出 Aix.Demo.dll，部署时整只放运行树的 `apps/`，由 manifest 声明、装载管线装进热更 ALC
+- `src/`：示例服务、消息、管理命令和编排入口 `[Orchestrator("demo")] public static void Demo(Orchestration o)`，部署为 `apps/Aix.Demo.dll`
 - `conf/demo.toml`：节点配置（[node] 与 [logging]）
-- `conf/agent.toml`：Agent 的 [agent] 配置段，由编排器的配置桶（`Orchestrator` 里的 `.Config`）附给 Booter 装载，与 demo.toml 合并进同一配置空间
+- `conf/agent.toml` 和 `conf/badstop.toml`：由编排方法通过 `.Config` 指定，Booter 按顺序加载，与 `demo.toml` 合并进同一配置空间
 - `deploy.sh`：把各工程产物组装成可运行目录 `artifacts/demo/`
 
 ## 跑起来
@@ -26,22 +26,26 @@ cd artifacts/demo
 
 ```powershell
 .\aix admin list
-.\aix admin --name=demo player list
-.\aix admin --name=demo player list --limit=1
-.\aix admin --name=demo player list --name="Chris Lee" --name=Bob
+.\aix admin --node=demo player list
+.\aix admin --node=demo player list --limit=1
+.\aix admin --node=demo player list --name="Chris Lee" --name=Bob
 ```
 
-`admin list` 在本地列出部署目录里的管理命令，不要求节点在线。执行命令时，第一个 `--name=demo` 指定节点，后面的参数原样交给节点。`player list` 输出游戏进程的编号和示例玩家名，不是在线玩家数据。
+`admin list` 在本地列出发现的管理命令，不要求节点在线，也不代表每个节点都能执行这些命令。`--node=demo` 指定从 `conf/demo.toml` 读取管理端口，后面的参数原样交给节点。`player list` 输出游戏进程的编号和示例玩家名，不是在线玩家数据。
+
+命令树在进程启动时只建一次。节点只开放编排入口和所选服务所在程序集中的业务管理命令，同一程序集内不按方法隔离。其他程序集、仅被引用的依赖库和独立命令库不会因为被扫描到就自动开放。`player list` 与编排入口都在 `Aix.Demo.dll`，所以 demo 节点可以执行它。
 
 业务类用 `[Command("player", Parent = typeof(Admin))]` 挂在 `Aix.Hosting.Commands.Admin` 下，动作方法用 `[Action]` 声明，见 `src/Commands/Player.cs`。方法在管理服务的邮箱里执行，可以直接处理，也可以向其它服务发消息。用 `WriteLine`、`WriteError` 输出，返回 `int` 或 `Task<int>` 作为退出码；直接写 `Console` 不会回传给客户端。
 
-管理口只监听本机 `127.0.0.1`，仅用于可信本机环境。向 `conf/demo.toml` 中 `adminPort` 指定的端口发送 `POST /`，内容类型为 `application/json`，请求体例如 `{"args":["player","list","--limit=1"]}`，最多 64 KiB。节点只执行已加载程序集里的管理子命令。收到命令结果时 HTTP 状态为 200，按 `ExitCode` 判断执行结果，`Output` 和 `Error` 分别是标准输出和错误输出。等待回信超时不表示命令已撤销。
+管理口只监听本机 `127.0.0.1`，仅用于可信本机环境。向 `conf/demo.toml` 中 `adminPort` 指定的端口发送 `POST /`，内容类型为 `application/json`，请求体是字符串数组，例如 `["player","list","--limit=1"]`，最多 64 KiB。收到命令结果时 HTTP 状态为 200，按 `ExitCode` 判断执行结果，`Output` 和 `Error` 分别是标准输出和错误输出。等待回信超时不表示命令已撤销。
 
 排障：`AIX_DEBUG=1` 环境变量出完整堆栈；`./aix help` 看全部命令；日志按 `conf/demo.toml` 的 [logging] 段配置输出。
 
 ## 现在能看到什么
 
-`server start --name=demo` 依次经过：banner → 命令扫描（在 libs/Aix.Hosting.dll 里发现 server 命令）→ 读 conf/demo.toml → 建日志工厂 → 按 manifest 装载 apps/Aix.Demo.dll（依赖分组、默认 ALC 一侧的门禁检查、组内路由）→ 扫 [Service] 登记 → 找到 `src/Orchestrator` 拿清单 → 按 [Service(Depends)] 展开依赖、按累计权重排出启动顺序 → 逐个起服务（日志里能看到 demo.Counter 排在依赖它的 demo.Agent 前面）。起完进程挂住，等停止信号：Ctrl+C 或 SIGTERM（Linux 上 systemd/kill 的常规停法），停服成功后冲完日志按 0 退出，失败则继续运行，等待下一次停止信号重试；`server stop` 走管理口喊停，还没做。
+`server start --name=demo` 读取 `conf/demo.toml`，按 `[node].type` 从进程程序集集合的元数据中找到唯一的 `[Orchestrator("demo")]`，在临时独立环境中调用一次。编排结束后释放环境，加载附加配置，再按 `Kind` 查找启动服务、递归补全服务依赖并校验。服务按累计权重依次启动，日志里能看到 `demo.Counter` 排在依赖它的 `demo.Agent` 前面。内置服务和选中程序集内的其他服务也可以按需动态创建。
+
+节点启动后等待 Ctrl+C 或 SIGTERM。停服成功后写完日志，以退出码 0 结束；失败则继续运行，等待下次停止信号重试。`server stop` 尚未实现。
 
 `src/` 里的服务：
 
@@ -51,6 +55,5 @@ cd artifacts/demo
 
 ## 规矩
 
-- Aix.Demo.dll 不被任何工程引用：一进引用链，它的名字就上了默认 ALC 一侧，manifest 再装它会被门禁拒掉（同 Aix.Hosting/tests/samples 的规矩）
-- manifest.toml 由 deploy.sh 生成，不进版本库：条目写相对路径（按 manifest 文件所在目录补全），不展开变量
+- 宿主和自身依赖放在根目录，`Aix.Hosting.dll` 和其余框架依赖放在 `libs/`，`apps/` 只放 `Aix.Demo.dll`。每个程序集只部署一份，重复部署会导致扫描失败。
 - 运行树整体在 `artifacts/demo/` 下，属构建产物，不入库

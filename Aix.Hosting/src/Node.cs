@@ -8,7 +8,7 @@ namespace Aix.Hosting;
 public static class Node
 {
     // 主配置空间中的节点配置。
-    private static NodeSection Current => Config.Space(ConfigSpaces.Main).Get<NodeSection>();
+    internal static NodeSection Current => Config.Space(ConfigSpaces.Main).Get<NodeSection>();
 
     // 校验当前节点配置，出错时一并报告所有问题。
     internal static void Check()
@@ -29,7 +29,7 @@ public static class Node
         return Current.Name;
     }
 
-    // 返回用于选择应用程序集和编排方法的节点类型。
+    // 返回用于选择编排方法的节点类型。
     public static string Type()
     {
         return Current.Type;
@@ -45,12 +45,6 @@ public static class Node
     public static void SetMode(string mode)
     {
         Config.Space(ConfigSpaces.Main).Set($"{Current.SectionName}.mode", mode);
-    }
-
-    // 返回节点配置中指定的程序集清单路径。
-    public static string Manifest()
-    {
-        return Current.Manifest;
     }
 
     // 返回当前节点的管理端口。

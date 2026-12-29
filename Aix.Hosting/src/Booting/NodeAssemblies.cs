@@ -28,6 +28,8 @@ internal sealed class NodeAssemblies
 
     // 当前节点使用的 Aix.Hosting 程序集实例。
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
+    // 内置服务所在的程序集简单名。
+    internal static readonly string HostingName = Hosting.GetName().Name ?? throw new Exception("Missing Hosting assembly name");
     // 按程序集名查找各入口的装载计划。
     private readonly Dictionary<string, AssemblyPlan> _entries;
     // 内置服务共用的装载计划。
@@ -65,17 +67,20 @@ internal sealed class NodeAssemblies
         lock (Gate) _current = null;
     }
 
-    // 为本节点选中的每个入口生成装载计划。
-    internal NodeAssemblies(Assemblies assemblies, IReadOnlySet<string> files)
+    // 只有编排入口和选中服务所在的程序集可以作为节点入口，普通下行依赖不自动取得执行权限。
+    internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
         _assemblies = assemblies;
-
-        // 内置服务和编排器必须使用同一个 Aix.Hosting 实例，否则相同的接口会被视为不同类型。
         _builtin = AssemblyPlan.FromFiles([], [Hosting], provider: Hosting);
-        var plan = AssemblyPlan.FromSnapshot(assemblies, files, Contracts, provider: Hosting);
-        _entries = assemblies.Where(m => files.Contains(m.Dll) && plan.IsPrivate(m.Identity.Name))
-            .ToDictionary(m => m.Identity.Name, m => plan.ForEntry(m.Identity.Name), StringComparer.OrdinalIgnoreCase);
+        var names = entries.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var plan = Plan(assemblies, names);
+        _entries = names.ToDictionary(name => name, plan.ForEntry, StringComparer.OrdinalIgnoreCase);
     }
+
+    // 为指定入口选择私有依赖，并复用当前宿主提供的契约。
+    internal static AssemblyPlan Plan(Assemblies assemblies, IEnumerable<string> entries) =>
+        AssemblyPlan.FromSnapshot(assemblies, entries.Select(name => assemblies.Find(name).Dll), Contracts, provider: Hosting);
 
     // 列出不同加载上下文必须共用的程序集。
     // 注意：不要共享仅供内部实现使用的库，否则不同服务会共用这些库的静态状态。
@@ -98,14 +103,14 @@ internal sealed class NodeAssemblies
     {
         var node = Current;
         context = null;
-        if (string.Equals(command.AsmName, Hosting.GetName().Name, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(command.AsmName, HostingName, StringComparison.OrdinalIgnoreCase))
             return Hosting;
 
         context = node.Get(command.AsmName).CreateContext(command.Path);
         return context.Require(command.AsmName);
     }
 
-    // 按程序集名查找入口的装载计划。入口不在节点清单中时抛出异常。
+    // 按程序集名查找入口的装载计划。不是当前节点的入口时抛出异常。
     internal AssemblyPlan Get(string name)
     {
         return _entries.TryGetValue(name, out var plan)
@@ -116,6 +121,6 @@ internal sealed class NodeAssemblies
     // 按服务所在的程序集名返回对应的装载计划。
     internal AssemblyPlan ForService(string name)
     {
-        return string.Equals(name, Hosting.GetName().Name, StringComparison.OrdinalIgnoreCase) ? _builtin : Get(name);
+        return string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase) ? _builtin : Get(name);
     }
 }

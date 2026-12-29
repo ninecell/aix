@@ -12,7 +12,7 @@ public sealed class NodeAssembliesTests
     [Fact]
     public void 停服后拒绝发布_再次使用原集合启动时没有遗留节点()
     {
-        static NodeAssemblies Node(Assemblies source) => new(source, new HashSet<string>());
+        static NodeAssemblies Node(Assemblies source) => new(source, []);
 
         var first = Assemblies.FromFiles([]);
         using (first.Initialize())
@@ -59,7 +59,7 @@ public sealed class NodeAssembliesTests
         var file = Path.GetFullPath(Samples.Boot);
         var assemblies = Assemblies.FromFiles([file]);
         var node = Activator.CreateInstance(type, BindingFlags.NonPublic | BindingFlags.Instance,
-            null, [assemblies, new HashSet<string> { file }], null);
+            null, [assemblies, new[] { "SampleBoot" }], null);
         Assert.Equal(id, context.Id);
         Assert.Equal("server", context.Name);
         Assert.Equal(ContextState.Active, context.Info.State);

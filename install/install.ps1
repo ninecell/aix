@@ -14,7 +14,7 @@
 # The aix that is already on the machine is not touched until the new one starts.
 # An existing install folder is replaced only when it holds nothing but aix's own
 # files. aix is often run from a working folder that also holds the business files
-# (apps, conf, manifest.toml); such a folder is left alone and nothing in it is deleted.
+# (apps, conf); such a folder is left alone and nothing in it is deleted.
 # The .NET installer always installs into C:\Program Files\dotnet. When DOTNET_ROOT points to
 # another folder, aix looks for .NET only there, so the script stops before installing .NET
 # for aix and says so. It does not stop for the SDK that aix build needs: that is found

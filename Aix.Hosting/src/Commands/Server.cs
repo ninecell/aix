@@ -32,6 +32,8 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
 
         // 启动模式以命令行参数为准，覆盖配置文件中的值后各处只需读取配置。
         Node.SetMode(mode);
+        Node.Check();
+
         config.TryGet<LoggerSection>(out var section);
         var logging = section ?? LoggerSection.Default;
         // 日志工厂会长期引用输出对象，因此使用无需热更新的 Aix.Serilog 实现。

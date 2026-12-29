@@ -16,6 +16,18 @@ public class ServiceListTests
 
     private sealed class NotAService;
 
+    [ServiceDescriptor("test.Optional", Weight = 0)]
+    private sealed class Optional;
+
+    [Fact]
+    public void 编排时只取名称_取消条目不需要解析完整服务声明()
+    {
+        var list = new ServiceList();
+        list.Add<Optional>();
+        list.Remove("test.Optional");
+        Assert.Empty(list.Entries);
+    }
+
     [Fact]
     public void 类型直装_kind从特性读_补充默认空()
     {

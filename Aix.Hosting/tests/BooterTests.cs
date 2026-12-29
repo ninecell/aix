@@ -57,13 +57,7 @@ public sealed class BootNode : IAsyncLifetime
                                                                    id = 1
                                                                    name = "boot-test"
                                                                    adminPort = {Port}
-                                                                   manifest = "manifest.toml"
                                                                    """);
-        // 示例编排器只列出 Agent，节点必须自行补齐它依赖的 Counter。
-        File.WriteAllText(Path.Combine(dir, "manifest.toml"), """
-                                                              [apps]
-                                                              boot = ["apps/SampleBoot.dll"]
-                                                              """);
 
         Assemblies = Alc.Assemblies.Scan([AppContext.BaseDirectory, dir]);
 

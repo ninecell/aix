@@ -11,7 +11,7 @@ namespace Aix.Hosting.Tests;
 using Orchestration = Aix.Hosting.Orchestration.Orchestration;
 
 // 验证编排入口的元数据筛选、签名检查和运行时定位。
-public sealed class OrchestratorFinderTests : IDisposable
+public sealed class BooterOrchestrationTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-orchestrator-");
 
@@ -63,11 +63,18 @@ public sealed class OrchestratorFinderTests : IDisposable
         il.Emit(OpCodes.Ret);
     }
 
-    // 每次扫描释放后只保留程序集名和方法编号。
+    // 单独验证入口匹配和诊断，不启动进程共享的服务系统。
+    private delegate (string AssemblyName, int MethodToken) Lookup(TypeSnapshot types, string nodeType);
+
+    private static readonly Lookup FindOrchestrator = typeof(Booter)
+        .GetMethod("FindOrchestrator", BindingFlags.NonPublic | BindingFlags.Static)?
+        .CreateDelegate<Lookup>() ?? throw new MissingMethodException(nameof(Booter), "FindOrchestrator");
+
+    // 从指定文件中查找编排入口，扫描结束后只保留程序集名和方法标识。
     private static (string AssemblyName, int MethodToken) Find(string nodeType, params string[] files)
     {
         using var types = TypeScanner.ScanFiles(files);
-        return OrchestratorFinder.Find(types, files.ToHashSet(), nodeType);
+        return FindOrchestrator(types, nodeType);
     }
 
     [Fact]
@@ -75,27 +82,26 @@ public sealed class OrchestratorFinderTests : IDisposable
     {
         var file = Sample("Game.Boot", ("Start", "game", Shape.Valid), ("Login", "login", Shape.Valid));
         using var types = TypeScanner.ScanFiles([file, file]);
-        var files = new HashSet<string> { file };
-        var game = OrchestratorFinder.Find(types, files, "GAME");
-        var login = OrchestratorFinder.Find(types, files, "Login");
+        var game = FindOrchestrator(types, "GAME");
+        var login = FindOrchestrator(types, "Login");
         Assert.Equal(Path.GetFileNameWithoutExtension(file), game.AssemblyName);
         Assert.NotEqual(game.MethodToken, login.MethodToken);
-        Assert.Equal(game, OrchestratorFinder.Find(types, files, "game"));
+        Assert.Equal(game, FindOrchestrator(types, "game"));
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == game.AssemblyName);
     }
 
     [Fact]
-    public void 清单外的同类型入口不参与选择_删除文件后仍能从原集合定位方法()
+    public void 不同程序集按类型选取入口_删除文件后仍能从原集合定位方法()
     {
         var file = Sample("Game.Boot", ("Configure", "game", Shape.Valid));
-        var other = Sample("Other.Boot", ("Other", "game", Shape.Valid));
+        var other = Sample("Other.Boot", ("Other", "login", Shape.Valid));
         var hosting = typeof(OrchestratorAttribute).Assembly;
         var assemblies = Assemblies.FromFiles([file, other, hosting.Location]);
         File.Delete(file);
         File.Delete(other);
         using var types = assemblies.ScanTypes([file, other]);
-        var first = OrchestratorFinder.Find(types, new HashSet<string> { file }, "game");
-        var second = OrchestratorFinder.Find(types, new HashSet<string> { other }, "game");
+        var first = FindOrchestrator(types, "game");
+        var second = FindOrchestrator(types, "login");
         Assert.NotEqual(first.AssemblyName, second.AssemblyName);
         using var context = assemblies.CreateContext("test", first.AssemblyName, hosting);
         var assembly = context.Require(first.AssemblyName);
@@ -110,6 +116,15 @@ public sealed class OrchestratorFinderTests : IDisposable
         var file = Sample("Game.Boot", ("Game", "game", Shape.Unmarked), ("Login", "login", Shape.Valid));
         var error = Assert.Throws<Exception>(() => Find("game", file));
         Assert.Equal("No orchestrator found for node type 'game'", error.Message);
+    }
+
+    [Fact]
+    public void 其他节点的重复入口或错误签名不阻止当前节点启动()
+    {
+        var game = Sample("Game.Boot", ("Configure", "game", Shape.Valid));
+        var other = Sample("Other.Boot", ("A", "login", Shape.Valid), ("B", "LOGIN", Shape.Valid),
+            ("Battle", "battle", Shape.Instance));
+        Assert.Equal(Path.GetFileNameWithoutExtension(game), Find("game", game, other).AssemblyName);
     }
 
     [Fact]

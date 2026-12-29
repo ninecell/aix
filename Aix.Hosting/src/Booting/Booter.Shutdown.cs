@@ -15,7 +15,7 @@ internal partial class Booter
         while (true)
         {
             await gate.Stopped;
-            Log.Info("preparing to stop server, reason:{reason}", gate.Reason);
+            Logger.Info("preparing to stop server, reason:{reason}", gate.Reason);
             try
             {
                 await RequestStop(manager, gate.Reason, TimeSpan.FromMinutes(60));
@@ -24,7 +24,7 @@ internal partial class Booter
             catch (Exception e)
             {
                 // 停服失败时保留原管理器，等下一次信号再重试。
-                Log.Error(e, "server stop failed");
+                Logger.Error(e, "server stop failed");
                 gate.Rearm();
             }
         }

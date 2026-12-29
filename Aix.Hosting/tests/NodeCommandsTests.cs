@@ -62,11 +62,10 @@ public sealed class NodeCommandsTests(BootNode node)
     // 单独发布两次，避免启动时创建的服务也在使用待检查的入口计划。
     private async Task<WeakReference> SwitchDuringCommand(Task started, TaskCompletionSource release)
     {
-        var files = new HashSet<string> { Assemblies.Current.Get("SampleBoot")!.Dll };
         NodeAssemblies Publish()
         {
             var next = Assemblies.Current.Update([]);
-            var node = new NodeAssemblies(next, files);
+            var node = new NodeAssemblies(next, ["SampleBoot"]);
             Assert.True(node.TryPublish());
             return node;
         }
@@ -99,7 +98,7 @@ public sealed class NodeCommandsTests(BootNode node)
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);
         var next = first.Update([], ["SampleBoot"]);
-        var replacement = new NodeAssemblies(next, new HashSet<string>());
+        var replacement = new NodeAssemblies(next, []);
         try
         {
             Assert.True(replacement.TryPublish());
@@ -112,7 +111,7 @@ public sealed class NodeCommandsTests(BootNode node)
             if (Assemblies.Current == next)
             {
                 var restored = next.Update([file]);
-                Assert.True(new NodeAssemblies(restored, new HashSet<string> { file }).TryPublish());
+                Assert.True(new NodeAssemblies(restored, ["SampleBoot"]).TryPublish());
             }
         }
 

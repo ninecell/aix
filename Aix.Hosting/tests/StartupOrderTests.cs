@@ -54,7 +54,7 @@ public class StartupOrderTests
     [ServiceDescriptorAttribute("dd", Depends = ["q", "q"])] private sealed class Dd;
 
     // 根据测试类型上的服务声明创建独立的登记表。
-    private static Dictionary<string, ServiceDescriptor> Registry(params Type[] types)
+    private static Func<string, ServiceDescriptor?> Registry(params Type[] types)
     {
         var registry = new Dictionary<string, ServiceDescriptor>();
         foreach (var type in types)
@@ -64,7 +64,7 @@ public class StartupOrderTests
             if (!registry.TryAdd(meta.Kind, meta))
                 throw new Exception($"duplicate kind in test registry: {meta.Kind}");
         }
-        return registry;
+        return kind => registry.GetValueOrDefault(kind);
     }
 
     private static ServiceEntry Entry(string kind)
@@ -266,6 +266,15 @@ public class StartupOrderTests
         Assert.Equal(["1", "c", "7", "1"], rows[0]);
         Assert.Equal(["2", "b", "6", "1", "c"], rows[1]);
         Assert.Equal(["3", "a", "5", "1", "b"], rows[2]);
+    }
+
+    [ServiceDescriptorAttribute("dynamic", Amount = 0)] private sealed class Dynamic;
+
+    [Fact]
+    public void 仅供动态创建的服务不能列入自动启动清单()
+    {
+        var error = Assert.Throws<Exception>(() => StartupOrder.Expand([Entry("dynamic")], Registry(typeof(Dynamic))));
+        Assert.Contains("dynamic with amount 0", error.Message);
     }
 
     [Fact]

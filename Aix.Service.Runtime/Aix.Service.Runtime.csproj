@@ -17,6 +17,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Aix.Service.Runtime.Tests"/>
     <InternalsVisibleTo Include="Aix.Hosting"/>
+    <InternalsVisibleTo Include="Aix.Hosting.Tests"/>
   </ItemGroup>
 
   <ItemGroup>

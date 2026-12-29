@@ -118,6 +118,8 @@ Aix.Runtime                                 Aix.Service（每实例每代私有�
 
 ### 5.1 Aix.Alc 仍然只管装载
 
+下文说明当前接口。环境之间的关系、共享来源和 `aix.toml` 人工校正的设计讨论见[程序集装载与共享](程序集装载与共享.md)。
+
 **先选版本，再创建环境。** [Assemblies](../Aix.Alc/src/Assemblies.cs) 是一批确定的文件内容，不是全局登记表。`Scan` 扫描目录，`FromFiles` 只读指定的绝对路径。两次调用互不影响。下面的名字取自程序集内部，不是文件名。
 
 ```csharp
@@ -147,7 +149,7 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ### 5.2 构建端与运行端共用什么，放哪个工程后定
 
-现有 [Manifest.cs](../Aix.Hosting/src/Configs/Manifest.cs) 的 `libs/apps` 记录文件路径和节点选择，无法单独回答某个服务使用哪一份依赖。建议分清以下三种输入：
+`libs/` 和 `apps/` 是部署目录，不能仅凭目录判断某个服务使用哪一份依赖。建议分清以下三种输入：
 
 | 输入 | 谁产生 | 谁使用 |
 |---|---|---|
@@ -163,18 +165,23 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 ### 5.3 Aix.Hosting 负责节点，业务编排不应反向依赖整个宿主
 
-[Booter](../Aix.Hosting/src/Booting/Booter.cs) 从同一版内容发现服务和编排器；[编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 在独立环境中执行。启动顺序必须在发布业务服务名册前校验。后续调整职责时保留以下约束：
+[Booter.Orchestrate](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 从当前程序集集合的元数据中选择编排方法，再从同一份集合装载入口程序集，在独立环境中执行编排。编排结束后才按 `Kind` 查找启动服务及其递归依赖。启动顺序必须在发布业务服务名册前校验。后续调整职责时保留以下约束：
 
 ```text
 读取节点配置和目标产物，核对完整性
   → 按 [node].type 选择唯一的 [Orchestrator] 静态方法，在独立环境中执行一次
-  → 取回配置路径、kind、数量、依赖、权重等纯数据
-  → 释放编排环境，绑定节点配置，补全依赖并排序
+  → 取回配置路径、Kind、依赖、权重等纯数据
+  → 释放编排环境，加载附加配置，按 Kind 找出启动服务并递归补全服务依赖
+  → 校验所选服务和依赖，按累计权重排序
   → 登记服务描述和生效工厂，分别创建各实例的 ServiceVM
   → 确认实际就绪后开放对应入口
 ```
 
-`--name=game1` 默认读取 `conf/game1.toml`，由 `[node].type`（如 `game`）选择清单中的应用和对应的 `[Orchestrator("game")]`，不区分大小写。每个节点类型在候选程序集内只能有一个入口，缺失、重复或签名无效时启动失败。框架先从元数据确定入口，只保留程序集名和方法标识，再从同一份程序集内容加载并调用 `public static void Game(Orchestration o)`。`o` 由框架创建，业务同步填写，方法名不限。不要使用 `async void`。
+`aix server start --name=game1` 默认读取 `conf/game1.toml`。`[node].type = "game"` 匹配 `[Orchestrator("game")]`，不区分大小写。当前节点类型在进程程序集集合中只能有一个入口，缺失、重复或签名无效时启动失败。框架先从元数据确定入口，只保留程序集名和方法标识，再从同一份程序集内容加载并调用 `public static void Game(Orchestration o)`。`o` 由框架创建，业务同步填写，方法名不限。不要使用 `async void`。
+
+启动服务包括编排显式列出的服务和递归补全的服务依赖。节点选中的业务程序集是编排入口程序集和这些服务所在的程序集。编排及附加配置不得改变节点身份、启动模式、管理端口或守护模式。
+
+选中程序集中的其他服务可以动态创建，不必全部列入启动清单。`Amount = 0` 的服务只能动态创建。当前 `ServiceManager` 仅负责自己启动的实例；业务动态创建的实例仍由创建方负责停止和退出，节点停服时如何统一协调这些实例尚未实现。
 
 保留 [Demo 的编排写法](../Aix.Demo/src/Orchestrator.cs#L11)，包括 `s.Add<Agent>()` 和按节点模式选择服务。`OrchestratorAttribute`、`Orchestration`、`ServiceList`、`ConfList` 等开发接口建议移到 `Aix.Service`；跨环境返回的计划只含约定数据，不传业务 `Type`、工厂或闭包。[StartupOrder](../Aix.Hosting/src/Booting/StartupOrder.cs) 仍在 Hosting，改读不含业务类型的描述。
 
@@ -196,12 +203,14 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 
 [AdminConsole](../Aix.Hosting/src/Builtin/AdminConsole.cs) 每次收到请求时，从进程已登记的命令树取得 `admin` 子树，无需重新扫描。它用原始参数、输出目标和[节点装载方法](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 创建本次 [CommandContext](../Aix.Cmd/src/CommandContext.cs)，再调用 `tree.Execute(ctx)`。子树只匹配子命令，不会执行 `admin` 自己的动作，不会回退到根命令。只有进程根树的空输入才执行 `help`。
 
+`aix admin list` 在本地列出命令声明，不代表目标节点允许执行全部命令。节点的业务管理命令只来自编排入口程序集和所选服务（包括递归补全的服务依赖）所在程序集，同一程序集内不按方法隔离。其他程序集、仅用于解析引用的依赖库和独立命令库不会自动开放。示例：`aix admin --node=demo player list`。
+
 [执行器](../Aix.Cmd/src/Runtime/Runner.cs) 开始执行时取走本次装载方法，业务保留上下文不会连带保留宿主。选定动作后才装载代码，等异步动作结束后释放本次创建的环境。执行中的请求保留原环境，下次请求读取当前节点计划。运行中不重新扫描命令声明，增删命令或修改路径、类型名、动作签名和参数声明需重启。
 
 `Aix.Cmd` 引用 `Aix.Alc`。部署外部命令时不要整目录复制构建输出：`Aix.Cmd`、`Aix.Alc`、`Aix.Utils` 和 `System.Reflection.MetadataLoadContext` 由工具目录提供，不可重复部署。
 
 - 工具命令在命令行进程执行；节点命令由明确的节点入口执行；业务管理命令在指定的管理环境中执行，或通过消息交给目标服务。执行中的命令也属于需要跟踪的工作。
-- [Demo](../Aix.Demo/Aix.Demo.csproj#L14) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。
+- [Demo](../Aix.Demo/Aix.Demo.csproj) 当前直接引用 Hosting。不只编排要改，[Player 命令](../Aix.Demo/src/Commands/Player.cs#L7) 的 `Parent = typeof(Admin)` 和 `Node.Name()` 也要提供不依赖宿主实现的写法。
 - [Demo 部署脚本](../Aix.Demo/deploy.sh#L28) 当前把命令行程序、Hosting 及业务分别组装到根目录、`libs`、`apps`，按全局同名规则去重。要改为按装载范围组装并验证私有依赖。测试工程直接引用 Hosting 的装载结果不能代替真实 `aix server start` 的结果。
 
 ## 6. 共享数据、资源及检查职责
@@ -289,7 +298,7 @@ aix/
 
 - [命令行入口](../Aix.Cli/src/Aix.cs) 等外部命令异步返回再释放。`server start` 返回前启动环境一直存活；即使进程即将退出，也走同一清理路径。`BootingContext` 是建议的环境名，不是新类。
 - [服务 Actor](../Aix.Service.Runtime/src/ServiceActor.cs) 通过 [ServiceRuntime](../Aix.Service.Runtime/src/ServiceRuntime.cs) 管每代环境：准备失败或取消释放候选，提交后释放旧代，最终退出释放现役。仅收到 Stop 成功回复还不代表已经退出。
-- [编排器](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 和[节点业务命令](../Aix.Cmd/src/Runtime/Runner.cs) 分别在编排完成、命令返回后释放。业务自建环境遵循相同规则。发起 `Unload()` 不等于已经回收，仍须查看弱引用。
+- [Booter.Orchestrate](../Aix.Hosting/src/Booting/Booter.Orchestrate.cs) 在编排方法返回或抛出异常时释放编排环境，[节点业务命令](../Aix.Cmd/src/Runtime/Runner.cs)的环境在命令返回后释放。业务自建环境遵循相同规则。发起 `Unload()` 不等于已经回收，仍须查看弱引用。
 
 ### 本轮修复
 
@@ -319,6 +328,7 @@ aix/
 | P1-09 | 待讨论 | 管理命令中当前 Actor 是 AdminConsole，`Codec` 为空。明确命令环境和目标服务各自的编解码来源，验证真实 Demo 命令向 Agent 发送私有 Echo 并收到回信；`player list` 成功不能代替此验证。 |
 | P1-11 | 待讨论 | `table[key] = value` 直接修改配置是要求，不是缺陷。限制共享配置保存的值及嵌套容器，防止旧业务实例和委托滞留；只检查 `Set()` 无法管住原始字典写入。 |
 | 后台工作与资源 | 待讨论 | 跟踪旧代尚未完成的任务、回调和写入；验证取消能恢复、连接与进度只有一个有效使用者，参见 [ServiceVM §5](ServiceVM.md#switch)。 |
-| P1-04 / P1-07 | 延后 | 前者需额外停止并重建同名服务，后者人为改动程序集却保留模块版本标识；不是普通单例换代的必经步骤。支持这类操作时再核对实例编号与最终内容。 |
+| P1-04 同名实例重建 | 已复现，正式代码未修 | 旧单例换代请求在同名重建后会作用到新实例。需在准备时确定目标实例，并在接收和提交时核对。见[原路径对照与实验副本结果](程序集装载与共享.md#roster)。 |
+| P1-07 | 延后 | 人为改动程序集却保留模块版本标识，不是普通单例换代的必经步骤。支持这类操作时再核对最终内容。 |
 | 节点与框架 | 待讨论 | 单例提交不是整个节点提交。多服务和共享来源统一切换、命令声明更新、外部热更入口、旧框架执行栈和资源交接、Linux 生产验收仍未完成。 |
 | P2-01、编排与参数 | 延后 | 最后处理大规模环境查询与退役性能、是否将编排移入 ServiceManager、如何收紧 `InitRequest.Args`。 |

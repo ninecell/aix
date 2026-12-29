@@ -6,8 +6,6 @@ type = 'game'
 id = 1001
 # 节点名
 name = 'game'
-# 模块清单
-manifest = "${basedir}/manifest.toml"
 # admin 端口
 adminPort = 9090
 # 后台模式

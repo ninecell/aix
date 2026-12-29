@@ -6,14 +6,15 @@ namespace Aix.Hosting.Booting;
 // 补齐编排清单中的服务依赖，并按累计权重确定启动顺序。
 internal static class StartupOrder
 {
-    // 根据本次发现的服务生成新的启动清单，不修改原编排条目。
+    // 按编排条目解析服务和递归依赖，生成启动清单，不修改原条目。
     // 说明：累计权重越大，启动越早；权重相同时保留发现顺序。
     internal static List<ServiceEntry> Expand(
         IReadOnlyList<ServiceEntry> entries,
-        IDictionary<string, ServiceDescriptor> registry)
+        Func<string, ServiceDescriptor?> resolve)
     {
         var listed = Listed(entries);
-        var deps = Deps(listed, registry);
+        var registry = new Dictionary<string, ServiceDescriptor>();
+        var deps = Deps(listed, resolve, registry);
         var dependents = Dependents(deps);
         var acc = Weights(deps, registry, listed, dependents);
 
@@ -83,26 +84,20 @@ internal static class StartupOrder
 
     // 找出每种服务实际使用的依赖，并补齐清单中未列出的服务。
     // 说明：条目指定的依赖会替换服务声明中的依赖，空数组表示取消所有依赖。
-    // 注意：服务必须已登记，且只能依赖单例服务。
+    // 注意：自动启动的服务至少有一个实例，且只能依赖单例服务。
     private static Dictionary<string, string[]> Deps(
-        Dictionary<string, ServiceEntry> listed,
-        IDictionary<string, ServiceDescriptor> registry)
+        Dictionary<string, ServiceEntry> listed, Func<string, ServiceDescriptor?> resolve,
+        Dictionary<string, ServiceDescriptor> registry)
     {
         var deps = new Dictionary<string, string[]>();
-        var queue = new Queue<(string Kind, string By)>();
-        foreach (var kind in listed.Keys) queue.Enqueue((kind, "orchestration"));
+        var queue = new Queue<string>(listed.Keys);
+        foreach (var kind in listed.Keys)
+            registry.Add(kind, resolve(kind) ?? throw new Exception($"service kind not registered: {kind}"));
 
-        while (queue.Count > 0)
+        while (queue.TryDequeue(out var kind))
         {
-            var (kind, by) = queue.Dequeue();
-            if (deps.ContainsKey(kind)) continue;
-
-            // 仅作为依赖加载的业务程序集不会自动登记其中的服务，必须在节点清单中列出。
-            if (!registry.TryGetValue(kind, out var meta))
-                throw new Exception(
-                    $"service kind not registered: {kind} (referenced by {by}), " +
-                    $"fix the orchestration or the [Service] kinds, or list the assembly that defines '{kind}' in the manifest");
-
+            var meta = registry[kind];
+            if (meta.Amount < 1) throw new Exception($"Cannot start service {kind} with amount {meta.Amount}");
             var depends = listed.TryGetValue(kind, out var entry) && entry.Depends is not null
                 ? entry.Depends
                 : meta.Depends;
@@ -114,13 +109,14 @@ internal static class StartupOrder
             foreach (var dep in depends)
             {
                 if (!registry.TryGetValue(dep, out var depMeta))
-                    throw new Exception(
-                        $"service {kind} depends on {dep}, which is not registered: " +
-                        $"fix the dependency list, or list the assembly that defines '{dep}' in the manifest");
+                {
+                    depMeta = resolve(dep) ?? throw new Exception($"service {kind} depends on {dep}, which is not registered");
+                    registry.Add(dep, depMeta);
+                    queue.Enqueue(dep);
+                }
                 if (!depMeta.IsSingleton())
                     throw new Exception(
                         $"service {kind} depends on {dep}, which is not a singleton: [Service(Depends)] only supports singletons");
-                queue.Enqueue((dep, kind));
             }
 
             deps[kind] = depends;

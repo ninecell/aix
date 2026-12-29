@@ -27,7 +27,7 @@ public sealed class ServiceEntry
     // 说明：补齐依赖时从服务声明中读取，不能通过编排条目覆盖。
     public int? Amount { get; internal set; }
 
-    // 将服务名称转换为清单条目。
+    // 将服务名称(string)转换为清单条目。
     public static implicit operator ServiceEntry(string kind)
     {
         return new ServiceEntry(kind);

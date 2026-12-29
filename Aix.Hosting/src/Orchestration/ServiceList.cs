@@ -1,4 +1,4 @@
-using Aix.Service;
+using Aix.Core;
 
 namespace Aix.Hosting.Orchestration;
 
@@ -12,7 +12,10 @@ public sealed class ServiceList
     // 说明：只从 ServiceDescriptor 特性读取服务名称，清单不保留类型引用。
     public void Add<T>(string[]? depends = null, long? weight = null)
     {
-        _entries.Add(new ServiceEntry(ServiceDescriptor.Resolve(typeof(T)).Kind) { Depends = depends, Weight = weight });
+        var attr = typeof(T).GetCustomAttributesData().SingleOrDefault(a => a.AttributeType == typeof(ServiceDescriptorAttribute));
+        if (attr?.ConstructorArguments[0].Value is not string kind)
+            throw new Exception($"Type '{typeof(T).FullName}' is not a service: missing service descriptor");
+        Add(kind, depends, weight);
     }
 
     // 一次添加多个服务条目，也可以直接传入多个服务名称。
