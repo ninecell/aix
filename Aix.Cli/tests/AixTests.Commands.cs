@@ -14,7 +14,7 @@ public partial class AixTests
     public async Task 命令声明固定_入口被换成不含原命令类型的版本时仍释放环境()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
-        using var lifetime = assemblies.Initialize();
+        using var lifetime = ProcessAssemblies.Start(assemblies);
         using var tree = Commands.Scan(assemblies);
         var before = ContextIds();
         var dir = Directory.CreateTempSubdirectory("aix-changed-command-");
@@ -25,7 +25,7 @@ public partial class AixTests
             assembly.DefineDynamicModule(name);
             var file = Path.Combine(dir.FullName, name + ".dll");
             assembly.Save(file);
-            Assert.True(assemblies.Update([file]).TryPublish());
+            Assert.True(ProcessAssemblies.Prepare([file]).TryPublish());
             var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));
             Assert.Contains("command class 'SampleHot.Hot' not found", error.Message);
             Assert.True(ExecutedContext(before, name).IsCollectible);
@@ -76,11 +76,11 @@ public partial class AixTests
     public async Task 切换进程集合后继续使用同一棵命令树()
     {
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var lifetime = first.Initialize();
+        using var lifetime = ProcessAssemblies.Start(first);
         using var tree = Commands.Scan(first);
         var command = Commands.GetInfo("BARE");
         Assert.NotNull(command);
-        Assert.True(first.Update([]).TryPublish());
+        Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
         Assert.Same(command, Commands.GetInfo("bare"));
         Assert.Equal(Command.Ok, await tree.Execute(new CommandContext(["bare"])));
     }
@@ -96,7 +96,7 @@ public partial class AixTests
             var command = Commands.GetInfo(ctx.Args[0]);
             Assert.NotNull(command);
             old = new WeakReference(first);
-            Assert.True(first.Update([]).TryPublish());
+            Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
             Assert.Same(command, Commands.GetInfo(ctx.Args[0]));
             return stop.Task;
         };
@@ -130,7 +130,7 @@ public partial class AixTests
         Assert.Equal(Command.Error, (await Run("ctor-boom", "Run")).ExitCode);
         Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
         var first = Assemblies.FromFiles([]);
-        using var lifetime = first.Initialize();
+        using var lifetime = ProcessAssemblies.Start(first);
         var result = await Run("help");
         Assert.Equal(Command.Error, result.ExitCode);
         Assert.Contains("already initialized", result.Stderr);

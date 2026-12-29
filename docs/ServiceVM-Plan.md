@@ -138,7 +138,7 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 - `CreateContext(contextName: "Agent:1", assemblyName: "Game.Player")` 的第一个参数是诊断名称，允许重名，用 `context.Id` 区分。第二个是入口程序集的简单名，不是文件路径。创建时选定下行依赖，`Require` 才实际加载。入口必须私有。
 - 插件要实现默认环境提供的接口时，可用 `assemblies.CreateContext("plugin", "Game.Plugin", typeof(IPlugin).Assembly)`。不能用这个公开入口借用其他可回收环境的私有程序集。框架内部以当前 Hosting 实例指定提供方，逐个列出可复用的契约，其他私有库不会随之共享。装载计划只记录来源和版本；创建环境时才借用来源，释放后自动归还。
 - [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。创建环境时才检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
-- [Assemblies.Current](../Aix.Alc/src/Assemblies.Current.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。框架初始化前或运行结束后读取会报错。`Scan`、`FromFiles`、`Update` 都不会改变它。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。内部 `TryPublish()` 校验完整依赖，只有父集合仍为当前版本时才能切换。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
+- [Assemblies.Current](../Aix.Alc/src/Assemblies.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。框架初始化前或运行结束后读取会报错。`Scan`、`FromFiles`、`Update` 都不依赖进程登记。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。宿主通过 [ProcessAssemblies](../Aix.Alc/src/ProcessAssemblies.cs) 启动登记，`Prepare` 从当前集合准备新内容，`TryPublish()` 校验完整依赖，只有准备时的登记仍有效才能发布。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
 - **完整热更目标，尚未接入单例换代：** 从当前集合准备下一版，按变更文件和递归上行依赖确定全部受影响实例，包括尚未首次加载该依赖的实例。全部准备成功后统一提交实例、集合及节点计划，命令声明不变。例如只改 Agent 不换 Mail；若两者都引用 Inventory，更新 Inventory 必须让两者都换代。
 - **待验证：数据环境与逻辑环境分离。** 每个服务实例可独立保留数据类型和对象，只在逻辑变化时换掉执行代码，避免重建未改变的整份数据。还需验证对象引用关系、数据对旧逻辑的反向引用、取消时的状态隔离，以及数据类型本身换版时的迁移。
 - [单例换代](../Aix.Hosting/src/Reload/Reloader.cs)从该服务上一次提交的计划开始。`Reloader.Prepare(kind, files)` 只接收本次更新的文件，新增私有依赖必须随更新提供，传入与目标入口无关的文件会报错。`Apply()` 提交时再次核对原服务定义。新计划保留该入口需要的私有文件和契约来源，未更新的服务与命令不跟着切换。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。

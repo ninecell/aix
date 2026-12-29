@@ -75,7 +75,7 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 本地只执行父命令动作_其余参数原样转交()
     {
-        using var lifetime = Source.Initialize();
+        using var lifetime = ProcessAssemblies.Start(Source);
 
         using var output = new StringWriter();
         Assert.Equal(0, await _root.Execute(new CommandContext(["admin", "list"]) { Output = output }));
@@ -106,7 +106,7 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 并发执行_参数输出错误和退出码各自独立()
     {
-        using var lifetime = Source.Initialize();
+        using var lifetime = ProcessAssemblies.Start(Source);
         var tree = Commands.Get("ADMIN");
         await Task.WhenAll(Enumerable.Range(1, 20).Select(async n =>
         {
@@ -136,7 +136,7 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 从不同层级的子树出发_一次执行即可选择深层动作()
     {
-        using var lifetime = Source.Initialize();
+        using var lifetime = ProcessAssemblies.Start(Source);
         var admin = Commands.Get("admin");
         var player = Assert.IsType<CommandInfo>(admin.Get("player"));
         var ctx = new CommandContext(["Player", "ITEM", "add", "--count=7"]);

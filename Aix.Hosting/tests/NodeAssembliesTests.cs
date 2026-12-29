@@ -15,25 +15,26 @@ public sealed class NodeAssembliesTests
         static NodeAssemblies Node(Assemblies source) => new(source, []);
 
         var first = Assemblies.FromFiles([]);
-        using (first.Initialize())
+        using (ProcessAssemblies.Start(first))
         {
             Node(first).Start();
-            var next = first.Update([]);
+            var next = ProcessAssemblies.Prepare([]);
+            var stale = ProcessAssemblies.Prepare([]);
             try
             {
-                var replacement = Node(next);
-                Assert.True(replacement.TryPublish());
-                Assert.False(Node(first.Update([])).TryPublish());
+                Assert.True(NodeAssemblies.TryPublish(next, []));
+                var replacement = NodeAssemblies.Current;
+                Assert.False(NodeAssemblies.TryPublish(stale, []));
                 Assert.Same(replacement, NodeAssemblies.Current);
             }
             finally { NodeAssemblies.Stop(); }
 
-            Assert.False(Node(next.Update([])).TryPublish());
-            Assert.Same(next, Assemblies.Current);
+            Assert.False(NodeAssemblies.TryPublish(ProcessAssemblies.Prepare([]), []));
+            Assert.Same(next.Files, Assemblies.Current);
             Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
         }
 
-        using var lifetime = first.Initialize();
+        using var lifetime = ProcessAssemblies.Start(first);
         Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
         var restarted = Node(first);
         restarted.Start();

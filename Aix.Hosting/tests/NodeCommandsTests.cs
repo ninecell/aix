@@ -64,10 +64,9 @@ public sealed class NodeCommandsTests(BootNode node)
     {
         NodeAssemblies Publish()
         {
-            var next = Assemblies.Current.Update([]);
-            var node = new NodeAssemblies(next, ["SampleBoot"]);
-            Assert.True(node.TryPublish());
-            return node;
+            var next = ProcessAssemblies.Prepare([]);
+            Assert.True(NodeAssemblies.TryPublish(next, ["SampleBoot"]));
+            return NodeAssemblies.Current;
         }
 
         var first = Publish();
@@ -93,25 +92,23 @@ public sealed class NodeCommandsTests(BootNode node)
     [Fact]
     public async Task 同一子树复用命令声明_每次调用检查当前节点允许的入口()
     {
-        var first = Assemblies.Current;
         var file = node.Assemblies.Get("SampleBoot")!.Dll;
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);
-        var next = first.Update([], ["SampleBoot"]);
-        var replacement = new NodeAssemblies(next, []);
+        var next = ProcessAssemblies.Prepare([], ["SampleBoot"]);
         try
         {
-            Assert.True(replacement.TryPublish());
+            Assert.True(NodeAssemblies.TryPublish(next, []));
             Assert.Same(probe, Cmd.Commands.Get("ADMIN").Get("PROBE"));
             var error = await Assert.ThrowsAsync<FileLoadException>(() => _commands.Execute(Input("probe")));
             Assert.Equal("Assembly not selected for node: SampleBoot", error.Message);
         }
         finally
         {
-            if (Assemblies.Current == next)
+            if (Assemblies.Current == next.Files)
             {
-                var restored = next.Update([file]);
-                Assert.True(new NodeAssemblies(restored, ["SampleBoot"]).TryPublish());
+                var restored = ProcessAssemblies.Prepare([file]);
+                Assert.True(NodeAssemblies.TryPublish(restored, ["SampleBoot"]));
             }
         }
 

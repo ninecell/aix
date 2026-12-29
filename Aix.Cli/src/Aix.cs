@@ -61,6 +61,6 @@ internal static class Aix
     private static IDisposable Initialize()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        return assemblies.Initialize();
+        return ProcessAssemblies.Start(assemblies);
     }
 }

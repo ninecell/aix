@@ -81,7 +81,7 @@ public sealed class ContextRegistryTests
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
             var registry = Assemblies.FromFiles([root, dependency]);
-            using var lifetime = registry.Initialize();
+            using var lifetime = ProcessAssemblies.Start(registry);
             var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = plan.CreateContext("login", 1, 1);
             var caller = old.Require("Caller");
@@ -89,14 +89,15 @@ public sealed class ContextRegistryTests
             File.Copy(Samples.Cv2, dependency, true);
             Assert.Null(old.Get("SampleC"));
             Assert.True(plan.IsPrivate("SampleC"));
-            var candidate = registry.Update([dependency]);
+            var pending = ProcessAssemblies.Prepare([dependency]);
+            var candidate = pending.Files;
             Assert.Same(registry.Get("Caller"), candidate.Get("Caller"));
             Assert.NotSame(registry.Get("SampleC"), candidate.Get("SampleC"));
             Assert.Same(registry.Get("SampleC"), Assert.Single(registry.Dependencies("Caller")));
             Assert.Same(candidate.Get("SampleC"), Assert.Single(candidate.Dependencies("Caller")));
             File.Delete(root);
             File.Delete(dependency);
-            Assert.True(candidate.TryPublish());
+            Assert.True(pending.TryPublish());
             using var next = AssemblyPlan.FromSnapshot(Assemblies.Current, [root]).CreateContext("login", 1, 2);
             Assert.Equal("gamma-v2", Call(next.Require("Caller")));
             Assert.Null(old.Get("SampleC"));

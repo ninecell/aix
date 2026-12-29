@@ -68,7 +68,7 @@ public sealed class BootNode : IAsyncLifetime
         var booter = new Booter(dir, "node");
 
         // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
-        _lifetime = Assemblies.Initialize();
+        _lifetime = ProcessAssemblies.Start(Assemblies);
         _commands = Cmd.Commands.Scan(Assemblies);
         var run = booter.Run();
         var agent = new ServiceIdentity("sample.Agent", "main");

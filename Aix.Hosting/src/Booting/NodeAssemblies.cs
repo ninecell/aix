@@ -49,14 +49,15 @@ internal sealed class NodeAssemblies
         }
     }
 
-    // 切换进程版本及新请求的装载计划。已开始的请求仍使用原来的计划。
-    internal bool TryPublish()
+    // 用待发布的程序集建立节点计划，发布成功后供新请求使用。
+    internal static bool TryPublish(ProcessAssemblies.Pending pending, IEnumerable<string> entries)
     {
+        var next = new NodeAssemblies(pending.Files, entries);
         lock (Gate)
         {
-            if (_current is null || _current._assemblies != Assemblies.Current || !_assemblies.TryPublish())
+            if (_current is null || _current._assemblies != Assemblies.Current || !pending.TryPublish())
                 return false;
-            _current = this;
+            _current = next;
             return true;
         }
     }

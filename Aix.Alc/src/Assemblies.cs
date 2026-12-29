@@ -22,17 +22,13 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 按文件绝对路径查找同一份元数据。
     private readonly FrozenDictionary<string, Metadata> _fileMapping;
 
-    // 当前程序集集合的唯一标识。
-    internal Guid Id { get; } = Guid.NewGuid();
-
-    // 创建当前集合时所用的父集合编号。直接扫描目录或读取文件时为 null。
-    // 说明：只保留编号，避免新集合一直引用旧版本的文件内容。
-    private readonly Guid? _parentId;
+    // 当前进程已生效的完整程序集集合。初始化前或运行结束后不可用。
+    // 注意：已经创建的装载环境仍按各自的装载计划解析依赖。
+    public static Assemblies Current => ProcessAssemblies.Current;
 
     // 用已有的程序集信息创建集合，并建立名称和路径索引。
-    internal Assemblies(IEnumerable<Metadata> entries, Guid? parentId = null)
+    internal Assemblies(IEnumerable<Metadata> entries)
     {
-        _parentId = parentId;
         _nameMapping = entries.ToFrozenDictionary(m => m.Identity.Name, NameComparer);
         _fileMapping = _nameMapping.Values.ToFrozenDictionary(m => m.Dll, PathsComparer);
     }
@@ -110,7 +106,6 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 说明：files 传新增或更新文件的绝对路径，removed 传要删除的程序集简单名。
     public Assemblies Update(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
-        var owner = Volatile.Read(ref _owner);
         var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);
         foreach (var name in removed ?? [])
             if (!entries.Remove(name))
@@ -119,7 +114,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         foreach (var meta in ReadFiles(files))
             entries[meta.Identity.Name] = ReuseIfUnchanged(meta);
 
-        return new Assemblies(entries.Values, Id) { CandidateOwner = owner };
+        return new Assemblies(entries.Values);
     }
 
     // 逐个读取指定文件的元数据，拒绝程序集名相同的不同文件。
