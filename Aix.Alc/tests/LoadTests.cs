@@ -104,8 +104,8 @@ public class LoadTests
 
             var empty = Assemblies.Scan([dir.FullName]);
             Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(empty, [file]));
-            var plan = AssemblyPlan.FromSnapshot(snapshot, [file]);
-            using var context = plan.ForEntry("SampleA").CreateContext(nameof(LoadTests));
+            var plan = snapshot.Plan("SampleA");
+            using var context = plan.CreateContext(nameof(LoadTests));
             var entry = context.RequireFile(file);
             Assert.Null(context.Get("SampleB"));
             Assert.Equal("alpha-beta", InvokeUseBeta(entry));

@@ -5,7 +5,7 @@ namespace Aix.Alc;
 
 // 指定一个装载环境使用哪些程序集，以及每个程序集从哪里加载。
 // 说明：多个环境可以复用同一份计划，各自加载独立的私有程序集实例。
-internal sealed class AssemblyPlan
+public sealed class AssemblyPlan
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
     // 装载器自身及其依赖的程序集名称，由默认环境提供。
@@ -17,46 +17,45 @@ internal sealed class AssemblyPlan
     private readonly Dictionary<string, string> _names = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     // 当前计划借用的程序集及其来源。
-    private readonly Dictionary<string, SharedSource> _shared = new(NoCase);
+    private readonly Dictionary<string, AssemblySource> _shared = new(NoCase);
     // 更新计划时可沿用的全部共享契约，包括当前入口暂时没有引用的契约。
-    private readonly IReadOnlyDictionary<string, SharedSource> _contracts;
-    // 记录共享程序集的标识、来源环境编号和可用的文件内容。
-    private sealed record SharedSource(AssemblyName Name, long Id, Guid Mvid, Metadata? Image);
+    private readonly IReadOnlyDictionary<string, (AssemblySource Source, Metadata? File)> _contracts;
 
-    // 根据已加载的共享程序集创建计划，并检查提供方是否允许共享。
-    private AssemblyPlan(IEnumerable<Assembly> shared, Assemblies? assemblies, Assembly? provider)
+    // 同一个名字只能由一个环境提供，即使两个环境加载的文件完全相同。
+    private AssemblyPlan(IEnumerable<AssemblySource> shared, Assemblies? assemblies)
     {
-        var allowed = provider is null ? AssemblyLoadContext.Default : AssemblyLoadContext.GetLoadContext(provider);
-        foreach (var assembly in shared)
+        ArgumentNullException.ThrowIfNull(shared);
+        var contracts = new Dictionary<string, (AssemblySource Source, Metadata? File)>(NoCase);
+        foreach (var source in shared)
         {
-            var identity = assembly.GetName();
-            var name = identity.Name!;
-            var source = AssemblyLoadContext.GetLoadContext(assembly);
-            if (source != AssemblyLoadContext.Default)
+            ArgumentNullException.ThrowIfNull(source);
+            var name = source.Name.Name ?? throw new FileLoadException("Missing shared assembly name");
+            if (contracts.TryGetValue(name, out var old))
             {
-                if (source != allowed || source is not AssemblyContext.Loader loader)
-                    throw new FileLoadException($"Cannot share a private assembly: {name}");
-                loader.Owner.CheckSource(assembly);
+                if (old.Source.Id != source.Id || old.Source.Mvid != source.Mvid)
+                    throw new FileLoadException($"Conflicting shared assembly: {name}");
+                continue;
             }
-            if (IsDefault(name) && source != AssemblyLoadContext.Default)
-                throw new FileLoadException($"Reserved assembly: {name}");
-            var id = source is AssemblyContext.Loader origin ? origin.Owner.Id : ContextRegistry.DefaultId;
-            var image = assemblies?.Get(name);
-            var binding = new SharedSource(identity, id, assembly.ManifestModule.ModuleVersionId, image);
-            if (!_shared.TryAdd(name, binding) && _shared[name].Id != id)
-                throw new FileLoadException($"Conflicting shared assembly: {name}");
+            contracts.Add(name, (source, assemblies?.Get(name) ?? source.Image));
         }
-        _contracts = _shared;
+        _contracts = contracts;
     }
 
     // 沿用原计划的契约范围，创建一份尚未选择依赖的计划。
-    private AssemblyPlan(IReadOnlyDictionary<string, SharedSource> contracts)
+    private AssemblyPlan(IReadOnlyDictionary<string, (AssemblySource Source, Metadata? File)> contracts)
     {
         _contracts = contracts;
     }
 
-    // 创建独立环境，实例编号和代次仅用于标识创建者管理的同一系列环境。
-    internal AssemblyContext CreateContext(string contextName, long instanceId = 0, long generation = 0) =>
+    /// <summary>创建独立环境，按需加载私有程序集并复用计划指定的共享来源。</summary>
+    /// <param name="contextName">用于诊断的环境名，允许重名。提供方已释放时不能再借用。</param>
+    public AssemblyContext CreateContext(string contextName)
+    {
+        return CreateContext(contextName, 0, 0);
+    }
+
+    // 创建带实例和代次标识的环境。
+    internal AssemblyContext CreateContext(string contextName, long instanceId, long generation) =>
         ContextRegistry.Create(this, contextName, (instanceId, generation));
 
     // 为指定环境准备下一代。只有现役环境可以被替换。
@@ -70,13 +69,11 @@ internal sealed class AssemblyPlan
 
     // 读取指定文件，创建并校验装载计划。
     // 注意：必须列出入口所需的全部私有依赖。
-    internal static AssemblyPlan FromFiles(IEnumerable<string> files, params Assembly[] shared) =>
-        FromFiles(files, shared, provider: null);
-
-    // 从指定文件建立计划，允许复用 provider 所在环境中明确列出的契约。
-    internal static AssemblyPlan FromFiles(IEnumerable<string> files, IEnumerable<Assembly> shared, Assembly? provider)
+    internal static AssemblyPlan FromFiles(IEnumerable<string> files, params AssemblySource[] shared)
     {
-        var plan = new AssemblyPlan(shared, null, provider);
+        var plan = new AssemblyPlan(shared, null);
+        // 显式文件清单允许直接以共享程序集为入口，不按单个私有入口裁剪。
+        foreach (var pair in plan._contracts) plan._shared.Add(pair.Key, pair.Value.Source);
         foreach (var file in files)
         {
             var path = Path.GetFullPath(file);
@@ -93,14 +90,10 @@ internal sealed class AssemblyPlan
 
     // 从指定的程序集集合中选取入口及其下行依赖，生成装载计划。
     // 说明：共享程序集的依赖由提供方负责，不再复制到当前计划中。
-    internal static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files, params Assembly[] shared) =>
-        FromSnapshot(assemblies, files, shared, provider: null);
-
-    // 从集合中建立计划。除默认环境外，只接受来自指定提供方的契约。
     internal static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files,
-        IEnumerable<Assembly> shared, Assembly? provider)
+        params AssemblySource[] shared)
     {
-        var plan = new AssemblyPlan(shared, assemblies, provider);
+        var plan = new AssemblyPlan(shared, assemblies);
         plan.SelectDependencies(assemblies, files);
         return plan;
     }
@@ -127,21 +120,22 @@ internal sealed class AssemblyPlan
                 {
                     if (IsPrivateSource(dependency)) queue.Enqueue(dependency);
                 }
-                else if (!_shared.ContainsKey(name) && !IsDefault(name))
+                else if (_contracts.TryGetValue(name, out var contract))
+                    _shared.TryAdd(name, contract.Source);
+                else if (!IsDefault(name))
                     throw new FileLoadException($"Missing dependency '{name}' of '{meta.Identity.Name}'");
             }
         }
         Validate();
     }
 
-    // 判断程序集是否需要独立加载。若由其他环境提供，则核对实际来源和模块版本。
+    // 选择私有依赖或绑定共享来源。未被入口引用的契约不占用借用。
     private bool IsPrivateSource(Metadata root)
     {
         var name = root.Identity.Name;
-        if (_shared.TryGetValue(name, out var source))
+        if (_contracts.TryGetValue(name, out var contract))
         {
-            CheckIdentity(root.Name, source.Name);
-            if (root.Guid != source.Mvid) throw new FileLoadException($"Shared assembly file changed: {root.Dll}");
+            if (_shared.TryAdd(name, contract.Source)) contract.Source.Validate(root);
             return false;
         }
         if (!IsDefault(name)) return true;
@@ -158,29 +152,16 @@ internal sealed class AssemblyPlan
         _names.Add(meta.Dll, name);
     }
 
-    // 判断指定程序集是否由本环境独立加载。
-    public bool IsPrivate(string name) => _private.ContainsKey(name);
-
-    // 为指定入口单独生成一份计划，只选取该入口需要的私有程序集和共享来源。
-    // 说明：复用已有文件内容，不重新读盘。
-    public AssemblyPlan ForEntry(string name)
+    // 查找本环境独立装载的程序集，不允许转借其他环境的契约。
+    internal Metadata Owned(string name)
     {
-        if (!IsPrivate(name)) throw new FileLoadException($"Unknown entry assembly: {name}");
-        var result = new AssemblyPlan(_contracts);
-        var pending = new Queue<string>([name]);
-        while (pending.TryDequeue(out var key))
-        {
-            if (_shared.TryGetValue(key, out var source))
-            {
-                result._shared.TryAdd(key, source);
-                continue;
-            }
-            if (!_private.TryGetValue(key, out var meta) || result.IsPrivate(key)) continue;
-            result.Add(meta);
-            foreach (var dependency in meta.Refs) pending.Enqueue(dependency.Name);
-        }
-        return result;
+        return _private.TryGetValue(name, out var file)
+            ? file
+            : throw new FileLoadException($"Assembly not owned by this context: {name}");
     }
+
+    // 判断指定程序集是否由本环境独立加载。
+    internal bool IsPrivate(string name) => _private.ContainsKey(name);
 
     // 根据本次改动生成新的程序集集合及入口装载计划。
     // 注意：未改动的文件沿用本计划中的版本，新增的私有依赖必须一并提供。
@@ -196,17 +177,16 @@ internal sealed class AssemblyPlan
                 throw new FileLoadException($"Cannot update a shared assembly: {name}");
         }
 
-        var contracts = _contracts.Values.Select(source => source.Image).OfType<Metadata>();
+        var contracts = _contracts.Values.Select(contract => contract.File).OfType<Metadata>();
         var combined = new Assemblies(next.Concat(contracts));
         var root = next.Find(entry);
         var plan = new AssemblyPlan(_contracts);
-        foreach (var pair in _contracts) plan._shared.Add(pair.Key, pair.Value);
         plan.SelectDependencies(combined, [root.Dll]);
         // 不能把入口用不到的文件当作更新成功，否则下一次更新时会找不到它。
         foreach (var file in changes)
             if (!plan._names.ContainsKey(Path.GetFullPath(file)))
                 throw new FileLoadException($"Assembly not used by '{entry}': {file}");
-        return (combined, plan.ForEntry(entry));
+        return (combined, plan);
     }
 
     // 查找装载器自身及其依赖的程序集名称。
@@ -305,21 +285,15 @@ internal sealed class AssemblyPlan
         throw new FileLoadException($"Loaded assembly does not match the plan: {request}");
     }
 
-    // 按计划解析依赖：私有程序集从内存加载，其他程序集从指定的共享环境或默认环境取得。
-    internal Assembly Load(AssemblyLoadContext context, AssemblyName request, IReadOnlyDictionary<long, ContextAccess> sources)
+    // 从计划指定的提供方或默认环境取得共享依赖。
+    internal Assembly LoadShared(AssemblyName request, IReadOnlyDictionary<long, ContextAccess> sources)
     {
         var name = request.Name!;
-        if (_private.TryGetValue(name, out var meta))
-        {
-            CheckIdentity(request, meta.Name);
-            using var stream = meta.OpenStream();
-            return context.LoadFromStream(stream);
-        }
         if (_shared.TryGetValue(name, out var shared))
         {
             CheckIdentity(request, shared.Name);
             if (shared.Id == ContextRegistry.DefaultId) return LoadDefault(shared.Name);
-            return sources[shared.Id].Get(name) ?? throw new FileLoadException($"Shared assembly unavailable: {name}");
+            return sources[shared.Id].Resolve(name);
         }
         if (IsDefault(name)) return LoadDefault(request);
         throw new FileLoadException($"Assembly not declared: {request}");

@@ -91,7 +91,7 @@ internal partial class Booter
     // 说明：执行后释放环境，避免 Add<T> 引用的业务类型随节点常驻。
     private Orchestration InvokeOrchestrator(Assemblies assemblies, string assemblyName, int methodToken)
     {
-        var plan = NodeAssemblies.Plan(assemblies, [assemblyName]);
+        var plan = NodeAssemblies.Plan(assemblies, assemblyName);
         using var context = plan.CreateContext($"orchestrator:{NodeName}");
         var assembly = context.Require(assemblyName);
         // 从扫描时的同一份程序集按标识定位方法，避免误选同名重载。

@@ -77,7 +77,7 @@ public sealed class AssembliesTests : IDisposable
         using var types = assemblies.ScanTypes();
         Assert.Throws<FileNotFoundException>(() => Assert.Single(types).GetInterfaces());
         Assert.Throws<FileLoadException>(() => assemblies.CreateContext("missing", "Plugin"));
-        using var context = assemblies.CreateContext("plugin", "Plugin", contract);
+        using var context = assemblies.CreateContext("plugin", "Plugin", AssemblySource.FromDefault(contract));
         var plugin = context.Require("Plugin").GetType("Plugin", true)!;
         Assert.IsAssignableFrom<IPlugin>(Activator.CreateInstance(plugin));
     }

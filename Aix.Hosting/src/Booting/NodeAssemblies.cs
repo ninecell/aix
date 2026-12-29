@@ -72,31 +72,32 @@ internal sealed class NodeAssemblies
     internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
         _assemblies = assemblies;
-        _builtin = AssemblyPlan.FromFiles([], [Hosting], provider: Hosting);
+        _builtin = AssemblyPlan.FromFiles([], AssemblySource.FromLoaded(Hosting));
         var names = entries.Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var plan = Plan(assemblies, names);
-        _entries = names.ToDictionary(name => name, plan.ForEntry, StringComparer.OrdinalIgnoreCase);
+            .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase));
+        _entries = names.ToDictionary(name => name, name => Plan(assemblies, name), StringComparer.OrdinalIgnoreCase);
     }
 
     // 为指定入口选择私有依赖，并复用当前宿主提供的契约。
-    internal static AssemblyPlan Plan(Assemblies assemblies, IEnumerable<string> entries) =>
-        AssemblyPlan.FromSnapshot(assemblies, entries.Select(name => assemblies.Find(name).Dll), Contracts, provider: Hosting);
+    internal static AssemblyPlan Plan(Assemblies assemblies, string entry)
+    {
+        return assemblies.Plan(entry, Contracts);
+    }
 
     // 列出不同加载上下文必须共用的程序集。
     // 注意：不要共享仅供内部实现使用的库，否则不同服务会共用这些库的静态状态。
-    private static readonly Assembly[] Contracts =
+    private static readonly AssemblySource[] Contracts =
     [
         // TODO: 干掉这里这种手写列表的方式
-        Hosting,
-        typeof(Command).Assembly,
-        typeof(Conf.Section).Assembly,
-        typeof(Core.IService).Assembly,
-        typeof(Http.HttpRequest).Assembly,
-        typeof(Service.Service).Assembly,
+        AssemblySource.FromLoaded(Hosting),
+        AssemblySource.FromLoaded(typeof(Command).Assembly),
+        AssemblySource.FromLoaded(typeof(Conf.Section).Assembly),
+        AssemblySource.FromLoaded(typeof(Core.IService).Assembly),
+        AssemblySource.FromLoaded(typeof(Http.HttpRequest).Assembly),
+        AssemblySource.FromLoaded(typeof(Service.Service).Assembly),
         // 要让业务日志沿用节点的输出位置和级别，日志工厂和接口都必须共享。
-        typeof(Logging.LoggerFactory).Assembly,
-        typeof(Microsoft.Extensions.Logging.ILogger).Assembly
+        AssemblySource.FromLoaded(typeof(Logging.LoggerFactory).Assembly),
+        AssemblySource.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
     ];
 
     // 每次调用取一次当前节点计划。内置命令复用宿主，其他命令必须是本节点允许的入口。

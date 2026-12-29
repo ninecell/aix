@@ -79,7 +79,7 @@ public class AssemblyContextTests
     {
         using var source = AssemblyPlan.FromFiles([Samples.C]).CreateContext("cache-source");
         var shared = source.Require("SampleC");
-        using var context = AssemblyPlan.FromFiles([Samples.B], [shared], provider: shared).CreateContext("cache-child");
+        using var context = AssemblyPlan.FromFiles([Samples.B], source.Export("SampleC")).CreateContext("cache-child");
         var loader = AssemblyLoadContext.GetLoadContext(context.Require("SampleB"))!;
         var copy = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
         Assert.Equal(shared.ManifestModule.ModuleVersionId, copy.ManifestModule.ModuleVersionId);
@@ -99,7 +99,7 @@ public class AssemblyContextTests
 
             using var source = AssemblyPlan.FromSnapshot(assemblies, [file]).CreateContext("source");
             var shared = source.RequireFile(file);
-            var plan = AssemblyPlan.FromSnapshot(assemblies, [file], [shared], provider: shared);
+            var plan = AssemblyPlan.FromSnapshot(assemblies, [file], source.Export("SampleC"));
             Assert.False(plan.IsPrivate("SampleC"));
             using var child = plan.CreateContext("child");
             Assert.Same(shared, child.LoadFromAssemblyName(shared.GetName()));
@@ -107,7 +107,7 @@ public class AssemblyContextTests
             using var other = AssemblyPlan.FromFiles([Samples.Cv2]).CreateContext("other");
             var replacement = other.Require("SampleC");
             Assert.Equal(shared.FullName, replacement.FullName);
-            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(assemblies, [file], [replacement], provider: replacement));
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(assemblies, [file], other.Export("SampleC")));
         }
         finally { dir.Delete(true); }
     }

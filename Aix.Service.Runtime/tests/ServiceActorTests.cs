@@ -13,7 +13,7 @@ public sealed class ServiceActorTests
     private const string Kind = "test.lifecycle";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     // 让测试和服务共用 Probe 类型，以便直接观察构造和生命周期事件。
-    private static readonly AssemblyPlan Plan = AssemblyPlan.FromFiles([], typeof(Probe).Assembly);
+    private static readonly AssemblyPlan Plan = AssemblyPlan.FromFiles([], AssemblySource.FromDefault(typeof(Probe).Assembly));
 
     // 提供可控制的构造过程和生命周期结果，用于观察 Actor 后续执行的操作。
     [ServiceDescriptorAttribute(Kind)]

@@ -68,7 +68,7 @@ public sealed class RetirementTests
     {
         var source = AssemblyPlan.FromFiles([Samples.B]).CreateContext("retry");
         var shared = source.Require("SampleB");
-        var child = AssemblyPlan.FromFiles([Samples.A], [shared], provider: shared).CreateContext("retry-child");
+        var child = AssemblyPlan.FromFiles([Samples.A], source.Export("SampleB")).CreateContext("retry-child");
         var root = child.Require("SampleA");
         var loader = child.LoadContext;
         loader.Unloading += _ => throw new InvalidOperationException("unload callback failed");
@@ -189,8 +189,7 @@ public sealed class RetirementTests
     {
         var plan = AssemblyPlan.FromFiles([Samples.C]);
         using var source = plan.CreateContext("identity");
-        var contract = source.Require("SampleC");
-        var selected = shared ? AssemblyPlan.FromFiles([], [contract], provider: contract) : plan;
+        var selected = shared ? AssemblyPlan.FromFiles([], source.Export("SampleC")) : plan;
         using var child = selected.CreateContext("identity-child");
         var mismatch = new AssemblyName("SampleC, PublicKeyToken=1122334455667788");
         Assert.Throws<FileLoadException>(() => child.LoadFromAssemblyName(mismatch));
@@ -211,20 +210,20 @@ public sealed class RetirementTests
         Assert.Equal(ContextState.Active, Info(active.Id).State);
 
         var oldAssembly = active.Require("SampleC");
-        var oldPlan = AssemblyPlan.FromFiles([], [oldAssembly], provider: oldAssembly);
+        var oldPlan = AssemblyPlan.FromFiles([], active.Export("SampleC"));
         using var old = oldPlan.CreateContext("old");
         using var candidate = nextPlan.CreateCandidate(active, 3);
         var nextAssembly = candidate.Require("SampleC");
         Assert.Equal(ContextState.Candidate, Info(candidate.Id).State);
         Assert.Equal(active.Id, Info(candidate.Id).ReplacesId);
         Assert.Equal(active.Id, Info(old.Id).SharedId);
-        Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([], [nextAssembly], provider: nextAssembly));
+        Assert.Throws<FileLoadException>(() => candidate.Export("SampleC"));
         candidate.Replace(active);
         Assert.Equal(ContextState.Active, Info(candidate.Id).State);
         Assert.Equal(ContextState.Retiring, Info(active.Id).State);
         Assert.Throws<ObjectDisposedException>(() => oldPlan.CreateContext("stale"));
         active.Dispose();
-        using var next = AssemblyPlan.FromFiles([], [nextAssembly], provider: nextAssembly).CreateContext("next");
+        using var next = AssemblyPlan.FromFiles([], candidate.Export("SampleC")).CreateContext("next");
         Assert.Equal(candidate.Id, Info(next.Id).SharedId);
         Assert.Same(nextAssembly, next.Require("SampleC"));
         Assert.Same(oldAssembly, old.LoadFromAssemblyName(new AssemblyName("SampleC")));

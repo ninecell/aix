@@ -113,7 +113,7 @@ public sealed class ServiceRegistryTests : IDisposable
             ["first"] = new() { Kind = "first", AssemblyName = "Sample", ClassName = "Sample.First", Amount = 1, Weight = 1 },
             ["test.Local"] = ServiceDescriptor.Resolve<Local>()
         };
-        var plan = Aix.Alc.AssemblyPlan.FromFiles([], typeof(Local).Assembly);
+        var plan = Aix.Alc.AssemblyPlan.FromFiles([], Aix.Alc.AssemblySource.FromDefault(typeof(Local).Assembly));
         ServiceSystem.Start(table, _ => plan);
         table["first"].Amount = 42;
         table["test.Local"].Depends[0] = "changed";

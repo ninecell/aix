@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Frozen;
-using System.Reflection;
 using Aix.Utils;
 
 namespace Aix.Alc;
@@ -85,15 +84,24 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     /// <summary>为入口程序集和它的依赖创建独立的装载环境。用完后请释放该环境。</summary>
     /// <param name="contextName">用于诊断的环境名，例如 Agent:1001。允许重名，不是文件路径。</param>
     /// <param name="assemblyName">入口程序集的简单名，例如 Game.Agent，不带目录和 .dll 后缀。</param>
-    /// <param name="shared">需要复用的默认环境中的契约程序集，例如 typeof(IPlugin).Assembly。</param>
+    /// <param name="shared">允许复用的程序集来源，只借用入口及其私有依赖实际引用的项。</param>
     /// <example><code>using var context = assemblies.CreateContext("Agent:1001", "Game.Agent");</code></example>
-    public AssemblyContext CreateContext(string contextName, string assemblyName, params Assembly[] shared)
+    public AssemblyContext CreateContext(string contextName, string assemblyName, params AssemblySource[] shared)
     {
-        var meta = Find(assemblyName);
-        var plan = AssemblyPlan.FromSnapshot(this, [meta.Dll], shared);
+        return Plan(assemblyName, shared).CreateContext(contextName);
+    }
+
+    /// <summary>为指定入口生成可重复创建独立环境的装载计划。</summary>
+    /// <param name="assemblyName">要独立装载的入口程序集简单名，不带目录和 .dll 后缀。</param>
+    /// <param name="shared">由 AssemblySource.FromDefault 或 AssemblyContext.Export 取得的共享来源。</param>
+    /// <remarks>生成计划不会借用提供方；创建环境时提供方仍须可用。</remarks>
+    public AssemblyPlan Plan(string assemblyName, params AssemblySource[] shared)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
+        var plan = AssemblyPlan.FromSnapshot(this, [Find(assemblyName).Dll], shared);
         if (!plan.IsPrivate(assemblyName))
             throw new FileLoadException($"Entry must be a private assembly: {assemblyName}");
-        return plan.CreateContext(contextName);
+        return plan;
     }
 
     // 按简单名获取程序集的元数据。找不到时抛出异常。

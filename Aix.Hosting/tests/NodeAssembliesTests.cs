@@ -47,7 +47,7 @@ public sealed class NodeAssembliesTests
     {
         // 测试进程已在默认上下文加载 Aix.Hosting，另加载一份才能区分节点实际使用的实例。
         var hosting = typeof(NodeAssemblies).Assembly;
-        var references = hosting.GetReferencedAssemblies().Select(Assembly.Load).ToArray();
+        var references = hosting.GetReferencedAssemblies().Select(Assembly.Load).Select(AssemblySource.FromDefault).ToArray();
         var plan = AssemblyPlan.FromFiles([hosting.Location], references);
         using var context = plan.CreateContext("server");
         var entry = context.RequireFile(hosting.Location);

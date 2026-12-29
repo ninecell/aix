@@ -15,8 +15,8 @@ public sealed class AssemblyContext : IDisposable
         get => Volatile.Read(ref field);
         private set => Volatile.Write(ref field, value);
     }
-    // 仅这些由装载计划实际加载的实例可以提供给其他环境，不能直接信任加载器缓存。
-    private readonly HashSet<Assembly> _owned = new(ReferenceEqualityComparer.Instance);
+    // 本环境按计划装入的私有程序集，不包括外部直接放进加载器缓存的实例。
+    private readonly PrivateAssemblies _owned = new();
     // 本环境已从其他环境取得的程序集及其来源。
     private readonly Dictionary<string, AssemblyInfo> _bindings = new(StringComparer.OrdinalIgnoreCase);
     // 本环境借用的共享环境，按来源编号查找。
@@ -89,16 +89,32 @@ public sealed class AssemblyContext : IDisposable
         return access.Get(name);
     }
 
-    // 核对指定契约确实是本环境按计划加载的私有程序集。
-    // 说明：创建借用环境时会再次检查来源并取得访问凭证。
-    internal void CheckSource(Assembly assembly)
+    /// <summary>提供本环境的一份私有程序集，供其他装载计划复用。</summary>
+    /// <param name="name">程序集简单名，不带目录和 .dll 后缀。</param>
+    /// <remarks>不触发装载，也不转借从其他环境取得的程序集。</remarks>
+    public AssemblySource Export(string name)
     {
-        using var access = ContextRegistry.Acquire(Id);
-        lock (_gate)
-        {
-            if (Info.State != ContextState.Active || !_owned.Contains(assembly))
-                throw new FileLoadException($"Invalid assembly source: {assembly.FullName}");
-        }
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        using var access = Acquire();
+        if (Info.State != ContextState.Active)
+            throw new FileLoadException($"Invalid assembly source: {name}");
+        return new AssemblySource(Id, _plan!.Owned(name));
+    }
+
+    // 通过已取得的借用访问来源；提供方停止接受新借用后仍可首次加载。
+    internal Assembly LoadForBorrower(string name)
+    {
+        // 借用结束前不会清除计划或释放加载器。
+        return _owned.Load(LoadContext, _plan!.Owned(name));
+    }
+
+    // 导出已装载的契约，拒绝绕过本环境装载计划的同名副本。
+    internal AssemblySource ExportLoaded(Assembly assembly)
+    {
+        var name = assembly.GetName().Name ?? throw new FileLoadException("Missing assembly name");
+        var source = Export(name);
+        _owned.Check(assembly);
+        return source;
     }
 
     // 将 .NET 的程序集加载请求交给所属环境处理。
@@ -123,17 +139,17 @@ public sealed class AssemblyContext : IDisposable
         }
         try
         {
-            var assembly = plan.Load(LoadContext, name, _sources);
-            var source = AssemblyLoadContext.GetLoadContext(assembly);
-            if (source == _loader)
+            // .NET 的按名解析请求包含简单名。
+            if (plan.IsPrivate(name.Name!))
             {
-                lock (_gate) _owned.Add(assembly);
+                var file = plan.Owned(name.Name!);
+                AssemblyPlan.CheckIdentity(name, file.Name);
+                return _owned.Load(LoadContext, file);
             }
-            else
-            {
-                var binding = ContextRegistry.Describe(assembly, source);
-                lock (_gate) _bindings[binding.Name] = binding;
-            }
+
+            var assembly = plan.LoadShared(name, _sources);
+            var binding = ContextRegistry.Describe(assembly, AssemblyLoadContext.GetLoadContext(assembly));
+            lock (_gate) _bindings[binding.Name] = binding;
             return assembly;
         }
         finally { Release(); }

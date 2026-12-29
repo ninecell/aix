@@ -33,7 +33,8 @@ public sealed class ServiceRuntimeTests
             type.SetCustomAttribute(new CustomAttributeBuilder(ctor, ["test.agent"]));
             type.CreateType();
             builder.Save(file);
-            var plan = AssemblyPlan.FromFiles([file], typeof(Service).Assembly, typeof(IService).Assembly);
+            var plan = AssemblyPlan.FromFiles([file], AssemblySource.FromDefault(typeof(Service).Assembly),
+                AssemblySource.FromDefault(typeof(IService).Assembly));
             var descriptor = new ServiceDescriptor { Kind = "test.agent", AssemblyName = name, ClassName = "Game.Agent" };
             var definition = new ServiceDefinition(descriptor, plan);
             var context = new Context();

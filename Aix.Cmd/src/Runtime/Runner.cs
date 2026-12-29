@@ -43,7 +43,7 @@ internal static partial class CommandRunner
             return existing;
         }
 
-        context = assemblies.CreateContext(cmd.Path, cmd.AsmName, typeof(Command).Assembly);
+        context = assemblies.CreateContext(cmd.Path, cmd.AsmName, AssemblySource.FromDefault(typeof(Command).Assembly));
         return context.Require(cmd.AsmName);
     }
 

@@ -178,6 +178,13 @@ internal sealed class ContextAccess : IDisposable
         Interlocked.Exchange(ref _context, null)?.Release();
     }
 
+    // 通过已有借用按需加载提供方的私有程序集，即使提供方已停止接受新借用。
+    internal Assembly Resolve(string name)
+    {
+        var context = _context ?? throw new ObjectDisposedException(nameof(ContextAccess));
+        return context.LoadForBorrower(name);
+    }
+
     // 按简单名查找借用环境已经加载的程序集，找不到时返回 null。
     public Assembly? Get(string name)
     {

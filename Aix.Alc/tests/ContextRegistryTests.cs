@@ -28,7 +28,7 @@ public sealed class ContextRegistryTests
         Assert.Contains(users, x => x.Id == one.Id && x.InstanceId == 7 && x.Generation == 1);
         Assert.Contains(users, x => x.Id == two.Id && x.InstanceId == 8);
         Assert.Throws<FileLoadException>(() => one.LoadFromAssemblyName(new AssemblyName("SampleC")));
-        Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([Samples.A], Beta(b)));
+        Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(Beta(b)));
     }
 
     [Fact]
@@ -36,12 +36,12 @@ public sealed class ContextRegistryTests
     {
         using var host = AssemblyPlan.FromFiles([B]).CreateContext("host");
         var shared = host.Require("SampleB");
-        using var service = AssemblyPlan.FromFiles([Samples.A], [shared], provider: shared).CreateContext("agent", 1, 1);
+        using var service = AssemblyPlan.FromFiles([Samples.A], host.Export("SampleB")).CreateContext("agent", 1, 1);
         Assert.Same(shared, Beta(service.Require("SampleA")));
         Assert.Null(service.Get("SampleB"));
         Assert.Contains(ContextRegistry.GetInfo(service.Id)!.Assemblies,
             a => a.Name == "SampleB" && a.SourceId == host.Id);
-        Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([B], [shared], provider: shared));
+        Assert.Throws<FileLoadException>(() => AssemblyPlan.FromFiles([B], host.Export("SampleB")));
         host.Dispose();
         Assert.Equal(ContextState.Retiring, ContextRegistry.GetInfo(host.Id)!.State);
         Assert.Throws<ObjectDisposedException>(() => ContextRegistry.Acquire(host.Id));
@@ -121,9 +121,9 @@ public sealed class ContextRegistryTests
             var first = Assemblies.FromFiles([root, Samples.C]);
             using var source = AssemblyPlan.FromSnapshot(first, [Samples.C]).CreateContext("contract");
             var shared = source.Require("SampleC");
-            var plan = AssemblyPlan.FromSnapshot(first, [root], [shared], provider: shared);
+            var plan = AssemblyPlan.FromSnapshot(first, [root], source.Export("SampleC"));
             var next = first.Update([Samples.Cv2]);
-            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(next, [root], [shared], provider: shared));
+            Assert.Throws<FileLoadException>(() => AssemblyPlan.FromSnapshot(next, [root], source.Export("SampleC")));
             using var old = plan.CreateContext("old");
             Assert.Same(shared, old.LoadFromAssemblyName(shared.GetName()));
         }
@@ -210,7 +210,7 @@ public sealed class ContextRegistryTests
     {
         using var host = AssemblyPlan.FromFiles([B]).CreateContext("host");
         var shared = host.Require("SampleB");
-        var plan = AssemblyPlan.FromFiles([Samples.A], [shared], provider: shared);
+        var plan = AssemblyPlan.FromFiles([Samples.A], host.Export("SampleB"));
         using var service = plan.CreateContext("agent", 10, 1);
         var root = service.Require("SampleA");
         var refs = new[] { new WeakReference(host.LoadContext), new WeakReference(shared) };
@@ -222,9 +222,9 @@ public sealed class ContextRegistryTests
     [Fact]
     public void 同一批文件按入口限制可见范围_不回退到其他服务或默认环境()
     {
-        var all = AssemblyPlan.FromFiles([Samples.A, B, Samples.C]);
-        using var one = all.ForEntry("SampleA").CreateContext("agent", 7, 1);
-        using var two = all.ForEntry("SampleC").CreateContext("chat", 8, 1);
+        var all = Assemblies.FromFiles([Samples.A, B, Samples.C]);
+        using var one = all.Plan("SampleA").CreateContext("agent", 7, 1);
+        using var two = all.Plan("SampleC").CreateContext("chat", 8, 1);
         Assert.Equal("gamma", Gamma(two.Require("SampleC")));
         Assert.NotNull(Beta(one.Require("SampleA")));
         Assert.Throws<FileLoadException>(() => one.Require("SampleC"));
@@ -239,11 +239,12 @@ public sealed class ContextRegistryTests
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         using var host = AssemblyPlan.FromSnapshot(assemblies, [B]).CreateContext("contracts");
         var shared = host.Require("SampleB");
-        var plan = AssemblyPlan.FromSnapshot(assemblies, [Samples.A, B], [shared], provider: shared);
-        using var child = plan.ForEntry("SampleA").CreateContext("job");
+        var source = host.Export("SampleB");
+        var plan = assemblies.Plan("SampleA", source);
+        using var child = plan.CreateContext("job");
         Assert.Same(shared, Beta(child.Require("SampleA")));
         Assert.Null(child.Get("SampleB"));
-        Assert.Throws<FileLoadException>(() => plan.ForEntry("SampleB"));
+        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleB", source));
     }
 
     [Fact]
