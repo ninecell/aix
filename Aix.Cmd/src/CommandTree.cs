@@ -31,15 +31,29 @@ public sealed class CommandTree : IReadOnlyList<CommandInfo>, IDisposable
     public CommandInfo this[int index] => _items[index];
 
     // 在本层按名称查找命令，不区分大小写，未找到时返回 null。
-    public CommandInfo? Get(string name) => _names.GetValueOrDefault(name);
+    public CommandInfo? Get(string name)
+    {
+        return _names.GetValueOrDefault(name);
+    }
 
     // 从本层开始匹配命令路径，执行选定的动作并返回退出码。
     // 注意：子树不查找上级命令，也不接受空输入。只有从根命令开始匹配时，空输入才表示 help。
-    internal Task<int> Execute(CommandContext ctx) => CommandRunner.Execute(this, ctx);
+    // 主要是为了适配 Aix.Hosting > AdminConsole 模块的 "独立执行 admin 子命令" 的需求。
+    internal Task<int> Execute(CommandContext ctx)
+    {
+        return CommandRunner.Execute(this, ctx);
+    }
 
     // 遍历本层的全部命令。
-    public IEnumerator<CommandInfo> GetEnumerator() => _items.AsEnumerable().GetEnumerator();
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public IEnumerator<CommandInfo> GetEnumerator()
+    {
+        return _items.AsEnumerable().GetEnumerator();
+    }
+
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
 
     // 取消当前根命令树在进程中的登记。
     // 说明：释放子树或重复释放旧的根命令树不会影响当前登记。
