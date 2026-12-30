@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Aix.Logging;
 
 // 按类别提供日志记录器，统一管理日志输出、级别和模板统计。
+// 说明：默认只向控制台输出 Info 及以上级别的日志。切换配置后，已有记录器自动使用新的输出和级别。
 public static class LoggerFactory
 {
     // 配置文件里日志配置的段名，即 [logging]。
@@ -32,7 +33,7 @@ public static class LoggerFactory
     // 应用日志配置并切换输出。
     // 说明：未指定 provider 时使用内置控制台，此时不能配置文件路径。
     // 注意：配置成功后必须先调用 Dispose 才能再次配置。配置无效或初始化失败时抛出异常，原有输出不变。
-    // 注意：传入的 provider 由工厂释放；配置失败时立即释放，成功时随管道一起释放。
+    // 注意：工厂会在配置失败时立即释放传入的 provider，成功时在 Dispose 中释放。不要再次传入正在使用的实例。
     public static void Config(ILoggerOptions options, ILoggerProvider? provider = null)
     {
         LogPipeline old;
@@ -82,6 +83,7 @@ public static class LoggerFactory
 
     // 设置指定类别及其子类别的最低日志级别。
     // 说明：按点号分段匹配，最长的前缀优先。相同前缀下，运行时设置优先于配置。
+    // 说明：设为 None 可关闭匹配该规则的日志，不影响有更具体规则的子类别。
     public static void SetLevel(string name, Level level)
     {
         RequireName(name);
@@ -106,14 +108,18 @@ public static class LoggerFactory
 
     /// <summary>
     ///     返回当前日志管道中各消息模板的使用次数，按次数从多到少排列。
-    ///     说明：只统计通过级别检查且包含消息模板的日志，切换管道后重新计数。
+    ///     说明：通过级别检查后、交给输出实现前按模板原文计数，次数相同按原文升序排列。切换管道后重新计数。
+    ///     注意：没有原始消息模板的日志不计入统计，计数也不代表成功写入的条数。
     /// </summary>
     public static IReadOnlyList<(string Template, long Count)> TemplateStats()
     {
         return Pipeline.Templates.Snapshot();
     }
 
-    /// <summary>释放当前日志管道并恢复默认控制台输出，之后可以重新配置。</summary>
+    /// <summary>
+    ///     释放当前日志输出，恢复默认控制台输出并允许重新配置。
+    ///     说明：已有记录器可继续使用，运行时设置的级别和模板统计会重置。
+    /// </summary>
     public static void Dispose()
     {
         LogPipeline old;

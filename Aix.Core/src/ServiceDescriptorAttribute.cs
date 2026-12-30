@@ -15,6 +15,7 @@ public sealed class ServiceDescriptorAttribute(string kind) : Attribute
 
     /// <summary>
     ///     列出本服务依赖的单例服务的 Kind。
+    ///     说明：启动清单中显式指定的依赖会替换此列表，空数组表示取消全部依赖。
     /// </summary>
     public string[]? Depends { get; init; }
 
@@ -30,10 +31,12 @@ public sealed class ServiceDescriptorAttribute(string kind) : Attribute
     private const long DefaultWeight = 1;
 
     // 指定计算启动顺序时使用的初始权重，最小值和默认值均为 1。
+    // 说明：启动清单为此服务指定权重时，使用清单中的值。
     // 说明：服务的累计权重还包括所有直接依赖它的服务的累计权重，累计权重越大越先启动。
     public long Weight { get; init; } = DefaultWeight;
 
     // 指定服务需要的配置节类型，未指定表示不需要配置。
     // 注意：配置类型须继承 Aix.Conf.Section，并提供公共无参构造函数。
+    // 注意：创建或更新服务时，main 配置空间中必须已有对应配置节并通过校验。
     public Type? Conf { get; init; }
 }

@@ -4,9 +4,9 @@ namespace Aix.Conf.Benchmarks;
 
 /// <summary>
 /// 用 tests/server.toml 估算加载文件、读取和更新配置的平均耗时与内存分配量。
-/// 先预热再计时，结果适合比较数量级。
-/// 跑法：dotnet run -c Release --project Aix.Conf/Aix.Conf.Benchmarks.csproj
-/// 结果随机器环境一起记录在同目录 results.md。
+/// 说明：先预热再计时，结果适合比较数量级。可在仓库根目录运行以下命令：
+/// <code>dotnet run -c Release --project Aix.Conf/Aix.Conf.Benchmarks.csproj</code>
+/// 历史测量结果及对应的机器环境见同目录 results.md。
 /// </summary>
 public static class Program
 {

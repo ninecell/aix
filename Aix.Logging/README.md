@@ -14,8 +14,8 @@ console = true              # 输出到控制台；这行不写默认也是 true
 
 [logging.level]
 default = "info"               # 全局默认级别
-"Game" = "debug"               # 只把 Game 开头的类别开到 debug
-"Proto" = "warn"               # protoactor 内部日志只留 warn 以上
+"Game" = "debug"               # Game 及其子类别（如 Game.Lobby）使用 debug，不匹配 GameServer
+"Proto" = "warn"               # Proto 及其子类别只记录 warn 及以上级别的日志
 
 [logging.file]
 path = "logs/game-.log"     # 不配 path 就不写文件
@@ -38,9 +38,9 @@ Configure.TryGet<LoggerSection>(out var section);
 var logging = section ?? LoggerSection.Default;    // [logging] 段没写就用全默认
 LoggerFactory.Config(logging, new SerilogProvider(logging));   // 第二个参数是输出实现实例；不传就用内置控制台
 
-// ……运行期全进程各处 LoggerFactory.Create("Game.Lobby") 按名字拿 logger……
+// 运行时可通过 LoggerFactory.Create("Game.Lobby") 取得指定类别的记录器。
 
-LoggerFactory.Dispose();   // 退出前调用：写完队列里还没落盘的日志再关输出，恢复默认控制台输出
+LoggerFactory.Dispose();   // 退出前等待队列中的日志处理完毕，释放 Serilog 输出并恢复默认控制台输出。
 ```
 
 `LoggerSection`（Aix.Hosting）是 `[logging]` 段的实现，日志配置的默认值只有它一份（本库只消费配置，不为默认值负责；默认行格式原文定义在 `LoggerFactory.DefaultTemplate`，配置前后的输出格式连续）；Serilog 输出实现在 `Aix.Serilog`，启动时 `LoggerFactory.Config(logging, new SerilogProvider(logging))`，`aix server start` 已内置这一步。
@@ -59,7 +59,7 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 public sealed class LobbyService
 {
-    private readonly ILogger _log = LoggerFactory.Create("Game.Lobby");   // 拿一次存成字段，名字跟着组件走
+    private readonly ILogger _log = LoggerFactory.Create("Game.Lobby");   // 记录器可重复使用，调整日志级别后无需重新获取。
 
     public void Enter(long playerId)
     {
@@ -109,17 +109,17 @@ System.InvalidOperationException: ...
 [logging]
 console = true                  # 是否输出到控制台（标准输出）。true / false，默认 true，整行不写也是 true
 #template = "..."               # 自定义每行格式，控制台和文件共用；不配（默认）用默认格式，写法见「时间戳与输出格式」。
-                                # 配了必须包含 {Message}；留空或全是空白启动直接报错——要默认格式就把这行删掉
+                                # 自定义模板必须包含区分大小写的 {Message}，留空或全是空白会导致配置失败。
 
 [logging.level]
-default = "info"                # 全局默认级别，默认 info；不能写 none（会关掉整个进程的日志，启动直接报错）
-"Game" = "debug"                # 其他的键都是"类别名 = 级别"：按点号前缀匹配，最长的条目赢，类别名不分大小写
-"Game.Lobby" = "warn"           # 同一类名可以写多条，精确的压过宽泛的
-"Noisy" = "none"                # none = 整类静音
+default = "info"                # 没有匹配的类别规则时使用，默认为 info，不能设为 none。
+"Game" = "debug"                # 类别名不区分大小写，按点号分段匹配，最长的匹配前缀优先。
+"Game.Lobby" = "warn"           # 含点号的类别名要加引号。Game.Lobby 和它的子类别优先使用 warn。
+"Noisy" = "none"                # 关闭 Noisy 类别的日志。
 
 [logging.file]
 path = "logs/game-.log"         # 文件路径，文件名里会插入日期；不配 path 就不写文件
-maxSizeMB = 100                 # 单文件大小上限，MB，配了至少 1；不配（默认）不按大小换，只按天换
+maxSizeMB = 100                 # 每个文件达到此大小后换新文件，单位为兆字节，至少为 1。省略时只按天换文件。
 retainDays = 30                 # 旧文件保留天数，至少 1；不配（默认）一个都不删
 ```
 
@@ -191,11 +191,11 @@ retainDays = 30
 ```toml
 [logging.level]
 default = "info"
-"Game.Lobby" = "debug"      # 只有 Lobby 开 debug，其余照旧
+"Game.Lobby" = "debug"      # Game.Lobby 及其子类别使用 debug。
 ```
 
 ```csharp
-LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 运行时只调这一个实例
+LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 按完整类别名设置级别，不影响其他房间。
 ```
 
 改每行长什么样（时间格式、字段增减）配 `template`，见「时间戳与输出格式」。
@@ -242,9 +242,9 @@ template = "{Timestamp:yyyy.MMdd.HHmm.ssffffff} [{Level:u3}] {SourceContext}: {M
 
 ```csharp
 LoggerFactory.SetLevel(Level.Debug);                       // 全局默认
-LoggerFactory.SetLevel("Game", Level.Debug);               // 所有 Game.* 类别
-LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 只这一个实例
-LoggerFactory.ClearLevel("Game.Room.room-5");              // 删掉这条运行时条目，回落到 node.toml
+LoggerFactory.SetLevel("Game", Level.Debug);               // 适用于 Game 及其没有更具体规则的子类别。
+LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace);   // 不影响其他房间。
+LoggerFactory.ClearLevel("Game.Room.room-5");              // 移除此项后重新匹配其余规则，本例中使用 Game 的运行时设置。
 Level level = LoggerFactory.GetLevel("Game.Lobby");        // 查当前生效的级别
 ```
 

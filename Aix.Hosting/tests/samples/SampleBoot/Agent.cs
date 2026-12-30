@@ -3,7 +3,7 @@ using Aix.Service;
 
 namespace SampleBoot;
 
-// 只在编排中列出 Agent 时，节点也应先启动它依赖的 Counter。
+// 模拟依赖 Counter 的服务，用于验证只列出 Agent 时也会先启动 Counter。
 [ServiceDescriptor("sample.Agent", Depends = ["sample.Counter"])]
 public sealed class Agent : Service
 {

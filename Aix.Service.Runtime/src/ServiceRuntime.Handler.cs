@@ -77,7 +77,8 @@ internal sealed partial class ServiceRuntime
             ?.GetGenericArguments()[0];
     }
 
-    // 按请求的实际类型调用服务方法，并在任务完成后读取响应。
+    // 按请求的实际类型调用服务方法，返回处理结果或 null。
+    // 注意：只匹配完全相同的类型，不会改用接收基类参数的方法。仅返回 Task 的方法不能用于需要响应的请求。
     internal async Task<IResponse?> Invoke(IRequest request, bool expectsReply)
     {
         var requestType = request.GetType();

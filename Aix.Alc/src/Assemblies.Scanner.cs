@@ -5,7 +5,7 @@ namespace Aix.Alc;
 
 public sealed partial class Assemblies
 {
-    // 递归扫描指定目录中的程序集文件，创建 Assemblies 实例。
+    // 递归扫描指定目录，返回找到的托管程序集及其文件内容。
     // 说明：跳过原生库和卫星资源程序集。扫描出错时一次列出所有问题，不返回部分结果。
     public static Assemblies Scan(string[] dirs)
     {
@@ -65,7 +65,7 @@ public sealed partial class Assemblies
         return entries;
     }
 
-    // 检查程序集是否重复部署，或与默认环境提供的程序集重名。
+    // 检查是否有多个文件声明同一程序集名，或有文件与 .NET 启动器指定的程序集重名。
     private static void CheckConflicts(List<Metadata> entries, List<string> problems)
     {
         foreach (var group in entries.GroupBy(m => m.Identity.Name, NameComparer))

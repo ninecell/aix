@@ -17,7 +17,7 @@ public static partial class Rules
         Stage.Compile);
 
     // 声明-01：区分每版可重建的静态缓存和跨版必须连续的值。
-    // 注意：readonly 不会冻结内部数据，volatile 也不会让两版共享标志。停止旧任务要通知它读取的那份状态。
+    // 注意：readonly 引用指向的对象仍可改变。即使停止标志声明为 volatile，修改新版的字段也不会通知读取旧版字段的任务。
     internal static readonly Rule StaticState = new(
         "AIX_HOT_STATIC_STATE",
         "Version-specific static state",
@@ -27,7 +27,7 @@ public static partial class Rules
         Stage.Compile);
 
     // 声明-02：明确新实例的构造参数来源和依赖注入顺序。
-    // 注意：空构造不能恢复运行环境，子对象、配置和上下文就绪后才能使用新实例。
+    // 注意：调用无参构造函数不代表实例已恢复。子对象、配置和上下文就绪后才能使用新实例。
     internal static readonly Rule InstanceRestoration = new(
         "AIX_HOT_INSTANCE_RESTORATION",
         "Instance requires restoration",

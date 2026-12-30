@@ -1,7 +1,7 @@
 namespace Aix.Hosting.Orchestration;
 
 // 记录一种服务的名称、依赖、启动权重和实例数。
-// 注意：清单会长期保留，只记录服务名称，不引用业务类型，以免阻止旧程序集卸载。
+// 说明：用名称而非类型标识服务，以免长期保留的启动清单阻止业务程序集卸载。
 public sealed class ServiceEntry
 {
     // 按服务名称创建编排条目。
@@ -20,7 +20,8 @@ public sealed class ServiceEntry
     public string[]? Depends { get; internal set; }
 
     // 决定服务启动顺序的权重。
-    // 说明：编排时可指定不小于 1 的自身权重，为 null 时沿用服务声明值。排序后的清单记录累计权重。
+    // 说明：编排时可指定不小于 1 的自身权重，为 null 时沿用服务声明值。
+    // 排序后的清单记录累计权重，累计权重越大越先启动。
     public long? Weight { get; internal set; }
 
     // 该服务要启动的实例数。

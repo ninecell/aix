@@ -74,8 +74,9 @@ internal sealed partial class ServiceReference
         System.Root.Send(Pid, Encode(request, out _));
     }
 
-    // 将私有业务请求编码为字节，保留原请求的优先级。
-    // 说明：来自默认环境、服务基类或运行时所在环境的请求直接发送。其他请求由发起服务编码，回信也由它解码。
+    // 返回可直接投递的请求，并通过 codec 提供解码响应所需的编解码器。
+    // 说明：请求类型来自默认加载上下文或 Service、ServiceReference 所在上下文时，原样发送且 codec 为 null。
+    // 注意：其他请求须由发起服务的编解码器编码，编码后仍保留原请求的优先级。
     private static IRequest Encode(IRequest request, out IMessageCodec? codec)
     {
         codec = null;
@@ -93,7 +94,7 @@ internal sealed partial class ServiceReference
     }
 
     // 发起异步请求，完成后在调用服务的邮箱中执行回调。
-    // 说明：此方法不等待响应，当前消息处理结束后服务可以继续处理其他消息。
+    // 注意：只能在服务内调用。此方法不等待响应，当前消息处理结束后服务可以继续处理其他消息。
     internal void Call<T>(Request<T> req, Callback<T> callback, TimeSpan? timeout = null)
         where T : Response
     {
@@ -132,7 +133,7 @@ internal sealed partial class ServiceReference
     }
 
     // 向目标服务发送请求并等待指定类型的响应。
-    // 注意：应等待返回的任务以便处理调用失败。服务在处理消息时等待响应，会推迟本邮箱后续消息的处理。
+    // 注意：等待响应期间，本服务不能处理后续消息，因此不能向自己发起此类请求。
     // 说明：timeout 为 null 时采用默认时限，Timeout.InfiniteTimeSpan 表示不限时。
     public async Task<T?> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse
     {
@@ -146,7 +147,7 @@ internal sealed partial class ServiceReference
     }
 }
 
-// 保存请求的消息编号和字节数据，避免在服务之间传递私有类型的对象。
+// 保存请求的消息编号和字节数据，避免要求两个服务共享同一个请求类型。
 internal record EncodedRequest(int Id, byte[] Bytes) : IRequest;
 // 让已编码的优先请求仍按优先消息排队。
 internal sealed record PriorityEncodedRequest(int Id, byte[] Bytes) : EncodedRequest(Id, Bytes), IPriorityRequest;

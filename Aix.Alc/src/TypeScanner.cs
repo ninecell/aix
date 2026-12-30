@@ -10,7 +10,7 @@ internal static class TypeScanner
     internal static TypeSnapshot ScanFiles(IEnumerable<string> files, List<string>? problems = null) =>
         ScanCore(new Assemblies([]), files, problems, true);
 
-    // 扫描集合中指定文件的类型声明。files 为 null 时扫描整个集合，传空列表时不扫描任何文件。
+    // 读取指定集合中的类型声明。files 为 null 时扫描整个集合，传空列表时不扫描。
     internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems = null) =>
         ScanCore(assemblies, files, problems, false);
 
@@ -40,7 +40,8 @@ internal static class TypeScanner
         }
     }
 
-    // 读取一个文件中的类型。提供 problems 时，将读取错误记入列表并返回空数组。
+    // 读取一个程序集声明的类型。
+    // 说明：提供 problems 时，记录读取错误并返回空数组以继续扫描；内存不足仍向外抛出。
     private static Type[] ReadTypes(MetadataLoadContext context, AssemblyResolver resolver, string file,
         List<string>? problems)
     {
@@ -67,7 +68,7 @@ internal static class TypeScanner
         private Assemblies Snapshot => _assemblies ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
         // 是否允许直接读取集合以外的指定文件。
         private readonly bool _allowUnregistered;
-        // 在集合之外查找本次扫描允许使用的依赖。
+        // 在集合中找不到依赖时，用允许读取的文件路径继续查找。
         private readonly PathAssemblyResolver _fallback;
         // 缓存已读取的程序集，避免按名称和路径分别读取同一份内容。
         private readonly Dictionary<Metadata, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
@@ -109,7 +110,7 @@ internal static class TypeScanner
             return assembly;
         }
 
-        // 释放扫描所用的程序集集合和缓存。
+        // 解除对程序集集合和扫描缓存的引用。
         // 说明：即使外部还保存着某个 Type，也不应因此留住其他程序集的文件内容。
         public void Dispose()
         {

@@ -6,10 +6,11 @@ namespace Aix.Hosting.Booting;
 
 internal partial class Booter
 {
-    // 收到停止确认后，等待服务实例退出的最长时间。
+    // 等待服务实例退出并完成清理的最长时间。
     private static readonly TimeSpan RetirementTimeout = TimeSpan.FromMinutes(1);
 
-    // 等待停服信号，并通知服务管理器停止所有业务服务。
+    // 收到停止信号后请求服务管理器停止业务服务，并等待管理器退出。
+    // 注意：请求失败时等下一次信号再试；确认停止后若清理失败，则直接报告错误。
     private async Task StopSignal(StopGate gate, ServiceReference manager)
     {
         while (true)
@@ -23,17 +24,17 @@ internal partial class Booter
             }
             catch (Exception e)
             {
-                // 停服失败时保留原管理器，等下一次信号再重试。
                 Logger.Error(e, "server stop failed");
                 gate.Rearm();
             }
         }
 
-        // 管理器接受停止请求后不再处理新请求，退出失败时必须直接报错。
+        // 停止确认只表明管理器同意退出，不能代替清理完成的通知。
         await WaitForRetirement(manager);
     }
 
     // 请求停止指定服务，并等待该实例退出。
+    // 说明：timeout 只限制等待停止响应的时间，退出清理另有时限。
     internal static async Task StopAndRetire(ServiceReference service, string? reason, TimeSpan? timeout)
     {
         await RequestStop(service, reason, timeout);

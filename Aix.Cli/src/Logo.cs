@@ -38,7 +38,7 @@ internal static partial class Logo
 
     /// <summary>
     /// 生成适合当前终端的启动字符画，标准输出重定向时返回 null。
-    /// 说明：设置 NO_COLOR 或终端不支持彩色输出时返回纯文本。
+    /// 说明：设置 NO_COLOR 时返回纯文本。非 Windows 系统还要求 TERM 已设置且不为 dumb 才启用颜色。
     /// </summary>
     public static string? Render()
     {

@@ -102,7 +102,7 @@ internal static class StartupOrder
                 ? entry.Depends
                 : meta.Depends;
 
-            // 同一依赖写两次会让该服务的权重被重复计入。
+            // 例如 A 依赖 B，若把 B 列两次，计算 B 的累计权重时就会把 A 的权重加两遍。
             if (depends.Length != depends.Distinct().Count())
                 throw new Exception($"service {kind} has duplicate dependencies: {string.Join(", ", depends)}");
 
@@ -137,6 +137,7 @@ internal static class StartupOrder
 
     // 计算每种服务的累计权重，发现循环依赖时抛出异常。
     // 说明：累计权重等于自身权重加上所有直接依赖它的服务的累计权重。
+    // 同一服务经多条路径依赖另一服务时，每条路径都计入权重，但被依赖的服务只列一次。
     // 说明：自身权重优先取编排条目中的值，未指定时使用服务声明值。
     private static Dictionary<string, long> Weights(
         Dictionary<string, string[]> deps,
@@ -163,7 +164,7 @@ internal static class StartupOrder
             var seed = listed.TryGetValue(kind, out var entry) && entry.Weight is { } w
                 ? w
                 : declared;
-            // 自身权重必须为正，才能保证服务比所有依赖它的服务先启动。
+            // 在累计值不溢出的前提下，正的自身权重使本服务排在所有依赖它的服务之前。
             if (seed < 1)
                 throw new Exception(
                     $"service {kind} has {(seed == declared ? "declared" : "entry")} weight {seed}: weight must be at least 1");

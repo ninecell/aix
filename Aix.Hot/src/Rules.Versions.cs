@@ -26,7 +26,7 @@ public static partial class Rules
         Stages: Stage.Build | Stage.PreReload);
 
     // 版本-01：常量或可选参数的默认值变化时，应核实哪些调用方需要重新编译。
-    // 注意：旧值可能已写入调用方，程序集引用表里甚至没有定义方。应从构建依赖查找受影响的调用方。
+    // 注意：编译器可能把旧值直接写入调用代码，不留下对定义该值的程序集的引用。应从构建依赖查找受影响的项目。
     internal static readonly Rule EmbeddedValue = new(
         Id: "AIX_HOT_EMBEDDED_VALUE",
         Title: "Value embedded in a caller",

@@ -5,7 +5,7 @@ namespace Aix.Logging;
 /// <summary>
 ///     为 <see cref="ILogger" /> 提供记录调试信息、常规信息、警告和错误的简短方法。
 ///     说明：参数按位置填入占位符，多余的参数会被忽略。记录异常时把异常放在模板前面。
-///     注意：参数不足可能导致整条日志无法输出。单独传入 null 表示整个参数数组为 null，等同于不传参数。
+///     注意：参数不足可能导致整条日志无法输出。单独传入 null 等同于不传参数；要给一个占位符传空值，请写 <c>(object?)null</c>。
 ///     说明：<see cref="LoggerFactory.TemplateStats" /> 按模板原文计数，变化的值应作为参数传入。
 /// </summary>
 public static class LoggerExtensions

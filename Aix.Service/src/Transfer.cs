@@ -6,7 +6,8 @@ using Aix.Core;
 namespace Aix.Service;
 
 // 为新旧类型生成迁移计划，把旧对象中的状态迁移到新对象。
-// 说明：按新版标有 Stateful 的可写成员名查找旧值，不按 Id 匹配。迁移时旧对象必须仍在内存中。
+// 说明：按新版标有 Stateful 的可写成员名查找旧值，不按 Id 匹配。
+// 说明：成员类型不同时，仅当两者都是由可回收的加载上下文加载的类时，才尝试递归迁移。
 // 注意：同类型的引用会直接复用。修改可变对象会影响旧版，保留旧版私有对象也会阻止卸载。
 internal sealed class Transfer
 {
@@ -42,7 +43,7 @@ internal sealed class Transfer
     }
 
     // 检查新类型能否实例化，并按成员匹配结果生成复制委托。
-    // 注意：新类型必须是具有公共无参构造函数的具体类。任何一层状态丢失或类型不兼容都会阻止整个迁移。
+    // 注意：新类型必须是具有公共无参构造函数的具体类。任一层丢失已标记的旧状态或遇到不兼容的类型，整个计划都无法执行。
     private Plan Build(Type oldType, Type newType, string path)
     {
         var target = path.Length == 0 ? newType.FullName : $"{path}: {newType.FullName}";
@@ -101,7 +102,7 @@ internal sealed class Transfer
             }
             else
             {
-                // 不会逐个转换集合元素。元素类型换版后，两个版本的 List 也属于不同类型。
+                // List<T> 的元素类型来自不同版本时，列表类型也不同。默认迁移不会逐个转换元素。
                 incompatible.Add($"{name}: {oldMemberType.Name} -> {newMemberType.Name}");
             }
         }
@@ -202,7 +203,8 @@ internal sealed class Transfer
         // 取得从旧对象创建新对象的复制委托，输入为 null 时结果也为 null。
         // 注意：计划无法执行时，读取此属性会抛出包含成员匹配结果的异常。
         public Func<object, object> Copy => _copy ?? throw new InvalidOperationException($"Cannot migrate service state: {this}");
-        // 是否已为全部匹配的成员生成迁移操作。实际执行时，构造函数或属性赋值仍可能失败。
+        // 表示计划能否复制所有需要保留的状态。
+        // 注意：即使计划可用，实际复制时构造函数或属性访问仍可能抛出异常。
         public bool CanCopy => _copy is not null;
 
         // 可以直接赋值或递归复制的成员名，不表示已经执行了复制。

@@ -2,6 +2,7 @@
 
 // 标记热更新时需要保留状态的实例字段或属性。
 // 说明：默认迁移按新版本标记的可写成员名查找旧值，旧成员不必有此标记。
+// 注意：旧版已标记的可读成员若在新版中被删除、取消标记或改为只读，默认迁移会失败。
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 public sealed class StatefulAttribute : Attribute
 {

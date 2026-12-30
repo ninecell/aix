@@ -107,6 +107,7 @@ public abstract class LogTestBase : IDisposable
     }
 }
 
+// 临时重定向进程的标准输出，以便检查控制台实际写出的文本。
 internal static class ConsoleCapture
 {
     // 执行指定操作并返回期间的标准输出，操作失败时也会恢复原来的输出。

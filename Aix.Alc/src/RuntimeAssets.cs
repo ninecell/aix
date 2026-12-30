@@ -15,7 +15,8 @@ internal static class RuntimeAssets
     // 从依赖清单中找出提供核心库的运行时包，返回其中的托管程序集名称。
     internal static HashSet<string> Read(string? framework, string manifests)
     {
-        // 独立发布时没有单独的框架清单。宿主在所有平台都用分号分隔多个清单路径。
+        // 自包含发布没有单独的框架清单，需从应用依赖清单中找出运行时包。
+        // APP_CONTEXT_DEPS_FILES 在各平台都用分号分隔路径。
         string[] files = !string.IsNullOrEmpty(framework) ? [framework] : manifests.Split(';', StringSplitOptions.RemoveEmptyEntries);
         var core = typeof(object).Assembly.GetName().Name + ".dll";
         foreach (var file in files)

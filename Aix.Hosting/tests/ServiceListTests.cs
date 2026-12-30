@@ -7,7 +7,7 @@ namespace Aix.Hosting.Tests;
 // 按类型添加服务时，应从特性读取服务名称，并保留显式指定的依赖和权重。
 public class ServiceListTests
 {
-    // 这些类型只提供服务声明，不加入节点清单，也不需要创建服务实例。
+    // 这些类型只提供服务声明；编辑清单不要求类型继承 Service 或能创建服务实例。
     [ServiceDescriptor("test.Alpha")]
     private sealed class Alpha;
 
@@ -16,6 +16,7 @@ public class ServiceListTests
 
     private sealed class NotAService;
 
+    // 故意使用无效权重，验证按类型添加再移除条目时不会提前校验权重。
     [ServiceDescriptor("test.Optional", Weight = 0)]
     private sealed class Optional;
 

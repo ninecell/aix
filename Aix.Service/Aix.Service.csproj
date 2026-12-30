@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 业务开发及执行框架：开发者按它提供的写法实现服务，运行中的业务代码由它负责执行。 -->
+  <!-- 提供服务基类、服务声明解析、请求和响应类型，以及热更新时的状态迁移。 -->
 
   <PropertyGroup>
     <Description>Aix 业务开发及执行框架</Description>

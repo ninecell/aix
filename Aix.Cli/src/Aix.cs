@@ -9,6 +9,7 @@ namespace Aix.Cli;
 internal static class Aix
 {
     // 控制是否输出完整异常信息的环境变量名。
+    // 说明：值非空时输出异常堆栈，用法错误仍只显示错误提示和相关帮助。
     private const string AixDebug = "AIX_DEBUG";
 
     // 错误提示和用法页中显示的程序名。
@@ -56,7 +57,8 @@ internal static class Aix
         }
     }
 
-    // 扫描程序目录和当前工作目录，设置进程的初始程序集集合。
+    // 递归扫描程序目录和当前工作目录，登记进程的初始程序集集合。
+    // 注意：释放返回的对象会结束本次登记，即使期间已切换到新的程序集集合。
     // 说明：同步完成扫描，避免 Main 等待命令结束时仍持有已被替换的集合。
     private static IDisposable Initialize()
     {

@@ -19,7 +19,7 @@ public sealed class AssemblyContext : IDisposable
     private readonly PrivateAssemblies _owned = new();
     // 本环境已从其他环境取得的程序集及其来源。
     private readonly Dictionary<string, AssemblyInfo> _bindings = new(StringComparer.OrdinalIgnoreCase);
-    // 本环境借用的共享环境，按来源编号查找。
+    // 按环境编号保存已取得的借用凭证，直到本环境卸载后才归还。
     private readonly Dictionary<long, ContextAccess> _sources = [];
     // 实际加载和卸载程序集的 .NET 加载器。
     private Loader? _loader;
@@ -29,7 +29,7 @@ public sealed class AssemblyContext : IDisposable
     private bool _allowSharing;
     // 尚未结束的访问次数，包括正在解析的依赖。
     private int _accesses;
-    // 区分仅停止新访问和所有者已经请求释放，避免在归还最后一次借用时提前卸载。
+    // 是否已请求释放环境。仅停止新访问时，即使已有借用全部归还也不发起卸载。
     private bool _disposed;
     // 首次卸载失败的原因，重试成功后仍可查看。
     private string? _unloadFailure;
@@ -58,10 +58,11 @@ public sealed class AssemblyContext : IDisposable
     public long Id => Info.Id;
     // 创建时指定的环境名，供日志和诊断使用。
     public string Name => Info.Name;
-    // 返回当前环境的底层加载器。环境已释放时抛出异常。
+    // 返回实际装载程序集的 .NET 加载器。清除加载器引用后抛出异常。
     internal AssemblyLoadContext LoadContext => _loader ?? throw new ObjectDisposedException(nameof(AssemblyContext));
 
-    // 按简单名加载并返回计划中的程序集，已加载时返回原实例。
+    // 按简单名取得计划中的私有或共享程序集；尚未加载时按计划加载。
+    // 注意：名称未列入计划时抛出异常，不会自动搜索其他文件。
     public Assembly Require(string name)
     {
         using var access = Acquire();
@@ -84,8 +85,8 @@ public sealed class AssemblyContext : IDisposable
         return _plan!.LoadExplicit(LoadContext, name);
     }
 
-    // 按简单名查找本环境已加载的私有程序集，未加载时返回 null。
-    // 说明：此方法不会触发加载，也不查找其他环境中共享的程序集。
+    // 按简单名查找已加载到本环境的程序集，未找到时返回 null。
+    // 说明：不触发加载，也不返回从其他环境借用的程序集。
     public Assembly? Get(string name)
     {
         using var access = Acquire();
@@ -102,7 +103,8 @@ public sealed class AssemblyContext : IDisposable
         return new AssemblySource(Id, _plan!.Owned(name));
     }
 
-    // 通过已取得的借用访问来源；提供方停止接受新借用后仍可首次加载。
+    // 为已有借用者加载本环境的私有程序集。
+    // 说明：即使本环境已停止接受新借用，原借用者仍可首次加载依赖。
     internal Assembly LoadForBorrower(string name)
     {
         // 借用结束前不会清除计划或释放加载器。
@@ -168,8 +170,8 @@ public sealed class AssemblyContext : IDisposable
         }
     }
 
-    // 取得当前环境的访问凭证，防止使用期间卸载。
-    // 注意：访问结束后必须释放凭证。
+    // 取得访问凭证，在归还凭证前推迟卸载。
+    // 说明：对外导出或借用时传入 shared: true，另外检查本环境是否允许共享。
     internal ContextAccess Acquire(bool shared = false)
     {
         lock (_gate)
@@ -183,8 +185,8 @@ public sealed class AssemblyContext : IDisposable
         }
     }
 
-    // 检测外部直接发起的卸载，并将结果标为待确认。
-    // 说明：收到卸载通知时，后续回调仍有可能失败。
+    // 记录绕过 Dispose 直接卸载加载器的情况，标记为 UnloadFailed，等待确认。
+    // 说明：收到卸载通知不等于卸载成功，后续回调仍可能失败。
     private void OnUnloading(AssemblyLoadContext loader)
     {
         lock (_gate)
@@ -266,8 +268,8 @@ public sealed class AssemblyContext : IDisposable
         if (errors is not null) throw new AggregateException(errors);
     }
 
-    // 在检查和调整访问权限期间防止环境退役。涉及多个环境时按编号递增取得锁。
-    // 注意：持锁期间不得装载、卸载或执行外部回调。
+    // 锁定环境状态，防止检查和调整访问权限期间发生退役。
+    // 注意：同时锁定多个环境时按编号递增取锁。持锁期间不得装载、卸载或执行外部回调。
     internal Lock.Scope LockState() => _gate.EnterScope();
 
     // 允许其他环境借用本环境提供的程序集。
@@ -281,7 +283,8 @@ public sealed class AssemblyContext : IDisposable
         }
     }
 
-    // 停止接受新访问，已有借用继续有效。所有者稍后调用 Dispose 才会发起卸载。
+    // 停止接受新访问，保留已有借用。
+    // 注意：仍需调用 Dispose 才会发起卸载。
     internal void StopAccepting()
     {
         lock (_gate)
@@ -295,11 +298,11 @@ public sealed class AssemblyContext : IDisposable
     // 重新发起上次失败的卸载。
     internal void RetryUnload() => Retire(retry: true);
 
-    // 停止接受新访问，安排卸载当前环境。
-    // 注意：如果还有访问未结束，此方法直接返回，由最后一个访问者发起卸载。
+    // 停止接受新访问，并在已有访问全部结束后发起卸载。
+    // 注意：仍有访问时此方法立即返回，最后一次归还凭证时才发起卸载。返回不代表环境已被回收。
     public void Dispose() => Retire(retry: false);
 
-    // 创建者和借用者均已结束使用后，在锁外执行卸载回调。
+    // 请求释放环境或重试失败的卸载。仍有访问时推迟卸载，否则在锁外执行卸载回调。
     private void Retire(bool retry)
     {
         lock (_gate)

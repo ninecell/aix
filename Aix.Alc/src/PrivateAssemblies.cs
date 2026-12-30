@@ -7,11 +7,12 @@ namespace Aix.Alc;
 internal sealed class PrivateAssemblies
 {
     private readonly Lock _gate = new();
+    // 按简单名保存已确认由本环境装入的实例。
     private readonly Dictionary<string, Assembly> _loaded = new(StringComparer.OrdinalIgnoreCase);
-    // 同线程的装载通知可能在登记前再次请求正在加载的文件。
+    // 记录各线程正在加载的程序集，识别装载回调对同一程序集的重复请求。
     private readonly HashSet<(int Thread, string Name)> _loading = [];
 
-    // 从确定的文件内容加载。不能拿 LoadFromStream 返回的缓存副本冒充本次装载的实例。
+    // 返回本环境已装入的私有程序集；首次请求时从计划保存的文件内容加载。
     internal Assembly Load(AssemblyLoadContext loader, Metadata file)
     {
         var key = (Environment.CurrentManagedThreadId, file.Identity.Name);
@@ -22,7 +23,7 @@ internal sealed class PrivateAssemblies
             reentered = !_loading.Add(key);
         }
 
-        // 只有同一线程、同一环境、同一份计划中的文件才可能重入，不能等待自己返回。
+        // 其他装载回调可能在 Record 登记前再次请求同一程序集。此时实例已在加载器中，不能等待当前线程自己返回。
         if (reentered) return loader.Assemblies.Single(a => Matches(a, file));
         try { return LoadNew(loader, file); }
         finally
@@ -31,17 +32,19 @@ internal sealed class PrivateAssemblies
         }
     }
 
+    // 按程序集简单名和模块版本标识判断装入的实例是否与计划一致。
     private static bool Matches(Assembly assembly, Metadata file)
     {
         return !assembly.IsDynamic && assembly.ManifestModule.ModuleVersionId == file.Guid &&
                string.Equals(assembly.GetName().Name, file.Identity.Name, StringComparison.OrdinalIgnoreCase);
     }
 
-    // 装载通知在装入新实例的线程同步触发。并发调用可能返回同一个实例，
-    // 但只有真正装入它的调用能登记。执行装载和外部回调时不持有本库的锁。
+    // 加载私有程序集，确认返回的实例确实由本环境按计划装入。
+    // 说明：LoadFromStream 可能直接返回缓存中的同名实例，只有真正装入时才会触发装载通知。
     private Assembly LoadNew(AssemblyLoadContext loader, Metadata file)
     {
         var thread = Environment.CurrentManagedThreadId;
+        // 只登记本线程在指定环境中装入的目标程序集，排除并发装载和依赖装载的通知。
         void Record(object? sender, AssemblyLoadEventArgs args)
         {
             var assembly = args.LoadedAssembly;
@@ -61,7 +64,7 @@ internal sealed class PrivateAssemblies
         finally { AppDomain.CurrentDomain.AssemblyLoad -= Record; }
     }
 
-    // 核对提供方确实装入了指定实例，不接受外部预先装入的同名副本。
+    // 检查指定实例是否已登记，拒绝绕过装载计划预先放入加载器的同名副本。
     internal void Check(Assembly assembly)
     {
         var name = assembly.GetName().Name ?? throw new FileLoadException("Missing assembly name");
@@ -72,6 +75,7 @@ internal sealed class PrivateAssemblies
         }
     }
 
+    // 解除对私有程序集的引用，让已卸载的环境可以被回收。
     internal void Clear()
     {
         lock (_gate) _loaded.Clear();

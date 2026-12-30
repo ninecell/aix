@@ -26,7 +26,7 @@ public sealed partial record Metadata
     // 编译器写入的模块版本标识，不是文件内容的校验值。
     public Guid Guid { get; }
 
-    // 程序集的名称、版本、语种和密钥等信息。
+    // 程序集声明的名称、版本、语种和公钥等信息。
     // 说明：修改返回的 AssemblyName 不会影响这份元数据。
     public AssemblyName Name => Identity.ToAssemblyName();
     // 文件中声明的程序集标识，供装载时核对。
@@ -41,7 +41,7 @@ public sealed partial record Metadata
     internal bool SameContent(Metadata other) => _bytes.AsSpan().SequenceEqual(other._bytes);
 
     // 判断程序集全名和模块版本标识是否都相同。
-    // 说明：要比较文件内容，请使用 SameContent。
+    // 说明：相等不代表文件字节完全相同；逐字节比较使用 SameContent。
     public bool Equals(Metadata? other)
     {
         return other is not null

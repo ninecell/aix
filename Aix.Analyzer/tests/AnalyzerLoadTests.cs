@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using Xunit;
 
-// 在独立编译进程中验证交付文件，避免测试进程已加载的依赖掩盖漏件。
+// 在独立进程中验证样例工程能否加载分析器并执行检查。
+// 说明：独立编译能避免测试进程中已加载的程序集掩盖依赖文件缺失的问题。
 
 namespace Aix.Analyzer.Tests;
 
@@ -15,7 +16,8 @@ public class AnalyzerLoadTests : IDisposable
         _dir.Delete(true);
     }
 
-    // 默认配置下应只输出样例程序集。启用规则后应报告源码问题，缺少规则库时应指出缺失文件。
+    // 验证样例工程只输出自身的程序集，显式启用规则后能报告 Task.Run 调用。
+    // 说明：缺少规则库时，编译应指出缺失的文件，而不是在分析器执行时出错。
     [Theory]
     [InlineData(true, false, null)]
     [InlineData(true, true, "AIX_HOT_TASK_RUN")]
@@ -127,7 +129,8 @@ public class AnalyzerLoadTests : IDisposable
         File.WriteAllText(Path.Combine(dir.FullName, ".editorconfig"), config);
     }
 
-    // 在独立进程中编译样例，返回退出码和完整输出。
+    // 在独立进程中编译样例，返回退出码和合并后的标准输出与错误输出。
+    // 注意：等待超过 30 秒会终止整个进程树并抛出取消异常。
     private async Task<(int Code, string Output)> Build(params string[] args)
     {
         using var process = new Process();

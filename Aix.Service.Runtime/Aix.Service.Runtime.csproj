@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 服务运行时：让服务持续运行，负责消息的投递和回复，以及业务环境的创建和退役。 -->
+  <!-- 负责发现和创建服务、投递请求、调用处理方法并返回响应，支持运行中切换服务版本。 -->
 
   <PropertyGroup>
     <Description>Aix 服务运行时</Description>

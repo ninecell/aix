@@ -63,7 +63,7 @@ public class ServiceContext : IServiceContext
         _lastReplyTo = null;
     }
 
-    // 记录请求或回调处理异常，并在请求方仍等待响应时返回错误。
+    // 记录请求或回调处理异常，若有发送方且尚未回复，则向其返回错误。
     public void Fail(Exception e)
     {
         Error error;

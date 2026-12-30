@@ -4,10 +4,9 @@ namespace Aix.Conf;
 
 /// <summary>
 ///     保存一组配置，供调用者按路径读取或更新单个值和整段配置。
-///     用 <see cref="Get{T}(string)" /> 读取必需的配置；路径可能不存在时用 <see cref="TryGet{T}(string, out T)" />。
-///     继承 <see cref="Section" /> 的类型可以省略路径，例如 Get&lt;NodeSection&gt;()。
-///     通过 <see cref="Set(string, object)" /> 按路径更新配置，也可以直接修改取出的原始配置表。
-///     注意：直接给原表赋值会影响共享这张表的读者，不经过 Set 的写锁。
+///     说明：路径用点分隔，不区分大小写。路径可能不存在时可用 <see cref="TryGet{T}(string, out T)" />。
+///     读取 <see cref="Section" /> 子类时可以省略路径，使用该类型声明的段名。
+///     注意：直接修改读到的原始字典或数组会绕过写锁，影响共享这些数据的读取操作。并发更新请用 <see cref="Set(string, object)" />。
 /// </summary>
 public sealed class Space
 {
@@ -40,7 +39,10 @@ public sealed class Space
     /// <summary>用于查找共享空间的名称。临时空间的名称为空字符串。</summary>
     public string Name { get; }
 
-    /// <summary>按加载顺序列出来源文件的完整路径。从流加载时列表为空。</summary>
+    /// <summary>
+    ///     按加载顺序列出来源文件的完整路径。从流加载时列表为空。
+    ///     注意：这是随文件加载而更新的只读列表，不要在合并文件时并发枚举。
+    /// </summary>
     public IReadOnlyList<string> Files => _files.AsReadOnly();
 
     // 发布新配置树，让后续读取看到更新，不影响正在读取旧版本的调用者。
@@ -64,9 +66,9 @@ public sealed class Space
     // ---- 读 ----
 
     /// <summary>
-    ///     按路径读取配置，转换为指定类型。例如用 Get&lt;int&gt;("node.admin") 读取一个值，
-    ///     用 Get&lt;NodeOptions&gt;("node") 读取整个段。
-    ///     读成对象时，未配置的属性保留默认值。未知键会报错，除非该对象继承 <see cref="Section" />。
+    ///     按路径读取单个值或整段配置，返回转换后的对象。
+    ///     说明：例如 Get&lt;int&gt;("node.admin") 读取端口，Get&lt;NodeOptions&gt;("node") 读取整段。
+    ///     注意：读取为对象时，未配置的属性保留默认值。只有 <see cref="Section" /> 子类会将未知键保存在 Extra 中，其他对象遇到未知键会报错。
     /// </summary>
     /// <typeparam name="T">想读成的类型。</typeparam>
     /// <param name="path">用点分隔的配置路径。</param>
@@ -78,7 +80,10 @@ public sealed class Space
         return (T)Binder.ConvertValue(value, typeof(T), path);
     }
 
-    /// <summary>尝试按路径读取配置并转换为指定类型。仅路径不存在时返回 false，转换失败仍会抛出异常。</summary>
+    /// <summary>
+    ///     尝试按路径读取配置并转换为指定类型，找到并转换成功时返回 true。
+    ///     注意：仅路径不存在时返回 false，转换失败仍会抛出异常。
+    /// </summary>
     /// <typeparam name="T">想读成的类型。</typeparam>
     /// <param name="path">用点分隔的配置路径。</param>
     /// <param name="value">读到的值；路径不存在为 default。</param>
@@ -105,7 +110,10 @@ public sealed class Space
         return Get<T>(SectionPaths<T>.Path);
     }
 
-    /// <summary>尝试按 T 声明的段名读取配置。段不存在时返回 false，转换失败仍会抛出异常。</summary>
+    /// <summary>
+    ///     尝试按 T 声明的段名读取配置，段不存在时返回 false。
+    ///     注意：转换失败仍会抛出异常。
+    /// </summary>
     /// <typeparam name="T">声明段名的 <see cref="Section" /> 子类，须有公共无参构造函数。</typeparam>
     /// <param name="value">读到的值；段不存在为 default。</param>
     public bool TryGet<T>([MaybeNullWhen(false)] out T value) where T : Section, new()
@@ -113,8 +121,8 @@ public sealed class Space
         return TryGet(SectionPaths<T>.Path, out value);
     }
 
-    // 按运行时指定的类型读取它声明的配置段。段不存在时返回 false，转换失败仍会抛出异常。
-    // 注意：类型须为可实例化的 Section 子类，并提供公共无参构造函数，才能创建非空实例读取段名。
+    // 按运行时指定的类型读取它声明的配置段，段不存在时返回 false。
+    // 注意：类型须为有公共无参构造函数的非抽象 Section 子类，才能创建非空实例读取段名。转换失败仍会抛出异常。
     public bool TryGet(Type section, [MaybeNullWhen(false)] out object? value)
     {
         var path = ((Section)Activator.CreateInstance(section)!).SectionName;
@@ -169,8 +177,9 @@ public sealed class Space
     // ---- 写 ----
 
     /// <summary>
-    ///     按路径更新配置，自动创建缺少的段。数字、字符串和数组直接替换原值。
-    ///     对象或字典与已有段按键合并。写入对象时，属性的默认值也会覆盖同名键。
+    ///     按路径更新内存中的配置，自动创建缺少的段，不写回源文件。
+    ///     说明：对象或字典与已有段按键合并，数字、字符串和数组直接替换原值。
+    ///     注意：写入对象时，属性的默认值也会覆盖同名键。如果路径中间某个键原来不是段，新段会替换它的值。
     /// </summary>
     /// <param name="path">用点分隔的配置路径。</param>
     /// <param name="value">写入的值，不可为 null。</param>

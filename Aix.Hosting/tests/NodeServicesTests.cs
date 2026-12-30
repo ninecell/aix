@@ -50,6 +50,7 @@ public sealed class NodeServicesTests : IDisposable
         using var types = assemblies.ScanTypes();
         var services = new ServiceDiscovery(types);
         var order = StartupOrder.Expand([new ServiceEntry("player") { Depends = [] }], services.Resolve);
+        // 展开后的 Depends 一定有值，空数组表示没有依赖。
         Assert.Empty(Assert.Single(order).Depends!);
         Assert.Equal(first, Assert.Single(services.Selected).Value.AssemblyName);
         Assert.DoesNotContain(services.Selected.Values, s => s.AssemblyName == other);
@@ -73,7 +74,7 @@ public sealed class NodeServicesTests : IDisposable
         Assert.Single(services.Selected);
     }
 
-    // 创建一个只有普通类型的库，作为服务的下行依赖，不包含编排入口或服务。
+    // 生成不含服务和编排方法的依赖库，返回供服务字段引用的类型。
     private Type Library()
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("Helpers"), typeof(object).Assembly);
@@ -82,7 +83,8 @@ public sealed class NodeServicesTests : IDisposable
         return type;
     }
 
-    // 将一组服务写入同一程序集，依赖只按服务名称声明，不添加相应的项目引用。
+    // 将一组服务写入同一程序集，返回程序集简单名。
+    // 说明：服务之间只按名称声明依赖，不添加程序集引用，以验证编排能否按名称找到依赖。
     private string Module(string prefix, (string Kind, string[] Depends)[] services, Type? helper = null)
     {
         var name = $"{prefix}{Guid.NewGuid():N}";

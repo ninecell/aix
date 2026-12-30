@@ -46,6 +46,7 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
 internal sealed class AssemblyCommand(CommandContext ctx) : Command(ctx)
 {
     // 列出加载了指定程序集的上下文和对应的程序集信息。
+    // 说明：按程序集简单名匹配，不区分大小写，不带路径或 .dll 后缀。
     [Action("show matching contexts: assembly show <name>", Raw = true)]
     public int Show(string[] args)
     {
@@ -86,6 +87,7 @@ internal static class RegistryDisplay
     }
 
     // 将加载上下文的状态、归属和共享关系整理成一行文本。
+    // 说明：新版本已加载但尚未提交时显示 Candidate，避免将它误认为正在处理请求的版本。
     internal static string Context(ContextInfo context, ServiceVersion? version)
     {
         var state = context.State == ContextState.Active && version is { IsCandidate: true }

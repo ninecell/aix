@@ -81,7 +81,7 @@ public class CommandDiscoverTests
         return CommandDiscover.BuildTree(ScanMetadata().Commands);
     }
 
-    // 按根命令名称排序，将命令树逐行展开，便于比较两次扫描的结果。
+    // 按命令树的遍历顺序逐行列出命令，便于比较两次扫描的结果。
     private static List<string> Dump(CommandTree roots)
     {
         var lines = new List<string>();

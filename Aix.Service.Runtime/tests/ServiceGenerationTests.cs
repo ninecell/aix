@@ -109,7 +109,7 @@ public sealed class ServiceGenerationTests
             Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             Assert.Equal("21", await Add(caller, "1"));
 
-            // 新版已经把总数改为 -1。旧调用方虽无法解码响应，下一次累加仍应从 -1 开始。
+            // 本次请求使总数变为 -1。即使旧版调用服务无法解码响应，计数器也不应撤销已完成的累加。
             var bad = await Assert.ThrowsAsync<CallException>(() => Add(caller, "-11"));
             Assert.Equal(CallException.BadReply, bad.Code);
             Assert.Equal("1", await Add(caller, "1"));
@@ -203,7 +203,7 @@ public sealed class ServiceGenerationTests
         return id;
     }
 
-    // 通过调用服务触发一次计数请求，只取返回的总数文本。
+    // 让样例服务 Caller 向计数器发送增量请求，返回总数文本。
     private static async Task<string?> Add(ServiceReference caller, params string[] args) =>
         (await caller.Request(new AdminRequest { Args = args }, Timeout))?.Output;
 

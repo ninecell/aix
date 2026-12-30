@@ -2,7 +2,7 @@ using Aix.Hot;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
-// 验证规则转换后的默认设置，不受 Task.Run 实验开关影响。
+// 验证热更规则转换为诊断描述时的默认设置和严重程度映射。
 
 namespace Aix.Analyzer.Tests;
 

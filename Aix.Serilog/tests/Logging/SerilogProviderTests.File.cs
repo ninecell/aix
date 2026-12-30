@@ -12,7 +12,7 @@ public sealed partial class SerilogProviderTests
         const int count = 1500;
         string padding = new('x', 1000);
 
-        // 这些日志约占 1.5 兆字节，足以触发大小限制。
+        // 这些日志约占 1.5 兆字节，足以触发大小限制。首行是启动记录，不参与日志序号比较。
         LoggerFactory.Dispose();
         UseSerilog(FileOnly(maxSizeMB: 1));
         try

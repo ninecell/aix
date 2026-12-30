@@ -13,6 +13,7 @@ public sealed class Counter : Service.Service
     [Stateful(Id = 1)] private Dictionary<string, int> _counters = [];
 
     // 将指定名称的计数加一并记录新值，首次计数从 1 开始。
+    // 说明：这是普通方法，不接收服务请求。Agent 声明依赖 Counter 并不会自动调用它。
     public void Bump(string key)
     {
         var current = _counters.GetValueOrDefault(key);

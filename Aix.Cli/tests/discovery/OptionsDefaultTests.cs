@@ -7,7 +7,8 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 验证运行时和只读元数据扫描都拒绝自定义常量，且不把 [Optional] 当作默认值。
+// 验证运行时和只读元数据扫描都拒绝为选项对象参数或其构造参数指定自定义常量。
+// 说明：构造参数只有 [Optional] 而没有默认值时，对应选项仍然必填。
 public class OptionsDefaultTests
 {
     private abstract class ConstantBaseAttribute : CustomConstantAttribute { }

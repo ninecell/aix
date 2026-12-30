@@ -26,7 +26,7 @@ public static partial class Rules
         Stages: Stage.Reload);
 
     // 运行-02：切换前应确认旧回调和后续任务已完成或已交接进度。
-    // 注意：邮箱暂时为空、收到回信或发出取消都不代表工作结束。限制新增工作时仍要保留必要的回信通道。
+    // 注意：消息队列暂时为空、收到回信或发出取消请求都不能证明任务已结束。暂停接收新请求时仍要允许处理已有请求的回信。
     internal static readonly Rule PendingWork = new(
         Id: "AIX_HOT_PENDING_WORK",
         Title: "Old work has not finished",
@@ -35,8 +35,8 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Reload);
 
-    // 运行-02：禁止在等待旧工作结束时占用它必需的邮箱、线程或锁。
-    // 说明：应先让出这些资源，否则旧工作和换版流程会互相等待。
+    // 运行-02：等待旧任务完成前，必须让出任务所需的邮箱、线程或锁。
+    // 说明：如果任务要等邮箱处理回信才能完成，换版流程占用同一邮箱等待该任务就会造成死锁。
     internal static readonly Rule BlockedCompletion = new(
         Id: "AIX_HOT_BLOCKED_COMPLETION",
         Title: "Reload blocks the work it awaits",
@@ -55,7 +55,7 @@ public static partial class Rules
         Severity: Severity.Attention,
         Stages: Stage.Compile | Stage.PreReload | Stage.Reload);
 
-    // 运行-03：禁止直接复用仍强引用退役实例、类型或代码的对象。
+    // 运行-03：对象仍强引用待卸载的实例、类型或代码时，禁止直接复用该对象。
     // 说明：应解除引用、重新绑定到新版对象或独立重建，否则旧版无法卸载。
     internal static readonly Rule RetainedReference = new(
         Id: "AIX_HOT_RETAINED_REFERENCE",
@@ -65,7 +65,7 @@ public static partial class Rules
         Severity: Severity.Forbidden,
         Stages: Stage.PreReload | Stage.Reload);
 
-    // 运行-03：迁移集合时禁止覆盖尚未解决的冲突键。
+    // 运行-03：迁移集合遇到键冲突时，禁止未经处理就覆盖已有条目。
     // 注意：更换比较器可能让不同的键变得相等。应保留原比较规则或明确如何处理冲突。
     internal static readonly Rule KeyCollision = new(
         Id: "AIX_HOT_KEY_COLLISION",
@@ -76,7 +76,7 @@ public static partial class Rules
         Stages: Stage.Reload);
 
     // 运行-04：禁止新旧两版在没有统一同步措施时并发读写共享数据。
-    // 注意：两把锁不能互斥，旧版等待锁的任务也可能稍后写入。应等旧访问结束，或让所有访问者遵守同一套同步规则。
+    // 注意：新旧版本各自加锁不能防止同时写入。等待旧版停止访问时，还要算上正在等锁的任务。
     internal static readonly Rule UnsynchronizedAccess = new(
         Id: "AIX_HOT_UNSYNCHRONIZED_ACCESS",
         Title: "Unsynchronized access to shared state",

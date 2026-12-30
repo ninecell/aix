@@ -20,10 +20,10 @@ namespace Aix.Hosting.Tests;
 [CollectionDefinition(nameof(BootNode))]
 public sealed class BootCollection : ICollectionFixture<BootNode>;
 
-// 启动供管理命令、服务编排和重载测试共用的节点，并在所有测试结束后关闭它。
+// 启动共享测试节点，等同一测试集合中的用例全部结束后再关闭它。
 public sealed class BootNode : IAsyncLifetime
 {
-    // 从节点启动到退出的任务，启动提前失败时不再等待它停服。
+    // 节点从启动到退出的任务，尚未启动或已在测试开始前结束时为 null。
     private Task<int>? _run;
     private IDisposable? _lifetime;
     private IDisposable? _commands;
@@ -42,7 +42,8 @@ public sealed class BootNode : IAsyncLifetime
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    // 准备示例节点的配置和程序集，启动节点并等待 Agent 出现。
+    // 准备示例节点的配置和程序集，启动节点并等待 Agent 的服务引用登记成功。
+    // 注意：能查到引用只说明实例已创建，不保证其初始化已经完成。
     public async Task InitializeAsync()
     {
         Samples.RequireAll();
@@ -68,12 +69,12 @@ public sealed class BootNode : IAsyncLifetime
         // 启动名、节点名称和类型各不相同，必须由 [node].type 选择编排方法。
         var booter = new Booter(dir, "node");
 
-        // 启动任务要到停服后才结束，这里还要检查它是否因启动失败而提前结束。
         _lifetime = ProcessAssemblies.Start(Assemblies);
         _commands = Cmd.Commands.Scan(Assemblies);
         var run = booter.Run();
         var agent = new ServiceIdentity("sample.Agent", "main");
         _run = run;
+        // 节点可能在登记 Agent 前就启动失败，此时应直接报告启动错误，而不是等到超时。
         await WaitFor(() => run.IsCompleted || Serve.GetReference(agent) is not null);
         if (run.IsCompleted)
         {
@@ -155,6 +156,7 @@ public class BooterTests
         var events = new ConcurrentQueue<string>();
         var exiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // 每个实例都有独立的加载上下文，需要用进程共享的队列和信号核对跨实例的清理顺序。
         AppContext.SetData("SampleBoot.CleanupEvents", events);
         AppContext.SetData("SampleBoot.Exiting", exiting);
         AppContext.SetData("SampleBoot.ReleaseExit", release);

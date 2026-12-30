@@ -2,7 +2,8 @@ namespace Aix.Service.Runtime;
 
 internal sealed partial class ServiceActor
 {
-    // 准备新版本并等待提交决定，取消或提交失败时释放候选环境。
+    // 准备新版本并等待提交决定，返回服务是否已切换到新版。
+    // 说明：取消时返回失败响应，准备或提交出错时抛出异常。未提交的候选环境都会释放。
     // 说明：等待期间邮箱不会处理下一条消息。已编码的请求留在队列中，提交后由新版解码。
     private async Task<ReloadResponse> Reload(ReloadRequest request)
     {

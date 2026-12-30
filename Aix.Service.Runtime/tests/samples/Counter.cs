@@ -19,19 +19,19 @@ public sealed class Total(int value) : Response(true)
     public int Value { get; } = value;
 }
 
-// 为两个独立加载的服务提供相同的消息编码约定。
-// 说明：双方只共享消息编号和小端整数格式，消息类及编解码器由各自的服务加载。
+// 为两个独立加载的服务编解码增量请求和总数响应。
+// 说明：两端各自加载消息类和编解码器，按消息编号和小端整数格式交换数据。
 public abstract class Endpoint : Service, IMessageCodec
 {
     // 把增量请求或总数响应编码为消息编号和四个字节。
-    // 说明：第二版在总数为 -1 时使用额外编号，用来模拟旧调用方无法解码的响应。
+    // 说明：第二版在总数为 -1 时模拟响应解码失败，以检验计数结果是否仍保留。
     public (int Id, byte[] Bytes) Encode(IMessage message)
     {
         var (id, value) = message switch
         {
             Add add => (101, add.Delta),
 #if V2
-            Total { Value: -1 } => (103, -1), // 旧调用方不认识的回信编号
+            Total { Value: -1 } => (103, -1), // 故意选用 Decode 不支持的编号
 #endif
             Total total => (102, total.Value),
             _ => throw new InvalidDataException("Unknown message")

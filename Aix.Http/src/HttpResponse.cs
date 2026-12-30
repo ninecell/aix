@@ -7,6 +7,7 @@ namespace Aix.Http;
 
 // 描述发给客户端的响应，包括状态码、响应头和正文。
 // 说明：连接和输出流由 HttpServer 管理。
+// 注意：WithHeader 和 WithBody 都修改并返回当前响应，交给服务器后不要再修改响应或正文字节数组。
 public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IResponse
 {
     private Dictionary<string, string>? _headers;
@@ -24,6 +25,7 @@ public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IR
     }
 
     // 要发送的正文字节，默认为空。
+    // 注意：直接保留传入的数组，不复制内容。
     public byte[] Body
     {
         get => _body;
@@ -50,14 +52,15 @@ public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IR
         return new HttpResponse(status).WithBody(text);
     }
 
-    // 创建指定状态码的错误响应，正文的 Error 字段保存错误消息。
+    // 创建指定状态码的错误响应，JSON 正文的 Error 字段保存错误消息。
     public static HttpResponse Error(HttpStatusCode status, string message)
     {
         return Json(new { Error = message }, status);
     }
 
     // 设置或替换响应头并返回当前响应，字段名不区分大小写。
-    // 注意：Content-Type 会更新 ContentType，长度、传输方式和连接字段由服务器管理。
+    // 说明：设置 Content-Type 会更新 ContentType，后续调用 WithBody 会重新指定内容类型。
+    // 注意：Content-Length、Transfer-Encoding 和 Connection 由服务器管理，尝试设置会抛出 ArgumentException。
     public HttpResponse WithHeader(string key, string value)
     {
         // 响应体可能在设置头部之后才确定，长度和传输方式不能由两处同时指定。
@@ -80,12 +83,14 @@ public sealed class HttpResponse(HttpStatusCode status = HttpStatusCode.OK) : IR
     }
 
     // 用字符串替换正文，默认按纯文本发送。
+    // 注意：contentType 只改变响应头中的类型声明，正文始终使用 UTF-8（Unicode Transformation Format, 8-bit）编码。
     public HttpResponse WithBody(string body, string? contentType = null)
     {
         return WithBody(Encoding.UTF8.GetBytes(body), contentType ?? "text/plain; charset=utf-8");
     }
 
-    // 将对象序列化为 JSON 后替换正文，指定内容类型不改变序列化方式。
+    // 将对象序列化为 JSON 后替换正文。
+    // 注意：指定 contentType 不会改变序列化方式。
     public HttpResponse WithBody(object value, string? contentType = null)
     {
         return WithBody(JsonSerializer.SerializeToUtf8Bytes(value), contentType ?? "application/json; charset=utf-8");

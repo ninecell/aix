@@ -1,17 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- L3 工具链：aix 命令行工具本体，程序集名 aix（装好后命令名就是 aix）。
-       Aix.Cmd 负责命令发现和执行。本工程提供入口、内置命令和终端输出。 -->
+  <!-- 生成命令行工具 aix，提供程序入口、内置命令和终端输出。命令的发现和执行由 Aix.Cmd 负责。 -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <Description>Aix 框架专用命令行工具</Description>
     <AssemblyName>aix</AssemblyName>
-    <!-- 工具会装到各种机器上：运行时按主版本前滚，只有更高版本 runtime 的环境也能跑 -->
+    <!-- 允许使用更高主版本的 .NET 运行时，避免要求每台机器都安装构建时指定的主版本。 -->
     <RollForward>LatestMajor</RollForward>
-    <!-- LibraryImport 源生成器产出的 P/Invoke 封送代码用 unsafe 块（SYSLIB1062），源码本身不用 unsafe -->
+    <!-- LibraryImport 生成的 Windows 控制台调用代码需要编译 unsafe 块（SYSLIB1062）。 -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <!-- 主工程与测试工程共用目录，需排除测试源码，避免把测试命令编入工具。 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
     <NuGetLockFilePath>Aix.Cli.packages.lock.json</NuGetLockFilePath>

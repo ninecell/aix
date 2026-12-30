@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 演示工程包含编排入口、服务、消息和管理命令，部署到 apps/。
-       注意：宿主不引用本工程，以免重复部署 Aix.Demo.dll。 -->
+  <!-- 提供演示节点的编排方法、服务、消息和管理命令。
+       注意：只将 Aix.Demo.dll 部署到 apps/，不要重复复制根目录和 libs/ 中已有的依赖。 -->
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>

@@ -5,13 +5,12 @@
 #   1. 读 install.toml(默认在脚本旁边,或 --source 指的地方)
 #   2. 拿 aix 的安装包,核对 SHA512(Secure Hash Algorithm,512 位)
 #   3. 解压到临时目录,在里面跑一遍 aix version
-#   4. aix 因为缺 .NET 起不来:拿 .NET 安装包解压进 aix 会去找 .NET 的那个目录,再跑一遍 aix version。
-#      带 --sdk 时这一步直接装 SDK(Software Development Kit)包(SDK 包里已经含运行时)
+#   4. 退出码提示可能是 .NET 启动失败时，安装运行时并重试一次 aix version。
+#      指定 --sdk 时直接安装包含运行时的 SDK（Software Development Kit）。
 #   5. 把 aix 拷进安装目录,把目录加进 PATH
 #   6. 带 --sdk 时:给 aix build 要的 .NET SDK 也做一遍同样的检查,第 4 步没装过才装
-# 新的 aix 确认能启动之前,机器上原有的 aix 不会被动。
-# 已有的安装目录,只有里面除了 aix 自己的文件什么都没有时才会被替换。aix 常常是和业务文件
-# (apps、conf)放在同一个目录里跑的,这种目录不动,里面的东西一个都不删。
+# 新版 aix 启动验证通过后才替换安装目录。
+# 注意：替换前只比对安装目录第一层的名称和文件类型，不检查子目录内容，请勿在安装目录存放业务文件。
 # 往系统目录(/usr/share/dotnet 这类)解压 .NET 要 root,脚本到那一步会自己用 sudo,所以脚本本身用
 # 普通用户的身份跑就行。只有要装进 root 才写得进去的目录(比如 /opt/aix)时才用 sudo 跑,这时要带 --install-dir。
 # 解压进 DOTNET_ROOT 指的、自己写得进去的目录时连 sudo 都不用。
@@ -58,8 +57,7 @@ platform_id() {
 }
 
 check_manifest() {
-    # install.toml 只该有三种行:键 = "值"、注释、空行。别的写法两个脚本都不认,早点报出来。
-    # 先去掉 \r:这个文件可能是在 Windows 上写的
+    # 检查清单中是否存在格式错误或重复的键。先去掉 Windows 换行符中的 \r。
     local bad duplicate
     bad="$(tr -d '\r' < "$manifest" | grep -nvE '^[[:space:]]*(#.*)?$' |
         grep -vE '^[0-9]+:[[:space:]]*[A-Za-z0-9_.-]+[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*(#.*)?$' | head -n 1)"
@@ -71,8 +69,8 @@ check_manifest() {
 }
 
 manifest_value() {
-    # $1 = 键,打印它的值。键里的 . 换成 [.] 再当正则表达式用(正则里 . 本来是"任意一个字符"),
-    # 免得写错的键(比如 aix-linux-x64.file)被当成对的
+    # 输出指定键的值，键不存在或值为空时退出。
+    # 键名中的点号必须按字面匹配，不能让正则表达式把它当成任意字符。
     local value key="${1//./[.]}"
     value="$(tr -d '\r' < "$manifest" | grep -E "^[[:space:]]*$key[[:space:]]*=" | head -n 1 |
         sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*$/\1/')"
@@ -81,7 +79,7 @@ manifest_value() {
 }
 
 fetch() {
-    # $1 = install.toml 里写的相对路径,$2 = 存到哪
+    # 从本地目录或远程地址取得 $1 指定的文件，保存到 $2。
     local rel="$1" dest="$2" url
     if [[ "$source" == http://* || "$source" == https://* ]]; then
         url="$source/$rel"
@@ -98,7 +96,7 @@ fetch() {
 }
 
 check_hash() {
-    # $1 = 文件,$2 = install.toml 里的校验值
+    # 按清单中的 SHA512 值 $2 校验文件 $1，读取失败或校验不符时退出。
     local actual
     actual="$(sha512sum "$1" | cut -d' ' -f1)"
     [ -n "$actual" ] || die "cannot compute the SHA512 of $1"
@@ -106,16 +104,14 @@ check_hash() {
 }
 
 tar_owner() {
-    # 打印解压时要不要加 --no-same-owner(让解出来的文件归当前用户,不按包里记的用户和组)。
-    # 只有 root 解压时 tar 才按包里的来,所以只在 root 时加。这个长选项不是每个系统上的 tar 都认
-    # (GNU tar 认;busybox 里带的那个没试过),普通用户不该因为它装不了
+    # 以 root 身份解压时输出 --no-same-owner，避免沿用压缩包中记录的用户和组。
+    # 普通用户不需要此选项，也能兼容不支持该选项的 tar。
     [ "$(id -u)" = 0 ] && echo --no-same-owner
     return 0
 }
 
 unpack_aix() {
-    # $1 = 安装包在 install.toml 里写的名字,$2 = 它在本地的路径。
-    # 解压到 $work/new,把 aix 所在的目录打印出来(包里带一层目录和不带都行)
+    # 按清单中的文件名 $1 判断格式，解压本地安装包 $2，输出唯一的 aix 可执行文件所在目录。
     local found
     case "$1" in
         *.tar.gz | *.tgz) ;;
@@ -130,8 +126,8 @@ unpack_aix() {
 }
 
 run_aix_version() {
-    # $1 = aix 所在的目录。aix 也会看当前目录,所以换到一个空目录里跑。
-    # 输出存进 $work/aix.out.txt 和 aix.err.txt,出错了才给人看。打印退出码。
+    # 运行 $1 目录下的 aix version 并输出退出码，保留标准输出和错误输出供失败时查看。
+    # aix 会扫描当前工作目录，因此从空目录运行，避免其他程序集干扰启动检查。
     local code=0
     mkdir -p "$work/cwd" || die "cannot create $work/cwd"
     (cd "$work/cwd" && "$1/aix" version > "$work/aix.out.txt" 2> "$work/aix.err.txt") || code=$?
@@ -144,11 +140,8 @@ show_output() {
 }
 
 launcher_failed() {
-    # aix 自己只会用 0、1、2 退出。退出码不小于 129,说明 aix 的代码一行都没执行,
-    # 是 aix 里面自带的 .NET 启动程序在报错:找不到能用的 .NET。
-    # (Windows 上这类退出码是 0x800080xx,Linux 只留最后一段,所以是 129 到 255。)
-    # 程序崩溃时被信号打断也是这一段里的数,分不开;分不开时也按"装一次 .NET 再试"走,
-    # 装完再跑还是失败就原样报错退出。
+    # 根据退出码判断是否尝试安装 .NET 并重试。
+    # 注意：Linux 只保留启动器退出码的低八位。129 及以上也可能是进程被信号终止，不能据此断定缺少运行时。
     [ "$1" -ge 129 ]
 }
 
@@ -191,14 +184,12 @@ find_dotnet_root() {
 }
 
 install_dotnet() {
-    # $1 = runtime 或 sdk。解压进 aix 会去找 .NET 的那个目录(见 find_dotnet_root)。
-    # 那是系统目录、自己写不进去时用 root,顺手留一个 /usr/bin/dotnet,敲 dotnet 不用改 PATH
-    # (系统的包管理器装 .NET 也是留这一个)。解压进 DOTNET_ROOT 指的自己目录时不用 root,也不动 /usr/bin。
+    # 按 $1 选择运行时或 SDK，校验安装包后解压到 find_dotnet_root 选定的目录。
+    # 目标不可写时需要 root 权限。由环境变量指定安装目录时不创建 /usr/bin/dotnet 链接。
     local kind="$1" rel archive expected needs_root=0
     if [ "$sudo_run" = 1 ]; then
-        # sudo 默认不把 DOTNET_ROOT 这些变量传给 root,所以下面找 .NET 时看到的是 root 的环境。
-        # 那个用户自己设了 DOTNET_ROOT 的话,aix 找 .NET 只认那一个目录,这里装的他用不上。
-        # 常见的情况(没设这个变量)不该被拦住,所以只说明,不停下
+        # sudo 可能未保留原用户的 DOTNET_ROOT，导致安装目录与该用户运行 aix 时查找的目录不同。
+        # 无法确认原用户是否设置了此变量，因此只提示，不中止安装。
         say "note: this script runs as root through sudo, so .NET is looked for the way root sees it, not the way $SUDO_USER does. If DOTNET_ROOT is set for $SUDO_USER, aix looks for .NET only in that folder and will not find the one installed here. Then run the script again with that variable on the command line: sudo env DOTNET_ROOT=<folder> bash install.sh --install-dir <install folder>"
     fi
     find_dotnet_root
@@ -255,7 +246,7 @@ process_state() {
 }
 
 can_see_other_users_processes() {
-    # 1 号进程属于 root。它的进程信息读得到,别的用户的也读得到(/proc 没有挂 hidepid 时是这样)
+    # 用进程 1 的可见性估计当前用户能否检查其他用户的进程，不能保证所有进程都可见。
     [ -n "$(process_name /proc/1)" ]
 }
 
@@ -300,13 +291,9 @@ same_kind() {
 }
 
 assert_only_aix_files() {
-    # $1 = 解压出来 aix 所在的目录,$2 = 不空的安装目录。目录里的每一项,新安装包里都有同名的、
-    # 而且两边都是文件夹或者都不是,才算"只有 aix 自己的文件",下面才替换它。
-    # 隐藏的文件和子目录(以 . 开头的)也算在内。
-    # 上一次拷到一半被打断,留下半截 aix(里面可能连 aix 都没有)时,这里也算"只有 aix 自己的文件",
-    # 所以再跑一遍脚本就补全了。
-    # 只比名字不够:目录里有一个叫 aix 的文件夹时(比如装着 aix 和业务文件的工作目录),包里的 aix
-    # 是个文件,名字对得上,不比这一下整个目录就被当成只有 aix 的目录换掉了
+    # 检查安装目录 $2 的每个顶层条目在新包目录 $1 中是否有同名且同为目录或同为非目录的条目。
+    # 注意：包含隐藏条目，但不检查子目录内容。只按名称比较会把名为 aix 的业务目录误认成可执行文件。
+    # 允许旧目录缺少部分条目，以便重新安装时修复中断的复制。
     local entry name count=0 shown=''
     for entry in "$2"/* "$2"/.[!.]* "$2"/..?*; do
         [ -e "$entry" ] || [ -L "$entry" ] || continue
@@ -323,7 +310,7 @@ assert_only_aix_files() {
 }
 
 replace_aix_files() {
-    # $1 = 解压出来 aix 所在的目录,$2 = 安装目录(里面只有 aix 自己的文件)
+    # 将旧目录 $2 改名备份，再从 $1 复制新版；复制失败时尝试恢复旧目录。
     local old="$2.old-$$"
     assert_aix_not_running "$2"
     # 先把旧的挪开:拷贝失败就原样挪回来
@@ -343,8 +330,7 @@ replace_aix_files() {
 }
 
 install_files() {
-    # $1 = 解压出来 aix 所在的目录,$2 = 安装目录:是空的就直接拷进去,里面只有旧版本的 aix 就换掉,
-    # 别的不动
+    # 将 $1 安装到 $2。空目录直接复制，非空目录先检查现有文件是否允许替换。
     if [ ! -d "$2" ] || [ -z "$(ls -A "$2")" ]; then copy_aix_into_empty_dir "$1" "$2"; return; fi
     assert_only_aix_files "$1" "$2"
     replace_aix_files "$1" "$2"
@@ -377,9 +363,8 @@ add_to_path() {
 }
 
 report_leftovers() {
-    # $1 = 安装目录。替换安装目录时,旧的那份先改名为 <安装目录>.old-<进程号>,新的装好后再删掉。
-    # 到这次还在的(上一次跑到一半中断,或者当时没删掉)多半是旧版本的 aix,用不着了,提示一句。
-    # 脚本只认得这个名字,认不准里面是什么,所以自己不删。这次替换时没删掉的那个前面已经说过,不重复
+    # 报告安装目录旁残留的旧版本备份，跳过本次已报告的目录。
+    # 仅凭目录名无法确认内容，不能在这里自动删除。
     local entry
     for entry in "$1".old-*; do
         [ -d "$entry" ] || continue
@@ -408,12 +393,8 @@ while [ $# -gt 0 ]; do
 done
 if [ "$help" = 1 ]; then usage; exit 0; fi
 
-# 用 sudo 跑这个脚本、又没带 --install-dir:aix 会装进 root 的默认目录(不是敲 sudo 那个人的),
-# PATH 也只加给 root,那个人用不上。脚本用普通用户的身份跑就行:只有往系统目录解压 .NET 那一步,
-# 脚本自己会用 sudo。
-# 带了 --install-dir 是另一种情况:像 /opt/aix 这种只有 root 写得进去的目录,本来就该用 sudo 装。
-# 这时 aix 照装,PATH 不替人改,只把该加的那一行打出来(见 add_to_path)。
-# 自己用 sudo 切成 root 以后再跑的(SUDO_USER 也是 root)不算这种情况。
+# 通过 sudo 运行时必须明确指定安装目录，否则默认位置和 PATH 都属于 root 而不是原用户。
+# 普通用户安装到自己的目录时无需 sudo；向系统目录解压 .NET 时才会请求提权。
 if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     if [ -n "$install_dir" ]; then sudo_run=1
     else die "this script is run as root through sudo. Without --install-dir, aix would go into the default folder of root, not of $SUDO_USER, and the PATH entry would be added for root only. Run it as $SUDO_USER; the script uses sudo by itself when it needs root. To install into a folder that only root can write, like /opt/aix, run it with sudo and pass that folder with --install-dir"; fi
@@ -473,9 +454,7 @@ if launcher_failed "$code"; then
     code="$(run_aix_version "$app_dir")" || exit 1
     if [ "$code" != 0 ]; then show_output "$work/aix"; die "aix still cannot start after installing .NET (exit code $code)"; fi
 elif [ "$code" = 126 ] || [ "$code" = 127 ]; then
-    # 126、127 是 bash 自己给的退出码,aix 的代码一行都没执行:127 是 aix 启动要用的东西找不到
-    # (比如它是按别的系统库编译的);126 是程序不让运行(临时目录可能挂着 noexec),或者这个包
-    # 不是给这种 CPU 的。
+    # 退出码 126 和 127 通常表示系统无法执行或找到程序，例如目录禁止执行或缺少系统加载器。
     show_output "$work/aix"
     die "aix could not be started at all (exit code $code). 127: something aix needs to start is missing on this machine, for example the system libraries it was built for. 126: $work is not allowed to run programs (noexec), or the package does not fit this machine's CPU. For noexec, run this script again with TMPDIR set to another folder"
 elif [ "$code" != 0 ]; then

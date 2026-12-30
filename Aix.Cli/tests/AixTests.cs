@@ -22,8 +22,8 @@ public partial class AixTests
     // 获取不在测试进程依赖清单中的 SampleHot 程序集路径。
     private static string HotDll => SampleFiles.Dll("SampleHot");
 
-    // 创建只包含 SampleHot.dll 的临时部署目录，使用后需删除。
-    // 注意：样例输出目录还包含 Aix.Cmd.dll，直接扫描会因重复部署已有依赖而失败。
+    // 创建仅包含 SampleHot.dll 的临时部署目录并返回其路径。
+    // 注意：使用后需删除该目录。样例输出目录还包含 Aix.Cmd.dll，直接扫描会因重复部署已有依赖而失败。
     private static string HotDeployDir()
     {
         var hot = HotDll;
@@ -430,7 +430,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_数组参数按重复键绑定()
     {
-        // 每次指定 --words 只增加一个数组元素，值中的逗号不应被拆分。
+        // 输出用逗号连接数组元素，可据此检查重复选项的顺序。
         var (exitCode, stdout, stderr) = await Run("words-demo", "--name=n", "--words=a", "--words=b");
         Assert.Equal(0, exitCode);
         Assert.Empty(stderr);
@@ -1241,7 +1241,7 @@ public partial class AixTests
     [Fact]
     public void aix自己dll里的命令_都关了扩展()
     {
-        // 内置命令和业务命令一起建树，必须明确禁止其他程序集挂接子命令。
+        // 命令默认允许跨程序集扩展，内置命令必须显式禁止其他程序集添加子命令。
         var builtins = typeof(Aix).Assembly.GetTypes()
             .Where(t => t.IsDefined(typeof(CommandAttribute), false))
             .ToList();

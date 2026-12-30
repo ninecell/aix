@@ -7,7 +7,8 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 验证命令执行时使用匹配的程序集和命令表，并在结束或转交后释放相应资源。
+// 验证切换程序集集合后仍使用原命令树，并按当前集合加载命令。
+// 说明：命令等待期间不应阻止旧集合回收，执行失败也应释放临时加载上下文。
 public partial class AixTests
 {
     [Fact]
@@ -105,7 +106,7 @@ public partial class AixTests
         int code;
         try
         {
-            // 已经切换到新集合，但命令还在等待结束。
+            // 必须在命令返回前检查回收结果，才能发现异步等待期间仍被引用的旧集合。
             Assert.False(running.IsCompleted);
             Assert.NotNull(old);
             GC.Collect();

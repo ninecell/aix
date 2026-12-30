@@ -8,8 +8,8 @@ namespace Aix.Conf;
 /// <summary>把配置段的默认值和属性说明写成 TOML 样本，不修改传入的实例。</summary>
 internal static class Templates
 {
-    // 用新实例的默认值生成样本。没有公共无参构造函数或构造时抛出异常，则改用传入实例的值。
-    // 说明：Section 是引用类型，成功创建的实例不会是 null。
+    // 生成配置段的样本，优先使用新实例的默认值。
+    // 说明：Section 是引用类型，成功创建的实例不会是 null。若没有公共无参构造函数或构造函数抛出异常，改用传入实例的值。
     internal static string Build(Section section)
     {
         Section defaults;

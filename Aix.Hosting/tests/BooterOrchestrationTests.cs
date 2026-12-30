@@ -19,7 +19,7 @@ public sealed class BooterOrchestrationTests : IDisposable
 
     public enum Shape { Valid, Unmarked, Private, Instance, GenericMethod, GenericClass, NoArgs, ExtraArg, WrongType, ByRef, ReturnsValue, AsyncVoid }
 
-    // 生成一份包含多个编排方法的程序集，供元数据扫描和运行时装载使用。
+    // 生成包含指定编排方法的示例程序集，返回程序集文件路径。
     private string Sample(string className, params (string Name, string NodeType, Shape Shape)[] methods)
     {
         var name = $"Sample{Guid.NewGuid():N}";
@@ -63,9 +63,10 @@ public sealed class BooterOrchestrationTests : IDisposable
         il.Emit(OpCodes.Ret);
     }
 
-    // 单独验证入口匹配和诊断，不启动进程共享的服务系统。
+    // 按节点类型查找编排入口并返回程序集名和方法标识的委托。
     private delegate (string AssemblyName, int MethodToken) Lookup(TypeSnapshot types, string nodeType);
 
+    // 单独检查入口匹配和错误信息，避免启动进程共享的服务系统。
     private static readonly Lookup FindOrchestrator = typeof(Booter)
         .GetMethod("FindOrchestrator", BindingFlags.NonPublic | BindingFlags.Static)?
         .CreateDelegate<Lookup>() ?? throw new MissingMethodException(nameof(Booter), "FindOrchestrator");

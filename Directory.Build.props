@@ -24,11 +24,11 @@
     -->
     <Nullable>enable</Nullable>
     <!--
-      确定性编译：源码、依赖、编译所在目录都相同时，编出的 dll 每个字节都相同（不写编译时间，
-      模块编号 MVID 由内容算出而不是随机生成），所以 MVID 可以当 dll 内容的指纹用。SDK 项目默认就是 true，这里写明。
+      确定性编译：编译器版本和全部输入相同时生成相同的程序集。构建版本号也是输入之一。
+      注意：编译后修改文件不一定改变模块版本标识，不能用它代替文件内容校验。
     -->
     <Deterministic>true</Deterministic>
-    <!-- 将 pdb 信息打包在 dll 中, 可以支持 ALC.LoadFromStream() 时异常堆栈中显示行号 -->
+    <!-- 将调试符号嵌入程序集，使从内存流加载的代码也能在异常堆栈中显示源文件和行号。 -->
     <DebugType>embedded</DebugType>
     <!--
       只对 Visual Studio 生效：项目本身没变、只是引用的项目产物变了时，VS 直接复制文件，不再跑一遍 MSBuild。
@@ -39,34 +39,32 @@
 
 
   <PropertyGroup>
+    <!-- 默认用本地日期和构建号组成版本号，未指定 BuildNumber 时末段为 0。不从 Git 标签推算。 -->
     <MinVerSkip>true</MinVerSkip>
     <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
     <Version>$([System.DateTime]::Now.ToString('yyyy.M.d')).$(BuildNumber)</Version>
   </PropertyGroup>
 
   <!--
-    还原 NuGet 包时生成锁文件（文件名带工程名，和工程文件放在一起），记下直接依赖和间接依赖的确切版本；每个项目都把它提交进仓库，
-    各台机器还原出的版本完全一样。验证时用锁定模式还原（dotnet restore 加 locked-mode 参数）：锁文件和项目依赖对不上就直接失败；
-    工程文件没变、obj 里留着上次还原的结果时这条命令会直接跳过，要真的校验就再加 force 参数。
+    在各工程的锁文件中记录还原出的直接和间接依赖版本。
+    说明：锁定模式下，依赖变化要求更新锁文件时还原失败。要重新检查未改动的工程，需同时强制还原。
   -->
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <!--
-    构建产物统一放到仓库根 artifacts/：bin、obj、package 下按工程名分目录（如 artifacts/bin/Aix.Conf/debug/），
-    各包目录里只留源码。这个开关必须设在 Directory.Build.props 里，设在项目文件里不起作用。
+    将构建产物集中到仓库根目录的 artifacts/。编译输出和中间文件按工程隔离，例如 artifacts/bin/Aix.Conf/debug/。
+    注意：必须在计算各工程的输出路径前启用此设置。
   -->
   <PropertyGroup>
     <UseArtifactsOutput>true</UseArtifactsOutput>
   </PropertyGroup>
 
   <!--
-    全球化固定模式：运行时不加载 ICU（各语言的日期、数字格式和排序规则数据库），格式化、大小写转换按不变语种处理，
-    字符串比较和排序按字符编码进行（大写排在小写前）；Windows 开发机和 Linux 服务器结果一致，Linux 也不再依赖 libicu。
-    aix 是服务端程序，不按语种区分行为，也不使用按语种区分的资源（扫描时跳过卫星件）。
-    写进各可执行项目的 runtimeconfig.json：aix 进程由 aix 自己的配置决定，业务 dll 跟随进程；测试项目同样生效，结果与生产一致。
-    注意：这个模式下 Windows 只认 Windows 时区名、Linux 只认 IANA 时区名，跨平台按固定时刻结算请用固定的 UTC 偏移。
+    使用不随系统语言变化的日期、数字格式和字符串比较规则，Linux 上不需要安装 ICU 全球化库。
+    说明：此设置由启动进程的可执行项目决定，进程内加载的类库沿用该设置。
+    注意：此模式不提供 Windows 和 IANA 时区名称之间的自动转换。
   -->
   <PropertyGroup>
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -77,7 +75,7 @@
     <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
   </PropertyGroup>
 
-  <!-- 可打包项目的公共元数据；打包不等于发布到 NuGet。 -->
+  <!-- 可打包项目的公共元数据。只有读取此处时 IsPackable 已为 true 的工程才会应用这一组属性。 -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <!-- 包作者，写进 .nupkg 的元数据。 -->
     <Authors>ninecell</Authors>
@@ -102,17 +100,12 @@
     <!-- 闭源项目暂不向任何 NuGet 仓库发布。 -->
   </PropertyGroup>
 
-  <!--
-    版本策略：MinVer（git tag 驱动）。
-    tag 形如 1.0.100-aix.1；未打 tag 时构建版本为 0.0.0-aix.0。
-    MinVer 8.x 用 MinVerDefaultPreReleaseIdentifiers（早期版本的
-    MinVerDefaultPreReleasePhase 已移除）。
-  -->
+  <!-- MinVer 启用时使用的默认预发布标识。上面的 MinVerSkip 为 true 时不参与版本计算。 -->
   <PropertyGroup>
     <MinVerDefaultPreReleaseIdentifiers>aix.0</MinVerDefaultPreReleaseIdentifiers>
   </PropertyGroup>
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <!-- 按 git tag 自动算版本号，写进 dll 和包。PrivateAssets="all"：只在编译时用，不会变成引用方的依赖。 -->
+    <!-- MinVer 仅用于构建，不作为包依赖传给引用本项目的工程。 -->
     <PackageReference Include="MinVer" PrivateAssets="all"/>
     <!-- 把源码在 GitHub 上的位置（仓库地址 + 提交号）写进 pdb，调试时能取到对应版本的源码。同样只在编译时用。 -->
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all"/>

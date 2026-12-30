@@ -42,7 +42,8 @@ public sealed class ServiceRuntimeTests
         GC.KeepAlive(info);
     }
 
-    // 单独装载服务运行时，与默认环境共用装载库。退出前只留下服务环境的诊断快照。
+    // 在可回收的上下文中单独加载服务运行时，返回该上下文的弱引用和服务的诊断快照。
+    // 说明：快照来自共享的 Aix.Alc 程序集。保留它不应阻止加载运行时的上下文被回收。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference Host, ContextInfo Info) UnloadHost()
     {

@@ -6,7 +6,7 @@ namespace Aix.Conf;
 
 /// <summary>
 ///     让配置类型声明自己的段名，并接收未映射到属性的自定义参数。
-///     读取时，未匹配的键会保存在 <see cref="Extra" /> 中。普通对象遇到未知键则会报错。
+///     说明：读取时，未匹配的键会保存在 <see cref="Extra" /> 中。普通对象遇到未知键则会报错。
 ///     如果整个子段的键都不固定，可以直接用字典属性接收。
 /// </summary>
 public abstract record Section
@@ -14,10 +14,13 @@ public abstract record Section
     ///     <summary>省略读取路径时使用的段名，例如 [node] 对应 node。子类须提供非空名称。</summary>
     public abstract string SectionName { get; }
 
-    /// <summary>自定义参数：段里没对上属性的键都收在这里，值保持配置树里的原样。</summary>
+    /// <summary>保存段内未匹配到属性的键及其未经转换的值。</summary>
     public Dictionary<string, object> Extra { get; init; } = new();
 
-    /// <summary>取一个自定义参数并转换成 T；key 不存在时返回 def。</summary>
+    /// <summary>
+    ///     读取自定义参数并转换成 T，找不到键时返回 def。
+    ///     注意：默认按大小写精确匹配键名。转换失败会抛出异常，不会返回 def。
+    /// </summary>
     public T? Get<T>(string key, T? def = default)
     {
         if (!Extra.TryGetValue(key, out var raw)) return def;
@@ -26,10 +29,9 @@ public abstract record Section
     }
 
     /// <summary>
-    ///     检查标为 <see cref="ItemAttribute.Required" /> 的属性，把所有缺失项写入 messages。没有错误时返回 true。
-    ///     空白字符串和 null 视为缺失，数值 0 不算缺失。
-    ///     如需检查取值范围，可在子类中重写此方法，先调用 base.Validate(out messages)，
-    ///     再把其他问题加到 messages 中，最后返回 messages.Count == 0。
+    ///     检查本段标为 <see cref="ItemAttribute.Required" /> 的属性，把所有缺失项写入 messages，没有缺失项时返回 true。
+    ///     注意：读取配置不会自动校验。校验依据是当前属性值，null、空字符串和纯空白字符串视为缺失，0 和 false 都算有值。
+    ///     说明：重写此方法时可先调用 base.Validate(out messages)，再追加取值范围等检查结果，最后返回 messages.Count == 0。
     /// </summary>
     public virtual bool Validate(out List<string> messages)
     {
@@ -51,7 +53,8 @@ public abstract record Section
 
     /// <summary>
     ///     生成本段的 TOML 配置样本，按 <see cref="ItemAttribute" /> 添加说明和必填标记。
-    ///     默认值取自新实例，不受当前实例的修改影响。若没有公共无参构造函数或构造时抛出异常，则改用当前实例的值。
+    ///     说明：优先使用新实例的默认值。若没有公共无参构造函数或构造时抛出异常，则改用当前实例的值。
+    ///     注意：样本不包含 Extra、值为 null 的属性或无法写成行内数组的列表。
     /// </summary>
     public virtual string Sample()
     {

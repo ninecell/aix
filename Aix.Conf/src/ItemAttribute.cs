@@ -12,8 +12,8 @@ public class ItemAttribute(string desc) : Attribute
     public string Desc { get; init; } = desc;
 
     /// <summary>
-    ///     指定校验时是否要求该项有值。设为 true 时，不允许 null、空字符串或纯空白字符串。
-    ///     注意：0 和 false 都算有值。需要限制取值范围时，请在子类中重写 Validate。
+    ///     指定校验时是否要求该项有值。
+    ///     注意：必填项不能为 null、空字符串或纯空白字符串，0 和 false 都算有值。需要检查取值范围时，请在配置段子类中重写 <see cref="Section.Validate" />。
     /// </summary>
     public bool Required { get; init; }
 }

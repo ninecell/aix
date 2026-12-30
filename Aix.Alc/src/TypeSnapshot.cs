@@ -10,7 +10,7 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 读取和解析类型声明所用的元数据上下文。
     private MetadataLoadContext? _context;
 
-    // 本次扫描找到的类型。它们用于检查声明，不能直接创建业务实例。
+    // 本次扫描得到的元数据类型，只能检查声明，不能直接创建实例。
     private Type[]? _items;
 
     // 解析依赖并记录每个程序集的文件来源。
@@ -49,7 +49,8 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         return Resolve(typeof(T));
     }
 
-    // 按程序集名和类型全名查找对应的元数据类型。
+    // 将运行时类型转换为本次扫描中可用于比较的元数据类型。
+    // 注意：找不到对应的程序集或类型时抛出异常。
     public Type Resolve(Type type)
     {
         var context = _context ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
@@ -84,7 +85,7 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         _resolver.Dispose();
     }
 
-    // 按位置遍历扫描结果，避免枚举器单独持有已释放的类型。
+    // 按索引遍历扫描结果，避免释放扫描结果后枚举器仍持有整个类型数组。
     private sealed class Enumerator(TypeSnapshot snapshot) : IEnumerator<Type>
     {
         private int _index = -1;

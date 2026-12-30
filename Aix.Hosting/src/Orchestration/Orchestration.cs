@@ -10,7 +10,7 @@ public sealed class Orchestration
     private readonly ConfList _conf = new();
 
     // 向配置文件清单添加条目，并返回当前编排对象。
-    // 说明：这里只记录路径，节点启动时才按添加顺序加载文件。
+    // 说明：这里只记录路径。编排方法返回后才按添加顺序加载文件，方法内还读不到新增配置。
     public Orchestration Config(Action<ConfList> fill)
     {
         fill(_conf);

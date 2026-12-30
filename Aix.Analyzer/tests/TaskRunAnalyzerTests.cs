@@ -102,7 +102,8 @@ public class TaskRunAnalyzerTests
         AssertReference(await Analyze(source), "Sample.cs", "Task.Run(() => {})");
     }
 
-    // 编译样例并返回分析器诊断，默认将实验规则显式设为错误。
+    // 编译样例并返回分析器诊断，不包含编译器自身的诊断。
+    // 说明：测试默认将实验规则设为错误；enabled 为 false 时保留分析器的默认设置。
     private static async Task<ImmutableArray<Diagnostic>> Analyze(
         string source, string file = "Sample.cs", bool enabled = true)
     {

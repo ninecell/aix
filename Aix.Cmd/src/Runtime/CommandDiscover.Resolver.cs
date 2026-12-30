@@ -6,6 +6,7 @@ namespace Aix.Cmd.Runtime;
 internal static partial class CommandDiscover
 {
     // 读取并检查指定类型的命令声明，不是命令时返回 null。
+    // 说明：扫描的是程序集中的类定义，可用类全名标识命令，无需保留类型对象。
     public static CommandDeclaration? Resolve(Type type)
     {
         // 即使程序集不是由 C# 编译器生成，也只接受类上的命令声明。

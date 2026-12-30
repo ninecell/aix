@@ -30,7 +30,7 @@ internal partial class Booter
     // 启动节点并等待停服，正常退出时返回 0。
     internal async Task<int> Run()
     {
-        // 启动期间也可能收到停止信号，等服务启动完毕后再处理。
+        // 编排和初始化期间也可能收到停止信号，须提前监听，等初始化完成后再处理。
         using var gate = new StopGate();
         var services = Orchestrate();
         try
@@ -43,7 +43,8 @@ internal partial class Booter
         }
     }
 
-    // 启动管理控制台和服务管理器，停服时最后关闭控制台。
+    // 启动管理控制台和服务管理器，等待节点正常停止后返回 0。
+    // 说明：最后关闭管理控制台，业务服务停止失败时仍可执行管理命令。
     private async Task<int> RunServices(StopGate gate, List<ServiceEntry> services)
     {
         Logger.Info("starting admin console");
@@ -76,7 +77,8 @@ internal partial class Booter
         return 0;
     }
 
-    // 初始化服务，失败时等待该实例退出。
+    // 请求初始化服务，失败时等待该实例退出。
+    // 说明：初始化成功仅表示已安排 Start 请求，不代表 Start 已执行完毕。
     // 注意：初始化失败或被拒绝时，服务会自行退出。请求超时后仍可能初始化成功，因此要另发停止请求。
     internal static async Task InitService(ServiceReference service, InitRequest request, TimeSpan? timeout)
     {

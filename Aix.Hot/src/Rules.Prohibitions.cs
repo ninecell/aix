@@ -1,11 +1,11 @@
-// 列出禁止换版或接纳产物的条件。
+// 列出必须拒绝使用构建产物或拒绝换版的情形。
 // 注意：只有确认条件成立时才能报错，不能仅凭类型名判断。
 
 namespace Aix.Hot;
 
 public static partial class Rules
 {
-    // 禁止-01：禁止接纳未完成必要检查的产物。
+    // 禁止-01：禁止使用未完成必要检查的构建产物。
     // 注意：构建成功不代表所有交付文件都已检查。缺少记录、规则版本不符或检查异常时应重新检查。
     internal static readonly Rule MissingChecks = new(
         "AIX_HOT_MISSING_CHECKS",
@@ -15,8 +15,8 @@ public static partial class Rules
         Severity.Forbidden,
         Stage.Build | Stage.Startup | Stage.PreReload);
 
-    // 禁止-01：禁止用原检查结果接纳内容已变的文件。
-    // 说明：接纳前应比对文件与受检产物的内容指纹，不一致时需重新验证。
+    // 禁止-01：文件内容变化后，禁止沿用原检查结果。
+    // 说明：使用前应确认文件内容与通过检查时一致。若文件指纹不匹配，必须重新检查。
     internal static readonly Rule ArtifactMismatch = new(
         "AIX_HOT_ARTIFACT_MISMATCH",
         "Artifact differs from the checked build",
@@ -25,7 +25,7 @@ public static partial class Rules
         Severity.Forbidden,
         Stage.Build | Stage.Startup | Stage.PreReload);
 
-    // 禁止-02：禁止保留自身类型、基类、接口或泛型参数依赖退役类型的实例。
+    // 禁止-02：实例自身的类型、基类、接口或泛型类型实参依赖即将卸载的类型时，禁止保留该实例。
     // 注意：清空字段无法解除类型依赖，需重建实例或移除依赖。临时调用泛型方法不在此限。
     internal static readonly Rule RetainedTypeDependency = new(
         "AIX_HOT_RETAINED_TYPE_DEPENDENCY",
@@ -55,7 +55,7 @@ public static partial class Rules
         Severity.Forbidden,
         Stage.Compile | Stage.PreReload | Stage.Reload);
 
-    // 禁止-04：禁止保留直接依赖退役实现的模块。
+    // 禁止-04：如果模块直接依赖即将卸载的实现，就不能原样保留该模块。
     // 说明：应解除依赖或将引用者一起换版。状态与逻辑是否分项目不是判断依据。
     internal static readonly Rule ConflictingDependency = new(
         "AIX_HOT_CONFLICTING_DEPENDENCY",

@@ -6,7 +6,7 @@ namespace Aix.Demo;
 // 指定演示节点要加载的配置文件和要启动的服务。
 public static class Orchestrator
 {
-    // 启动回声、计数和模拟停服失败三个服务。
+    // 为 demo 节点列出附加配置文件和要启动的三个服务。
     [Orchestrator("demo")]
     public static void Demo(Orchestration o)
     {

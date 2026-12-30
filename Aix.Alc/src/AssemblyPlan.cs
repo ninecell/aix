@@ -16,12 +16,13 @@ public sealed class AssemblyPlan
     // 私有程序集的文件路径与简单名的对应关系。
     private readonly Dictionary<string, string> _names = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    // 当前计划借用的程序集及其来源。
+    // 本计划选定的共享程序集及其来源。创建环境时才实际借用。
     private readonly Dictionary<string, AssemblySource> _shared = new(NoCase);
-    // 更新计划时可沿用的全部共享契约，包括当前入口暂时没有引用的契约。
+    // 允许共享的全部程序集及对应文件。更新入口时可能首次用到其中某个依赖。
     private readonly IReadOnlyDictionary<string, (AssemblySource Source, Metadata? File)> _contracts;
 
-    // 同一个名字只能由一个环境提供，即使两个环境加载的文件完全相同。
+    // 登记可用的共享来源，并关联集合中对应的文件。
+    // 注意：同名程序集只能指定一个来源，即使文件内容完全相同。
     private AssemblyPlan(IEnumerable<AssemblySource> shared, Assemblies? assemblies)
     {
         ArgumentNullException.ThrowIfNull(shared);
@@ -48,7 +49,8 @@ public sealed class AssemblyPlan
     }
 
     /// <summary>创建独立环境，按需加载私有程序集并复用计划指定的共享来源。</summary>
-    /// <param name="contextName">用于诊断的环境名，允许重名。提供方已释放时不能再借用。</param>
+    /// <param name="contextName">用于诊断的环境名，允许重名。</param>
+    /// <remarks>创建时借用计划选定的共享来源。提供方已停止接受借用时，创建失败。</remarks>
     public AssemblyContext CreateContext(string contextName)
     {
         return ContextRegistry.Create(this, ContextRegistry.NewIdentity(contextName), allowSharing: true);
@@ -116,7 +118,7 @@ public sealed class AssemblyPlan
         Validate();
     }
 
-    // 选择私有依赖或绑定共享来源。未被入口引用的契约不占用借用。
+    // 判断入口或依赖是否需要独立装载。使用共享来源或默认环境时，校验来源并返回 false。
     private bool IsPrivateSource(Metadata root)
     {
         var name = root.Identity.Name;
@@ -139,7 +141,7 @@ public sealed class AssemblyPlan
         _names.Add(meta.Dll, name);
     }
 
-    // 查找本环境独立装载的程序集，不允许转借其他环境的契约。
+    // 按简单名取得计划中的私有程序集元数据，名称不存在或属于共享来源时抛出异常。
     internal Metadata Owned(string name)
     {
         return _private.TryGetValue(name, out var file)
@@ -176,8 +178,8 @@ public sealed class AssemblyPlan
         return (combined, plan);
     }
 
-    // 查找装载器自身及其依赖的程序集名称。
-    // 说明：这些依赖由当前运行的装载器决定，不随业务版本变化。
+    // 找出必须由默认环境提供的 Aix.Alc 及其各级依赖的简单名。
+    // 说明：.NET 运行时程序集由 RuntimeAssets 单独识别。
     private static HashSet<string> FindInfrastructure()
     {
         var root = typeof(ContextRegistry).Assembly;

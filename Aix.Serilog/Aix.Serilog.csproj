@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 日志的 Serilog 输出实现：控制台与滚动文件的异步输出，只依赖 Aix.Logging 与 Serilog 包。
-       Aix.Hosting 启动时 new SerilogProvider(logging) 传给 LoggerFactory.Config，实例从此归 LoggerFactory 所有。
-       本包约定不热更：补丁包里不带它，改了就重启。 -->
+  <!-- 为 Aix.Logging 提供基于 Serilog 的异步控制台和滚动文件输出。
+       注意：日志工厂会长期持有输出实例。此包不随补丁热更新，修改后需重启进程。 -->
 
   <PropertyGroup>
     <Description>Aix 日志的 Serilog 输出实现：控制台与滚动文件各一条异步队列、按天或按大小换文件，实例作为参数传给 LoggerFactory.Config</Description>

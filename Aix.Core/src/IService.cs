@@ -28,7 +28,8 @@ public interface IServiceReference
     // 发送请求，不等待响应。
     void Send(IRequest request);
 
-    // 发送请求并等待指定类型的响应。
-    // 说明：timeout 为 null 时使用默认超时，设为 Timeout.InfiniteTimeSpan 时不限时。
+    // 发送请求并返回指定类型的响应，调用失败时抛出异常。
+    // 说明：timeout 为 null 时默认等待 5 秒，Timeout.InfiniteTimeSpan 表示不限时。
+    // 注意：服务不能用此方法向自己发起请求。等待超时不会撤回已发送的请求。
     Task<T?> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse;
 }

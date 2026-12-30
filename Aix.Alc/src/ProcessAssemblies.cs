@@ -1,25 +1,27 @@
 namespace Aix.Alc;
 
-// 管理进程当前使用的程序集集合，只有宿主能启动、发布和结束本次登记。
+// 管理进程当前使用的程序集集合，负责初始化、更新和清理。
 internal static class ProcessAssemblies
 {
-    // 只在切换登记时加锁，读取文件和校验依赖不占用这把锁。
+    // 保护当前集合的登记、替换和清除，防止并发发布覆盖彼此的结果。
     private static readonly Lock Gate = new();
 
-    // 当前登记。读者无需加锁，写入者在 Gate 锁内整体替换。
+    // 当前的登记记录，包含生效的集合、登记凭证和发布标记。未登记时为 null。
     private static Registration? State
     {
         get => Volatile.Read(ref field);
         set => Volatile.Write(ref field, value);
     }
 
-    // 当前生效的程序集集合。未启动或已结束时不可用。
+    // 获取进程当前使用的程序集集合。尚未登记或登记已结束时抛出异常。
     internal static Assemblies Current => Active.Files;
 
+    // 取得有效的登记记录，未登记时拒绝读取或准备更新。
     private static Registration Active =>
         State ?? throw new Exception("Process assemblies are not initialized");
 
-    // 设置初始集合，返回结束本次运行的凭证。
+    // 登记初始程序集集合，返回用于结束本次登记的凭证。
+    // 注意：释放凭证前不能重复登记，即使中途更新了集合也一样。
     internal static IDisposable Start(Assemblies initial)
     {
         ArgumentNullException.ThrowIfNull(initial);
@@ -32,21 +34,24 @@ internal static class ProcessAssemblies
         }
     }
 
-    // 从当前集合准备一次发布，尚不改变进程正在使用的版本。
+    // 根据新增、替换的文件和要移除的程序集名生成待发布的集合。
+    // 说明：只有 TryPublish 成功后，Current 才会返回新集合。
     internal static Pending Prepare(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
         return new Pending(files, removed);
     }
 
-    // 记录本次运行的所有者和当前集合。即使复用同一个集合，每次登记也有独立标记。
+    // 记录本次运行使用的程序集集合及其发布标记。
     private sealed class Registration(Lifetime owner, Assemblies files)
     {
+        // 本次运行的登记凭证。发布新集合时沿用同一份凭证。
         internal Lifetime Owner { get; } = owner;
         internal Assemblies Files { get; } = files;
+        // 区分每次登记和发布，防止旧的更新覆盖后来重新登记的同一份集合。
         internal object Stamp { get; } = new();
     }
 
-    // 结束本次运行，不保留已被替换的集合，也不影响后续运行。
+    // 释放时清除本次运行最后生效的集合，不影响之后的登记。
     private sealed class Lifetime : IDisposable
     {
         public void Dispose()
@@ -58,7 +63,8 @@ internal static class ProcessAssemblies
         }
     }
 
-    // 保存待发布的内容和准备时的登记标记，不持有原集合。
+    // 保存待发布的程序集集合和准备时的发布标记。
+    // 说明：只用标记判断更新是否过期，避免等待发布时保留整个旧集合。
     internal sealed class Pending
     {
         private readonly object _stamp;
@@ -71,10 +77,11 @@ internal static class ProcessAssemblies
             Files = active.Files.Update(files, removed);
         }
 
-        // 可供宿主预先检查并建立装载计划的新集合。
+        // 准备发布的新程序集集合，可在发布前用它检查依赖和创建装载计划。
         internal Assemblies Files { get; }
 
-        // 校验并发布准备好的集合。基准已改变或本次运行已结束时返回 false。
+        // 校验并发布新集合，成功时返回 true。
+        // 说明：准备期间若已有其他发布或本次登记已结束，返回 false；依赖或程序集冲突会抛出异常。
         internal bool TryPublish()
         {
             var active = State;
@@ -88,7 +95,7 @@ internal static class ProcessAssemblies
             }
         }
 
-        // 拒绝变更默认环境的程序集，并检查新集合的全部依赖。
+        // 检查新集合的依赖是否齐全，并拒绝增删或替换 .NET 启动器已指定的程序集。
         private void Validate(Assemblies current)
         {
             foreach (var old in current)

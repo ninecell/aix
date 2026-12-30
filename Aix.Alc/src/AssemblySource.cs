@@ -9,9 +9,11 @@ public sealed class AssemblySource
 {
     // 实际提供程序集的环境编号，不按可能重复的环境名查找。
     internal long Id { get; }
+    // 要共享的程序集标识，供装载时核对名称、版本和公钥令牌。
     internal AssemblyName Name { get; }
+    // 来源程序集的模块版本标识，用于识别同名程序集的不同编译结果。
     internal Guid Mvid { get; }
-    // 自建环境保留装载时选定的内容，用于核对共享文件和解析元数据。
+    // 自建环境提供的原始文件内容，用于核对文件是否一致和读取元数据。默认环境不提供此项。
     internal Metadata? Image { get; }
 
     private AssemblySource(long id, AssemblyName name, Guid mvid, Metadata? image)
@@ -46,7 +48,8 @@ public sealed class AssemblySource
         return loader.Owner.ExportLoaded(assembly);
     }
 
-    // 只核对入口实际用到的共享文件。默认环境没有提供原始字节，只能核对标识。
+    // 核对要共享的文件是否与指定来源一致。
+    // 说明：默认环境不提供文件内容，只校验程序集标识和模块版本标识。
     internal void Validate(Metadata file)
     {
         AssemblyPlan.CheckIdentity(file.Name, Name);

@@ -56,6 +56,7 @@ public sealed class LogPipelineTests : LogTestBase
     [Fact]
     public void 创建_配置值不合法时抛出()
     {
+        // 故意绕过非空检查，验证缺少级别表或文件选项时会拒绝配置。
         Assert.Throws<ArgumentException>(() =>
             LoggerFactory.Config(new TestOptions { Level = null! }, new CapturingProvider()));
         Assert.Throws<ArgumentException>(() =>

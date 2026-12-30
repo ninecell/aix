@@ -1,7 +1,7 @@
 ﻿namespace Aix.Core;
 
-// 将一个类(一般是 Data Class)/字段/属性标记为临时的
-// 可以在 热更/存盘 等业务中用于判断数据是否要保留
+// 标记不需要长期保留的类、字段或属性。
+// 注意：默认状态迁移不检查此标记。自定义迁移或保存数据时可据此跳过临时数据。
 
 [AttributeUsage(AttributeTargets.Class
                 | AttributeTargets.Field

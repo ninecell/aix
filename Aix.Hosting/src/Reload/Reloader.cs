@@ -4,7 +4,8 @@ using Aix.Service.Runtime;
 namespace Aix.Hosting.Reload;
 
 // 为单个业务单例服务准备并应用新版本。
-// 说明：服务在处理重载请求时自行迁移状态、替换实例并清理旧版本。
+// 说明：重载时迁移服务对象的状态，已有服务引用仍然有效。
+// 注意：只更新目标服务的定义和运行环境，不更新其他服务、进程程序集集合或节点装载计划。
 internal sealed class Reloader
 {
     // 等待服务准备好切换版本的最长时间。
@@ -21,9 +22,9 @@ internal sealed class Reloader
         _candidate = candidate;
     }
 
-    // 根据变更的程序集文件准备新的服务定义。
-    // 说明：只需提供改动过的文件，其他依赖沿用该服务当前版本的文件。
-    // 注意：不能增删服务依赖，也不能把单例改成多实例服务。
+    // 根据变更的程序集文件准备单例服务的新版本，返回尚未应用的更新。
+    // 说明：未改动的依赖沿用该服务当前版本的文件，新增的私有依赖必须一并提供。
+    // 注意：不能替换共享程序集、改变服务声明中的依赖关系或将单例改为多实例服务。
     internal static Reloader Prepare(string kind, IEnumerable<string> files)
     {
         var baseline = ServiceRegistry.GetDefinition(kind)
@@ -55,7 +56,8 @@ internal sealed class Reloader
     }
 
     // 请求服务切换到新版本，并等待切换结果。
-    // 注意：准备期间如果服务已切换过版本，本次请求会被拒绝。
+    // 注意：准备后若服务定义已被替换，本次请求会被拒绝。
+    // 注意：发出提交决定后不能再取消更新，等待响应超时也不代表仍在使用旧版本。
     internal async Task Apply()
     {
         var kind = _candidate.Descriptor.Kind;
@@ -86,7 +88,7 @@ internal sealed class Reloader
             throw;
         }
 
-        // 提交后不能回滚，即使等待确认超时或旧版本清理失败也不例外。
+        // 允许提交后，服务还要核对当前定义，只有收到成功响应才能确认切换成功。
         tx.Commit();
         if (await completion is not { Ok: true })
             throw new InvalidOperationException($"Reload not confirmed: {kind}");

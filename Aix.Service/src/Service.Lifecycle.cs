@@ -7,9 +7,10 @@ namespace Aix.Service;
 
 public abstract partial class Service
 {
-    // 创建指定新类型的服务对象，并将当前对象的状态迁移过去。
-    // 说明：默认按名称迁移标有 Stateful 的状态。需要转换数据时可重写此方法。
-    // 注意：必须返回类型恰好为 serviceClass 的新对象。运行时会在迁移后设置上下文。
+    // 将当前服务的状态迁移到新版本，返回新的服务对象。
+    // 说明：默认按新版标有 Stateful 的可写成员名读取旧值，找不到时保留新成员的初始值。
+    // 注意：同类型的引用成员会共享对象。更新可能取消，迁移时不要修改原对象或共享的数据。
+    // 注意：必须返回类型恰好为 serviceClass 的新对象。运行时会在迁移后设置上下文，不会重新调用 Init 或 Start。
     protected internal virtual IService MigrateTo(Type serviceClass)
     {
         var plan = Transfer.GetPlan(GetType(), serviceClass);

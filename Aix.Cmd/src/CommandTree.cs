@@ -4,17 +4,17 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cmd;
 
-// 表示一组同级命令。执行时从这一层开始匹配，不能退回上级命令。
+// 表示一组同级命令及其各自的子命令。
 public sealed class CommandTree : IReadOnlyList<CommandInfo>, IDisposable
 {
     // 没有子命令的节点共用一棵空树。
     public static CommandTree Empty { get; } = new([]);
 
-    // 按名称排序以保持帮助页的显示顺序，查找时使用不区分大小写的索引。
+    // 按名称排序的同级命令，顺序与帮助页一致。
     private readonly CommandInfo[] _items;
     private readonly FrozenDictionary<string, CommandInfo> _names;
 
-    // 只有进程根树在空输入时默认执行 help。
+    // 是否为包含全部根命令的命令树。
     internal bool IsRoot { get; }
 
     internal CommandTree(IEnumerable<CommandInfo> commands, bool isRoot = false)
@@ -30,17 +30,19 @@ public sealed class CommandTree : IReadOnlyList<CommandInfo>, IDisposable
     // 按显示顺序取得本层的命令声明。
     public CommandInfo this[int index] => _items[index];
 
-    // 按名称查询本层的命令声明，未找到时返回 null。
+    // 在本层按名称查找命令，不区分大小写，未找到时返回 null。
     public CommandInfo? Get(string name) => _names.GetValueOrDefault(name);
 
-    // 从本层开始解析完整路径，执行选定的动作并返回退出码。
+    // 从本层开始匹配命令路径，执行选定的动作并返回退出码。
+    // 注意：子树不查找上级命令，也不接受空输入。只有从根命令开始匹配时，空输入才表示 help。
     internal Task<int> Execute(CommandContext ctx) => CommandRunner.Execute(this, ctx);
 
     // 遍历本层的全部命令。
     public IEnumerator<CommandInfo> GetEnumerator() => _items.AsEnumerable().GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    // 根树由启动入口释放。子树仅为只读视图，不负责进程登记。
+    // 取消当前根命令树在进程中的登记。
+    // 说明：释放子树或重复释放旧的根命令树不会影响当前登记。
     public void Dispose()
     {
         if (IsRoot) Commands.Release(this);

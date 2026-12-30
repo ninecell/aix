@@ -96,8 +96,8 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         Assert.Equal("P2/R2", await Read());
     }
 
-    // 生成新版示例服务和两个私有依赖库，返回重载请求及新程序集的模块标识。
-    // 说明：新旧程序集同名但入口类型不同，可选择让新类型在初始化时抛出异常。
+    // 生成新版示例服务及两个私有依赖库，返回待应用的更新和新程序集的模块标识。
+    // 说明：新旧程序集同名但服务类型不同。fail 为 true 时，新类型的静态构造函数会抛出异常。
     private (Reloader Reload, Guid Mvid) Prepare(int amount = 1, bool fail = false, string[]? depends = null)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("SampleBoot"), typeof(object).Assembly);
@@ -122,6 +122,7 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         try
         {
             var id = Metadata.Read(Entry).Guid;
+            // 原版本不包含价格库和汇率库，首次引入它们时不能只提供服务程序集。
             Assert.Throws<FileLoadException>(() => Reloader.Prepare(Kind, [Entry]));
             return (Reloader.Prepare(Kind, files), id);
         }

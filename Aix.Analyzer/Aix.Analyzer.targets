@@ -1,11 +1,11 @@
 <Project>
-  <!-- Roslyn 只按分析器清单解析依赖，放在同一目录还不够。 -->
+  <!-- Aix.Hot 是分析器的依赖，也要列入分析器清单，不能只把文件放在同一目录。 -->
   <ItemGroup>
     <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Analyzer.dll"/>
     <Analyzer Include="$(MSBuildThisFileDirectory)Aix.Hot.dll"/>
   </ItemGroup>
 
-  <!-- 直接检查编译器将收到的值，涵盖显式禁用和构建工具为提速而跳过分析的情况。 -->
+  <!-- 实际编译时不允许跳过分析器。检查最终设置，以涵盖显式禁用和构建工具自动跳过分析的情况。 -->
   <Target Name="AixCheckAnalyzerExecution" AfterTargets="_ComputeSkipAnalyzers"
           Condition="'$(_SkipAnalyzers)' == 'true' and '$(SkipCompilerExecution)' != 'true'">
     <Error Code="AIXBUILD001"

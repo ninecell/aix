@@ -1,6 +1,7 @@
 ﻿namespace Aix.Cmd;
 
 // 将类声明为命令，并指定命令名。
+// 注意：带动作的命令类必须可实例化、继承 Command，并提供仅接收一个 CommandContext 的公共构造函数。
 // 说明：用 [Action] 标记动作方法。选项来自方法参数或一个 [Options] 对象，也可以用 Raw 接收原始参数。
 // 子命令可以嵌套在父命令类中，也可以用 Parent 指定父命令。跨程序集指定时，父命令必须允许扩展。
 // 示例：
@@ -25,7 +26,8 @@
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class CommandAttribute(string name) : Attribute
 {
-    // 命令行中使用的命令名，只能通过构造函数指定。
+    // 命令行中使用的命令名。
+    // 注意：名称不能为空或含空白字符。忽略大小写后，名称不能与同级命令或父命令的具名动作重名。
     public string Name { get; } = name;
 
     // 帮助页显示的命令说明。
@@ -39,8 +41,8 @@ public sealed class CommandAttribute(string name) : Attribute
     // 说明：默认允许。此设置不影响同一程序集中的子命令，也不会由子命令继承。
     public bool Extensible { get; set; } = DefaultExtensible;
 
-    // 是否将子命令及其参数原样交给默认动作转发。
-    // 注意：必须声明默认 Raw 动作。本命令的具名动作仍在本地执行。
+    // 是否由默认动作接收并转发子命令及其参数。
+    // 注意：必须声明默认 Raw 动作。除非首个参数匹配本命令的具名动作，否则剩余输入全部原样传入，不检查子命令名。
     public bool ForwardChildren { get; set; }
 
     // 未指定 Extensible 时是否允许跨程序集扩展。
@@ -49,7 +51,7 @@ public sealed class CommandAttribute(string name) : Attribute
 }
 
 // 将方法声明为命令动作。
-// 说明：每个命令最多有一个默认动作。其他动作按方法名调用，不区分大小写。
+// 注意：动作必须是命令类直接声明的公共非泛型实例方法，返回 int 或 Task<int>。
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class ActionAttribute(string desc = "") : Attribute
 {
@@ -57,6 +59,7 @@ public sealed class ActionAttribute(string desc = "") : Attribute
     public string Desc { get; } = desc;
 
     // 是否在省略动作名时执行此动作。
+    // 注意：每个命令最多有一个默认动作。只有非默认动作按方法名调用，匹配时不区分大小写。
     public bool Default { get; set; }
 
     // 是否原样接收剩余参数，不按选项绑定。
@@ -65,7 +68,8 @@ public sealed class ActionAttribute(string desc = "") : Attribute
 }
 
 // 将类或结构体声明为一组选项，用构造函数的参数定义各选项。
-// 注意：该类型只能有一个公共实例构造函数，且必须带参数。选项对象必须是动作的唯一参数。
+// 注意：该类型必须恰有一个公共实例构造函数，且必须带参数，不能嵌套其他选项对象。
+// 动作只能接收这一个选项对象，必须按值传递且不能省略。
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
 public sealed class OptionsAttribute : Attribute
 {

@@ -22,7 +22,7 @@ public class StopRequest : Request<StopResponse>, ILifecycleRequest
 }
 
 // 通知服务执行退出清理并停止对应的 Actor。
-// 注意：虽然声明了 ExitResponse，退出流程不会自动发送该响应。
+// 注意：请用 Send 发送，退出流程不会自动返回 ExitResponse。
 public class ExitRequest : Request<ExitResponse>, ILifecycleRequest;
 
 // 请求服务执行管理命令。
@@ -38,7 +38,7 @@ public class AdminRequest : Request<AdminResponse>
 #region responses
 
 // 指示运行时不要自动回复当前请求。
-// 说明：服务可以自行回复，也可以明确选择不回复。
+// 注意：跳过自动回复不会结束请求方的等待。若服务不自行回复，请求方可能超时。
 public sealed class NoRet : Response
 {
     // 用于跳过自动回复的共享标记。

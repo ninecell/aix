@@ -37,8 +37,8 @@ public partial class HttpServer
         _logger = LoggerFactory.Create($"HttpServer<{options.Port}>");
     }
 
-    // 开始监听并把有效请求交给 owner 处理。
-    // 注意：同一实例只能启动一次，停止后不能重启。
+    // 开始监听并把有效请求交给 owner 指向的服务处理。
+    // 注意：同一实例只能启动一次。监听启动失败或调用 Stop 后，即使尚未接收请求也不能再启动。
     public void Start(IServiceReference owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
@@ -70,7 +70,9 @@ public partial class HttpServer
         }
     }
 
-    // 停止监听并返回关闭任务，重复调用返回同一个任务。
+    // 停止监听并返回所有监听循环退出后完成的任务。
+    // 说明：重复调用返回同一个任务。
+    // 注意：停止时会中断正在处理的连接，不等待已收到请求的服务回信。
     public Task Stop()
     {
         lock (_lifetime)

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Aix.Cli.Tests;
 
-// 验证根命令重名检查和命令身份。
+// 验证不同程序集的根命令不能重名，并检查命令的文本表示和相等性。
 public class RootCommandTests
 {
     // 用命令名、类全名和程序集简单名称创建可用于比较的命令。

@@ -46,7 +46,8 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
         return path;
     }
 
-    // 按名称列出根命令及其说明、直接子命令和具名动作摘要。
+    // 按名称列出根命令及其说明和直接子命令。
+    // 说明：只有包含多个动作的命令才额外列出具名动作。
     private Task<int> ListAll()
     {
         WriteLine($"Usage: {Aix.ProgramName} <command> ...");
@@ -61,7 +62,6 @@ internal sealed class Help(CommandContext ctx) : Command(ctx)
             var subs = cmd.Children.Count > 0
                 ? $" (subs: {string.Join(", ", cmd.Children.Select(s => s.Name))})"
                 : "";
-            // 只有一个动作时，摘要不单独列出动作名。
             var actions = cmd.Actions.Count > 1
                 ? $" (actions: {string.Join(", ", cmd.Actions.Where(a => !a.Default).Select(a => a.Name))})"
                 : "";

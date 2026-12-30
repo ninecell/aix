@@ -41,6 +41,7 @@ public class RegistryCommandTests
     public void 诊断保留共享来源_替换目标和卸载失败原因()
     {
         using var owner = ServiceRegistry.CreateContext(AssemblyPlan.FromFiles([]), "node", new ServiceVersion(17, 2, 6));
+        // 刚创建的加载上下文仍在登记表中，此时能查到尚未提交的服务版本。
         var (context, version) = ServiceRegistry.GetContext(owner.Id)!.Value;
         var pending = RegistryDisplay.Context(context, version);
         Assert.Contains("node Candidate instance=17 generation=2", pending);

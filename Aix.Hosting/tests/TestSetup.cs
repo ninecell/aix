@@ -9,7 +9,7 @@ using Xunit;
 namespace Aix.Hosting.Tests;
 
 // 提供测试用的示例程序集路径。
-// 注意：测试工程不直接引用示例工程，否则默认加载上下文就能找到示例程序集，无法验证按节点方案加载的行为。
+// 注意：测试工程不直接引用样例程序集，否则默认加载上下文就能找到它，无法验证节点的装载计划。
 internal static class Samples
 {
 #if DEBUG

@@ -36,7 +36,7 @@ public sealed class Variables
 
     /// <summary>
     /// 从命令行提取 <c>--var NAME=VALUE</c> 指定的变量，忽略其他参数。
-    /// 以第一个等号分隔变量名和值，同名变量以后一次为准。
+    /// 说明：以第一个等号分隔变量名和值，同名变量以后一次为准。变量名不能为空，值可以为空。
     /// </summary>
     /// <param name="args">完整命令行参数列表。</param>
     public static Variables FromArgs(IReadOnlyList<string> args)
@@ -56,7 +56,10 @@ public sealed class Variables
         return new Variables(values, null);
     }
 
-    /// <summary>复制字典中的变量，之后修改原字典不会影响查找结果。</summary>
+    /// <summary>
+    /// 复制字典中的变量，之后修改原字典不会影响查找结果。
+    /// 注意：字典中存在仅大小写不同的变量名时会抛出 <see cref="ArgumentException"/>。
+    /// </summary>
     public static Variables FromDictionary(IReadOnlyDictionary<string, string> values)
     {
         return new Variables(new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase), null);
@@ -64,7 +67,7 @@ public sealed class Variables
 
     /// <summary>
     /// 按传入顺序组合变量源，优先使用第一个定义了该变量的来源，跳过 null。
-    /// 嵌套组合保留原有顺序，例如 <c>Chain(Chain(a, b), c)</c> 等价于 <c>Chain(a, b, c)</c>。
+    /// 说明：嵌套组合保留原有顺序，例如 <c>Chain(Chain(a, b), c)</c> 等价于 <c>Chain(a, b, c)</c>。
     /// </summary>
     /// <param name="sources">按优先级降序排列的变量源。</param>
     public static Variables Chain(params ReadOnlySpan<Variables> sources)

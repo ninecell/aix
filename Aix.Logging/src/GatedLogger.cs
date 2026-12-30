@@ -13,6 +13,7 @@ internal sealed class GatedLogger(string name) : ILogger
     private State? _state;
 
     // 返回指定级别的日志是否满足当前类别的最低级别要求。
+    // 注意：此检查不判断控制台或文件输出是否开启。
     public bool IsEnabled(LogLevel logLevel)
     {
         // None 表示关闭日志，不能按枚举值大小判断。
@@ -39,7 +40,8 @@ internal sealed class GatedLogger(string name) : ILogger
         current.Inner.Log(logLevel, eventId, state, exception, formatter);
     }
 
-    // 在当前日志输出器上创建作用域，供后续日志附带上下文。
+    // 为当前日志输出创建作用域，供后续日志附带上下文。
+    // 注意：输出实现不支持作用域时可能返回 null，切换输出时不会迁移已有作用域。
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull
     {
         return Resolve().Inner.BeginScope(state);

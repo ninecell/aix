@@ -18,7 +18,7 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         AllowAutoRedirect = false
     }) { Timeout = TimeSpan.FromSeconds(35) };
 
-    // 列出管理子命令的完整调用路径和说明。
+    // 列出相对于 admin 的子命令路径、操作和说明。
     [Action("list available admin commands")]
     public int List()
     {
@@ -42,7 +42,8 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         }
     }
 
-    // 读取指定节点的管理端口，将其余参数原样发给该节点。
+    // 将管理命令和参数原样发给指定节点，返回命令退出码或请求失败的错误码。
+    // 注意：首个参数必须是 --node=<名称>，名称对应 conf/<名称>.toml 的文件名，不是 [node].name。
     [Action("aix admin --node=<node> <command> [arguments...]", Default = true, Raw = true)]
     public async Task<int> Run(string[] args)
     {

@@ -6,7 +6,7 @@ namespace Aix.Conf.Tests;
 // 用节点配置和独立的配置片段验证加载、读写、校验及样本生成。
 public class ConfigTests
 {
-    // 测试项目会把 tests/server.toml 复制到输出目录，供文件加载测试使用。
+    // 测试输出目录中节点配置文件的完整路径。
     private static string ServerTomlPath => Path.Combine(AppContext.BaseDirectory, "server.toml");
 
     // 每次从同一份节点配置创建独立空间，避免写入操作影响其他测试。
@@ -22,7 +22,7 @@ public class ConfigTests
         return Config.Load(stream, options);
     }
 
-    // 把配置写到独立的临时目录，便于按完整路径判断是否重复加载。
+    // 把配置写入独立的临时目录，返回文件的完整路径，避免同名测试文件相互覆盖。
     private static string WriteTemp(string name, string toml)
     {
         var dir = Path.Combine(Path.GetTempPath(), $"aix-conf-{Guid.NewGuid():N}");

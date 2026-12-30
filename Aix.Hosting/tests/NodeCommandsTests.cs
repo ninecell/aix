@@ -59,7 +59,8 @@ public sealed class NodeCommandsTests(BootNode node)
         }
     }
 
-    // 单独发布两次，避免启动时创建的服务也在使用待检查的入口计划。
+    // 在命令执行期间切换节点装载计划，返回指向切换前入口计划的弱引用。
+    // 说明：先单独发布一次，让待检查的计划不被节点启动时创建的服务引用。
     private async Task<WeakReference> SwitchDuringCommand(Task started, TaskCompletionSource release)
     {
         NodeAssemblies Publish()
@@ -92,6 +93,7 @@ public sealed class NodeCommandsTests(BootNode node)
     [Fact]
     public async Task 同一子树复用命令声明_每次调用检查当前节点允许的入口()
     {
+        // 测试节点的初始集合包含 SampleBoot，保留其路径以便测试结束时恢复。
         var file = node.Assemblies.Get("SampleBoot")!.Dll;
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);

@@ -76,7 +76,7 @@ internal static class Usage
         action.Default ? path : $"{path} {action.Name}";
 
     // 生成用法页中显示的命令路径。
-    // 说明：根命令转发子命令时，在根命令后标出目标节点参数。
+    // 说明：若能查到根命令且它负责转发子命令，则在根命令后标出目标节点参数。
     private static string PathForUsage(CommandInfo cmd, Func<string, CommandInfo?>? findRoot)
     {
         var space = cmd.Path.IndexOf(' ');
@@ -90,7 +90,7 @@ internal static class Usage
     {
         var lines = new List<string?>();
         if (def is not null) lines.Add($"{prefix} {TailSyntax(def.Raw)}");
-        // 子命令可能还有下一级或自行解析参数，不能套用本级动作的语法。
+        // 启用转发时，子命令和参数都由默认动作接收，不再单列本地调用格式。
         if (cmd.Children.Count > 0 && !cmd.ForwardChildren) lines.Add($"{prefix} <sub command> ...");
         if (named.Length == 0) return lines;
 

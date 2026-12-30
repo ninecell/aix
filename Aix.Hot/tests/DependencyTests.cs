@@ -7,7 +7,7 @@ namespace Aix.Hot.Tests;
 
 public class DependencyTests
 {
-    // 不应出现在规则库运行时依赖中的程序集及其子项。
+    // 禁止依赖的库名前缀，匹配完整名称或以该名称加点开头的库名。
     private static readonly string[] ForbiddenFamilies =
     [
         "Aix.Dev", "Aix.Analyzer", "Aix.Cli", "Aix.Core", "Aix.Hosting",

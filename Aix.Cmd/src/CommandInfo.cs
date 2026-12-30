@@ -15,7 +15,7 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     // 本级命令声明的全部动作，不包括子命令的动作。
     public IReadOnlyList<ActionInfo> Actions { get; } = actions.ToImmutableArray();
 
-    // 声明命令的程序集简单名称，用于区分不同程序集中的同名命令类。
+    // 声明命令的程序集简单名称，用于在执行时查找该程序集。
     public string AsmName { get; init; } = "";
     // 是否允许其他程序集为此命令添加直接子命令。
     public bool Extensible { get; init; } = CommandAttribute.DefaultExtensible;
@@ -32,7 +32,7 @@ public sealed class CommandInfo(string name, string classname, string desc, IRea
     // 从根到本节点的完整命令路径，如 "admin sys"。
     public string Path { get; init; } = name;
 
-    // 从本命令的直接子命令开始执行的子树，不包含本命令自己的动作。
+    // 以本命令的直接子命令为起点的命令树，不包含本命令自己的动作。
     public CommandTree Children { get; init; } = CommandTree.Empty;
 
     // 此命令是否只有一个默认动作且没有子命令。

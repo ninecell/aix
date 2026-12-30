@@ -9,7 +9,7 @@ internal static class ContextRegistry
     // 默认装载环境的固定编号。
     internal const long DefaultId = 1;
 
-    // 卸载历史的保留条数。超过这个数量时，只清理已确认回收的记录。
+    // 开始清理卸载历史的条数阈值。未确认回收的记录不会删除，因此总数可能超过此值。
     private const int HistoryLimit = 128;
 
     // 最近分配的环境编号。
@@ -24,14 +24,15 @@ internal static class ContextRegistry
     // 已发起卸载的环境记录，用于查询最后状态和确认回收。
     private static readonly Dictionary<long, Retired> History = [];
 
-    // 为待创建的环境分配唯一编号，允许所有者在环境可见前关联诊断信息。
+    // 为新环境分配唯一编号和诊断名称，供登记前关联该环境的信息。
     internal static ContextIdentity NewIdentity(string contextName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(contextName);
         return new ContextIdentity(Interlocked.Increment(ref _lastId), contextName);
     }
 
-    // 按计划创建并登记独立环境。禁止共享时只有所有者能直接访问。
+    // 按计划创建并登记独立环境。
+    // 说明：allowSharing 为 false 时，环境仍能自行加载程序集，但不能导出或按编号借用。
     internal static AssemblyContext Create(AssemblyPlan plan, ContextIdentity identity, bool allowSharing)
     {
         var info = new ContextInfo(identity, ContextState.Active, true, 0, []);
@@ -57,7 +58,7 @@ internal static class ContextRegistry
         context.RetryUnload();
     }
 
-    // 按编号借用装载环境，返回访问凭证。
+    // 按编号借用允许共享的活动环境，返回访问凭证。
     // 注意：用完程序集及其反射对象后再释放凭证。
     public static ContextAccess Acquire(long id)
     {
@@ -99,7 +100,7 @@ internal static class ContextRegistry
         return context?.Snapshot();
     }
 
-    // 按程序集简单名查找已加载或借用过它、尚未确认回收的环境。
+    // 按简单名列出实际加载或使用过该程序集、尚未确认回收的环境。
     public static IReadOnlyList<ContextInfo> FindByAssembly(string name)
     {
         return List()
@@ -184,7 +185,7 @@ internal sealed class ContextAccess : IDisposable
         return context.LoadForBorrower(name);
     }
 
-    // 按简单名查找借用环境已经加载的程序集，找不到时返回 null。
+    // 按简单名查询提供方已加载到自身环境的程序集，未找到时返回 null。
     public Assembly? Get(string name)
     {
         var context = _context ?? throw new ObjectDisposedException(nameof(ContextAccess));

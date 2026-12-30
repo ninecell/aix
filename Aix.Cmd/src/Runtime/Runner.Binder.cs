@@ -44,8 +44,8 @@ internal static partial class CommandRunner
         return args;
     }
 
-    // 按选项名归集输入值，保留重复值的顺序。
-    // 说明：只按第一个等号分隔名称和值；没有等号时值为 true。
+    // 按选项名收集输入值，忽略名称的大小写，保留各值的输入顺序。
+    // 说明：每项必须以 -- 开头，只按第一个等号分隔名称和值。没有等号时按字符串 "true" 处理。
     private static Dictionary<string, List<string>> ParseOptions(CommandInfo cmd, IEnumerable<string> tail)
     {
         const string prefix = "--";

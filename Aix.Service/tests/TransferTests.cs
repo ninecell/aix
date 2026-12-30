@@ -112,7 +112,7 @@ public sealed class TransferTests : IDisposable
         [Stateful(Id = 1)] public Node? Child { get; set; }
     }
 
-    // 提供包含无法无参构造的成员的样例。
+    // 模拟嵌套成员缺少公共无参构造函数的服务。
     private sealed class NoDefaultConstructor : Service
     {
         [Stateful(Id = 1)] public Record Profile { get; set; } = new();

@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="Aix.Service.Runtime.csproj"/>
-    <!-- 两版样例独立构建，不能进入测试进程默认装载环境。 -->
+    <!-- 两版样例的程序集同名，测试需分别加载它们，因此只构建样例，不直接引用其输出。 -->
     <ProjectReference Include="tests\samples\CounterV1\CounterV1.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="tests\samples\CounterV2\CounterV2.csproj" ReferenceOutputAssembly="false"/>
   </ItemGroup>

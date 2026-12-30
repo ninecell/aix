@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 装载件：程序集装载与 ALC 管理——依赖关系计算、按 dll 装配 ALC、装载登记。 -->
+  <!-- 扫描程序集和类型声明，按计划创建独立装载环境并管理环境间的共享与卸载。 -->
 
   <PropertyGroup>
     <Description>Aix 装载件：程序集装载与 ALC 管理</Description>

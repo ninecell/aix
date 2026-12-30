@@ -74,7 +74,7 @@ internal sealed class StopGate : IDisposable
         _stopped.TrySetResult();
     }
 
-    // 停服失败后重新等待停止信号。
+    // 停服失败后开始新一轮监听，允许下一次信号触发重试。
     // 注意：下一轮使用新的令牌和任务，已发出的令牌仍保持取消状态。
     internal void Rearm()
     {
@@ -83,7 +83,8 @@ internal sealed class StopGate : IDisposable
         _stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    // 首次按 Ctrl+C 时请求正常停服，停服期间再次按下则交给系统处理。
+    // 每轮首次按 Ctrl+C 时请求正常停服。
+    // 注意：本轮信号已被处理且尚未重新监听时，再按 Ctrl+C 会交给系统处理，可能直接终止进程。
     private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
         if (Stopped.IsCompleted) return;

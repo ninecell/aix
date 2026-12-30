@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- L0 纯净库：不依赖 Proto.* / Aix.*；各组件引用它写日志。
-       接口是 Microsoft.Extensions.Logging 的 ILogger（本包给 ILogger 加短名方法），
-       内置同步控制台输出；服务端等运行时把自己的输出实例（如 Serilog）作为参数传给 LoggerFactory.Config。 -->
+  <!-- 日志库基于 Microsoft.Extensions.Logging.Abstractions，内置同步控制台输出。
+       其他输出实现通过 LoggerFactory.Config 传入，日志库不依赖具体的外部日志框架。 -->
 
   <PropertyGroup>
     <Description>Aix 日志：给 ILogger 加 Debug/Info/Warn/Error 短名方法、级别控制、模板统计与内置控制台输出，外部输出实例作为参数传给 LoggerFactory.Config</Description>

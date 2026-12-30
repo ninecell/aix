@@ -18,7 +18,7 @@ public sealed record NodeOptions
     public int Admin { get; init; } = 8080;
 }
 
-/// <summary>datasource.main / datasource.minor 共用：各自没写的键走默认值。</summary>
+/// <summary>表示两个数据源共用的连接配置，用于检查各段未指定的属性是否保留默认值。</summary>
 public sealed record ConnectionOptions
 {
     public string Host { get; init; } = "";
@@ -36,7 +36,7 @@ public sealed record RpcOptions
     public int Ping { get; init; } = 5000;
 }
 
-/// <summary>server.toml 里不存在的段：测缺段报错用。</summary>
+/// <summary>表示网关配置，用于验证读取 server.toml 中不存在的 [gateway] 段时的行为。</summary>
 public sealed record GatewayOptions
 {
     public string Protocol { get; init; } = "TCP";
@@ -44,7 +44,7 @@ public sealed record GatewayOptions
     public int Capacity { get; init; } = 1000;
 }
 
-/// <summary>继承 Section 的段：没对上属性的键收进 Extra。</summary>
+/// <summary>验证读取 [extra] 段时，未匹配到属性的键会保存在 Extra 中。</summary>
 public sealed record ExtraOptions : Section
 {
     public override string SectionName => "extra";
@@ -155,7 +155,7 @@ public sealed record ThrowingOptions(string Label) : Section
     }
 }
 
-/// <summary>中文场景：默认值、字典键、说明全用中文。</summary>
+/// <summary>验证生成并重新加载样本时，中文值和键名能否保持不变，以及样本是否保留中文说明。</summary>
 public sealed record ChineseOptions : Section
 {
     public override string SectionName => "chinese";

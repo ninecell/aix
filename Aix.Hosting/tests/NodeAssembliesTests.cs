@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Aix.Hosting.Tests;
 
-// 模拟从外部命令启动节点，检查内置服务和业务服务能否共用框架程序集。
+// 检查节点装载计划的发布、失效以及内置服务和业务服务对框架程序集的共享。
 public sealed class NodeAssembliesTests
 {
     [Fact]
@@ -64,11 +64,12 @@ public sealed class NodeAssembliesTests
         Assert.Equal(id, context.Id);
         Assert.Equal("server", context.Name);
         Assert.Equal(ContextState.Active, context.Info.State);
-        // ForService 是已知的内部实例方法，刚创建的服务上下文也仍在登记表中。
+        // ForService 是 NodeAssemblies 声明的非公开实例方法。
         var method = type.GetMethod(nameof(NodeAssemblies.ForService), BindingFlags.NonPublic | BindingFlags.Instance)!;
         var builtin = Assert.IsType<AssemblyPlan>(method.Invoke(node, [entry.GetName().Name]));
         using var service = builtin.CreateContext("builtin");
         Assert.Same(entry, service.Require(Assert.IsType<string>(entry.GetName().Name)));
+        // service 尚未释放，登记表中应能查到对应的加载上下文。
         Assert.Equal(context.Id, ContextRegistry.GetInfo(service.Id)!.SharedId);
 
         // 只检查共享列表无法发现类型解析错误，必须从实际加载的业务程序集读取字段类型。

@@ -36,7 +36,8 @@ public partial class HttpServer
         }
     }
 
-    // 处理一次请求，在超时、停服或读写失败时中断连接。
+    // 处理一次请求并写回响应，读写超时、读写失败或服务器停止时中断连接。
+    // 说明：读取请求、等待服务响应和写回响应分别计时。WaitAsync 等待超时后，仍会尝试写回 504。
     private async Task Handle(HttpListenerContext http, IServiceReference owner, byte[] buffer, CancellationToken stop)
     {
         var response = http.Response;
@@ -75,7 +76,8 @@ public partial class HttpServer
         }
     }
 
-    // 校验并读取请求，交给服务处理；无效或超限的请求直接返回错误。
+    // 校验请求后转给服务处理，返回服务回信或错误响应。
+    // 说明：正文超限返回 413，读到末尾时长度与声明不符或缺少请求地址返回 400，这些请求都不会转给服务。
     private async Task<HttpResponse> Process(HttpListenerRequest request, IServiceReference owner, byte[] buffer,
         CancellationTokenSource deadline)
     {
@@ -114,8 +116,10 @@ public partial class HttpServer
         }
     }
 
-    // 将请求转给指定服务，超时返回 504，其他可处理的异常返回 500。
-    // 注意：停服时监听循环会放弃等待，仍需在这里处理迟到的服务异常。
+    // 将请求转给指定服务，返回服务回信或由异常转换的错误响应。
+    // 说明：owner.Request 直接抛出 TimeoutException 时返回 504。运行时已转为 CallException 的超时按一般错误返回 500。
+    // 注意：内存不足异常继续向外抛出。
+    // 注意：服务器停止或等待超时后，服务调用仍可能继续，因此这里也要处理稍后发生的异常。
     private async Task<HttpResponse> Dispatch(IServiceReference owner, HttpRequest message)
     {
         try
@@ -133,7 +137,8 @@ public partial class HttpServer
         }
     }
 
-    // 将状态码和响应头写回客户端，仅在请求方法和状态码允许时发送正文。
+    // 将服务返回的状态码、响应头和正文写回客户端。
+    // 说明：状态码为 204、205 或 304 时不发送正文，也不根据正文设置类型和长度。
     private static async Task WriteResponse(HttpListenerContext http, HttpResponse reply, CancellationToken token)
     {
         var response = http.Response;
@@ -145,7 +150,7 @@ public partial class HttpServer
 
         response.ContentType = reply.ContentType;
         response.ContentLength64 = reply.Body.Length;
-        // HEAD 与 GET 的表示长度一致，但不发送响应体。
+        // HEAD 不发送正文，但应声明对应 GET 响应的正文字节数。
         if (http.Request.HttpMethod != HttpMethod.Head.Method && reply.Body.Length != 0)
             await response.OutputStream.WriteAsync(reply.Body, token);
     }

@@ -16,7 +16,7 @@ internal readonly record struct LogEntry<TState>(
 // 按指定格式把一条日志转换成控制台输出文本。
 // 说明：支持 {Timestamp}、{Level}、{SourceContext}、{Message}、{Exception}、{NewLine} 和 {MessageTemplate}。
 // 其他字段按名称查找日志属性，不单独处理 Serilog 的 UtcTimestamp、Properties、TraceId 和 SpanId。
-// 注意：{Message} 使用日志自身的格式化方法，不给字符串参数加引号，也不解析 @ 和 $ 前缀。
+// 注意：{Message} 使用日志自带的格式化方法，模板中的格式后缀不改变消息正文。内置控制台不会额外给字符串加引号，也不解析 @ 和 $ 前缀。
 internal sealed partial class OutputTemplate
 {
     // 按输出顺序保存的文本和字段。

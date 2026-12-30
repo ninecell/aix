@@ -8,7 +8,8 @@ namespace Aix.Demo.Commands;
 [Command("player", Parent = typeof(Admin), Desc = "demo player commands")]
 public sealed class Player(CommandContext ctx) : Command(ctx)
 {
-    // 按名称和数量限制列出示例玩家。
+    // 输出节点名称、进程号和符合条件的示例玩家，成功时返回 0。
+    // 说明：按名称精确匹配，区分大小写。未指定名称时不筛选，最多列出 limit 名玩家。
     [Action("list demo players")]
     public int List(int limit = 10, string[]? name = null)
     {

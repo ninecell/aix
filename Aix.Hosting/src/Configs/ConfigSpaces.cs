@@ -8,8 +8,8 @@ internal static class ConfigSpaces
     // 存放节点配置和附加配置的空间名称。
     public const string Main = "main";
 
-    // 将指定文件加载到主配置空间，并提供 basedir 配置变量。
-    // 说明：相对路径以节点基准目录为准。
+    // 将指定文件合并到主配置空间，返回合并后的空间。
+    // 说明：相对路径以节点基准目录为准，配置文件也可通过 basedir 变量引用该目录。
     internal static Space LoadMain(string basedir, string file)
     {
         var variables = Variables.FromDictionary(new Dictionary<string, string> { ["basedir"] = basedir });

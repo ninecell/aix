@@ -4,7 +4,8 @@ using Aix.Utils;
 
 namespace Aix.Alc;
 
-// 保存一组程序集的元数据和文件内容，供类型扫描和代码装载使用。
+// 保存一组程序集的元数据和文件内容，供类型扫描和装载使用。
+// 说明：后续扫描和装载使用读取时的内容，不受磁盘文件被替换的影响。
 public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
 {
     // 按程序集名查找时忽略大小写。
@@ -21,8 +22,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 按文件绝对路径查找同一份元数据。
     private readonly FrozenDictionary<string, Metadata> _fileMapping;
 
-    // 当前进程已生效的完整程序集集合。初始化前或运行结束后不可用。
-    // 注意：已经创建的装载环境仍按各自的装载计划解析依赖。
+    // 获取当前进程登记的程序集集合。未登记时抛出异常。
+    // 注意：发布新集合不会改变已创建环境的装载计划。
     public static Assemblies Current => ProcessAssemblies.Current;
 
     // 用已有的程序集信息创建集合，并建立名称和路径索引。
@@ -59,8 +60,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return _fileMapping.GetValueOrDefault(Paths.Absolute(file));
     }
 
-    // 读取指定文件中的程序集信息，创建 Assemblies 实例。
-    // 注意：同一路径只读取一次。
+    // 读取指定的程序集文件，返回包含文件内容和元数据的集合。
+    // 注意：文件路径必须是绝对路径。同一路径只读取一次，不同文件声明同一程序集名时抛出异常。
     public static Assemblies FromFiles(IEnumerable<string> files)
     {
         return new Assemblies(ReadFiles(files));
@@ -74,7 +75,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return TypeScanner.Scan(this, null);
     }
 
-    // 扫描指定文件中的类型声明，返回类型集合。省略文件列表时扫描全部程序集。
+    // 扫描集合中指定文件的类型声明。files 为 null 时扫描全部程序集，传空列表时不扫描。
     // 说明：传入 problems 后，遇到读取错误会记录原因并继续扫描。
     internal TypeSnapshot ScanTypes(IEnumerable<string>? files, List<string>? problems = null)
     {
@@ -94,7 +95,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     /// <summary>为指定入口生成可重复创建独立环境的装载计划。</summary>
     /// <param name="assemblyName">要独立装载的入口程序集简单名，不带目录和 .dll 后缀。</param>
     /// <param name="shared">由 AssemblySource.FromDefault 或 AssemblyContext.Export 取得的共享来源。</param>
-    /// <remarks>生成计划不会借用提供方；创建环境时提供方仍须可用。</remarks>
+    /// <remarks>入口必须由新环境独立装载。生成计划时不借用共享来源，创建环境时所需来源仍须可用。</remarks>
     public AssemblyPlan Plan(string assemblyName, params AssemblySource[] shared)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
@@ -111,7 +112,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     }
 
     // 根据新增、更新和删除的程序集创建新集合，原集合保持不变。
-    // 说明：files 传新增或更新文件的绝对路径，removed 传要删除的程序集简单名。
+    // 说明：先按 removed 中的程序集简单名删除，再读取 files 中的绝对路径，按程序集名新增或替换。
+    // 注意：此方法不改变进程的当前集合。
     public Assemblies Update(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
         var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);

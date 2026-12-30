@@ -3,13 +3,15 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cmd;
 
-// 管理进程共用的命令树。只保留命令描述，不保存宿主或节点装载计划。
+// 管理进程共用的命令树，提供根命令和子命令查询。
+// 注意：登记命令树之前或释放之后，查询会抛出 InvalidOperationException。
 public static class Commands
 {
     private static readonly Lock Gate = new();
     private static CommandTree? _root;
 
-    // 启动时扫描一次，返回完整的命令树。扫描失败不会登记部分结果。
+    // 扫描指定程序集集合，登记并返回完整的命令树。
+    // 注意：扫描失败不会登记部分结果。已有命令树时，必须先释放它才能重新扫描。
     internal static CommandTree Scan(Assemblies assemblies)
     {
         lock (Gate)
@@ -21,7 +23,8 @@ public static class Commands
         }
     }
 
-    // 取得指定根命令的子树，不包含根命令自己的动作。找不到入口时拒绝执行。
+    // 返回指定根命令的子树，不包含根命令自身的动作。
+    // 注意：根命令不存在时抛出异常；根命令没有子命令时返回空树。
     public static CommandTree Get(string name) => GetInfo(name)?.Children
         ?? throw new InvalidOperationException($"{name} commands are not available");
 
@@ -34,6 +37,6 @@ public static class Commands
     private static CommandTree Root => Volatile.Read(ref _root)
         ?? throw new InvalidOperationException("Commands are not initialized");
 
-    // 结束本次运行，只移除启动时登记的那棵树。
+    // 仅当指定的树仍是当前命令树时，取消它的登记。
     internal static void Release(CommandTree tree) => Interlocked.CompareExchange(ref _root, null, tree);
 }

@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 命令类库。 -->
+  <!-- 提供命令声明、命令树查询和动作执行功能。 -->
 
   <PropertyGroup>
     <Description>Aix 命令类库</Description>
-    <!-- 工程文件放在包目录，本工程的文件都在 src/ 下：默认通配把兄弟工程的源码目录排除掉 -->
+    <!-- 主工程与测试工程共用目录，需排除测试源码，避免把测试命令编入类库。 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**</DefaultItemExcludes>
     <!-- 锁文件带工程名放在包目录：几个工程不能共用同一个 packages.lock.json -->
     <NuGetLockFilePath>Aix.Cmd.packages.lock.json</NuGetLockFilePath>
@@ -14,7 +14,7 @@
     <ProjectReference Include="..\Aix.Alc\Aix.Alc.csproj"/>
   </ItemGroup>
 
-  <!-- 命令行和节点使用同一套命令发现与执行接口。 -->
+  <!-- 允许命令行工具、节点和测试程序集使用内部的命令扫描与执行接口。 -->
   <ItemGroup>
     <InternalsVisibleTo Include="aix"/>
     <InternalsVisibleTo Include="Aix.Cli.Tests"/>

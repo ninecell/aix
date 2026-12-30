@@ -21,6 +21,7 @@ internal sealed record BuildOptions(
 internal sealed class Build(CommandContext ctx) : Command(ctx)
 {
     // 按指定选项启动构建，等待结束并返回构建进程的退出码。
+    // 说明：在 PATH 中找不到可用的 dotnet 时，报告错误并返回 1。
     [Action(Default = true)]
     public async Task<int> Run(BuildOptions options)
     {
@@ -46,7 +47,8 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
     }
 
     // 按 PATH 中的目录顺序尝试启动 dotnet，成功时返回 null。
-    // 说明：候选程序不可用时继续查找，全部失败后才报告首个启动错误或提示未找到程序。
+    // 说明：空路径项不代表当前目录。跳过缺失、路径过长、无执行权限或格式错误的文件，
+    // 所有候选都不可用时返回首条记录的启动错误，未记录错误时提示找不到 dotnet。
     private static string? StartFromPath(Process process)
     {
         const string notFound = "cannot find dotnet on PATH; install the .NET SDK to build projects";
@@ -134,7 +136,7 @@ internal sealed class Build(CommandContext ctx) : Command(ctx)
     }
 
     // 根据构建选项创建 dotnet 进程的启动配置。
-    // 说明：只有未提供 BuildNumber 或其值为空时，才根据指定时间为子进程设置构建号。
+    // 说明：仅在继承的环境变量 BuildNumber 缺失或为空时，将指定时间的时、分、秒之和用作子进程的构建号。
     internal static ProcessStartInfo StartInfo(BuildOptions options, DateTime now)
     {
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };

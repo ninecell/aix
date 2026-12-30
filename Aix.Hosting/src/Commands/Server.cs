@@ -40,7 +40,8 @@ public sealed class Server(CommandContext ctx) : Command(ctx)
         LoggerFactory.Config(logging, new SerilogProvider(logging));
     }
 
-    // 按指定配置启动节点，并等待节点停止。
+    // 按指定配置启动节点，正常停止后返回 0。
+    // 说明：未指定 conf 时读取基准目录下的 conf/<name>.toml，编排方法由 [node].type 决定。
     [Action("start server")]
     public async Task<int> Start(
         [Desc("server name")] string name,

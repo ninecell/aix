@@ -7,9 +7,8 @@ namespace Aix.Conf;
 
 /// <summary>
 ///     从 TOML（Tom's Obvious, Minimal Language）文件或流加载配置，返回可读写的 <see cref="Space" />。
-///     只传文件路径或流时，每次都返回独立的临时空间。
-///     要在进程内共享配置，加载时指定空间名，再用 <see cref="Space(string)" /> 取回同一空间。
-///     同一空间可以合并多个文件，但不能重复加载同一文件。
+///     说明：不指定空间名时，每次加载都返回独立的临时空间。指定名称后，可用 <see cref="Space(string)" /> 取回共享空间。
+///     注意：同一共享空间可以合并多个文件，但不能重复加载完整路径相同的文件。
 /// </summary>
 public static class Config
 {
@@ -34,7 +33,10 @@ public static class Config
         return new Space(TransientSpace, Parse(stream, options, full), full);
     }
 
-    /// <summary>从流的当前位置读取 TOML 配置，返回临时空间。读取后不关闭流。</summary>
+    /// <summary>
+    ///     从流的当前位置读取 TOML 配置，返回临时空间。
+    ///     说明：读取后流仍保持打开。
+    /// </summary>
     /// <param name="stream">TOML 内容流。</param>
     /// <param name="options">加载选项，见 <see cref="LoadOptions" />。</param>
     /// <returns>独立的临时配置空间。</returns>
@@ -45,9 +47,9 @@ public static class Config
     }
 
     /// <summary>
-    ///     把 TOML 文件合并到指定的共享空间，空间不存在时自动创建。
-    ///     同名段按键合并，后加载的文件只覆盖它写明的键。
-    ///     用 <see cref="Space(string)" /> 按名称查找时，得到的是同一实例。
+    ///     把 TOML 文件合并到指定的共享空间并返回该空间，不存在时先创建。
+    ///     说明：同名段逐层合并，后加载的文件只覆盖它写明的键。
+    ///     注意：按完整路径判断是否重复加载，路径比较区分大小写。
     /// </summary>
     /// <param name="space">空间名（如 "main"），不区分大小写。</param>
     /// <param name="path">TOML 文件路径。</param>
@@ -76,7 +78,8 @@ public static class Config
         }
     }
 
-    /// <summary>按名称取回共享的配置空间。空间尚未加载时抛出 <see cref="ConfigException" />。</summary>
+    /// <summary>按名称取回共享的配置空间。</summary>
+    /// <exception cref="ConfigException">指定的空间尚未加载。</exception>
     /// <param name="name">空间名，不分大小写。</param>
     public static Space Space(string name)
     {

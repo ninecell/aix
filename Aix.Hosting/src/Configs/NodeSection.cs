@@ -25,10 +25,12 @@ public sealed record NodeSection : Section
     // 节点接收管理命令的端口，取值范围为 1 到 65535。
     [Item("admin port", Required = true)] public int AdminPort { get; init; }
 
-    // 是否启用守护进程模式。
+    // 配置文件中的守护进程标志。
+    // 说明：节点启动时不根据此值切换到后台运行。
     [Item("daemon")] public bool Daemon { get; set; }
 
-    // 编排结束后核对启动参数，避免附加配置改变已选的入口、启动模式或管理端口。
+    // 检查加载附加配置后节点设置是否保持不变，发现改动时抛出异常。
+    // 说明：节点类型忽略大小写，名称和启动模式区分大小写。
     internal void CheckUnchanged(NodeSection actual)
     {
         if (!string.Equals(Type, actual.Type, StringComparison.OrdinalIgnoreCase) || Id != actual.Id ||
@@ -36,7 +38,7 @@ public sealed record NodeSection : Section
             throw new ConfigException("Orchestration cannot override node settings");
     }
 
-    // 检查必填项、节点编号和管理端口，返回所有校验错误。
+    // 检查必填项、节点编号和管理端口，返回是否通过校验，并通过 messages 列出所有错误。
     public override bool Validate(out List<string> messages)
     {
         base.Validate(out messages);

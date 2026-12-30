@@ -11,14 +11,16 @@ using Orchestration = Orchestration.Orchestration;
 
 internal partial class Booter
 {
-    // 同时检查非公开方法和实例方法，避免把错误的声明误报为缺少入口。
+    // 查找编排入口时要检查的方法范围。
+    // 说明：包含非公开方法和实例方法，以便把签名错误与缺少入口区分开。
     private const BindingFlags Flags = BindingFlags.DeclaredOnly
                                        | BindingFlags.Public
                                        | BindingFlags.NonPublic
                                        | BindingFlags.Static
                                        | BindingFlags.Instance;
 
-    // 执行当前节点的编排，登记服务和程序集入口，返回补齐依赖后的启动清单。
+    // 执行节点编排并加载附加配置，返回补齐依赖并排好顺序的启动清单。
+    // 说明：选中程序集中的服务都会登记，但只有清单中的业务服务会随节点启动。
     private List<ServiceEntry> Orchestrate()
     {
         var assemblies = Assemblies.Current;
@@ -61,7 +63,6 @@ internal partial class Booter
         foreach (var type in types)
         {
             if (!sources.Contains(type.Assembly)) continue;
-            // [Orchestrator] 是标注在方法上的，所以我们最终要找的是一个 Method
             foreach (var method in type.GetMethods(Flags))
             {
                 var attrs = method.GetCustomAttributesData();
@@ -87,8 +88,8 @@ internal partial class Booter
         return (name, entry.MetadataToken);
     }
 
-    // 在独立环境中执行编排方法，返回业务填写的配置和服务清单。
-    // 说明：执行后释放环境，避免 Add<T> 引用的业务类型随节点常驻。
+    // 在独立的加载上下文中执行编排方法，返回附加配置文件路径和服务清单。
+    // 说明：编排结束后释放上下文，以免 Add<T> 引用的服务类型阻止程序集卸载。
     private Orchestration InvokeOrchestrator(Assemblies assemblies, string assemblyName, int methodToken)
     {
         var plan = NodeAssemblies.Plan(assemblies, assemblyName);

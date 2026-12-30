@@ -19,9 +19,8 @@
     <ProjectReference Include="Aix.Alc.csproj"/>
   </ItemGroup>
 
-  <!-- 样例工程只借构建顺序(保证测试跑之前产物已编译), 不引用它们的程序集:
-       一进引用链, 样例 dll 就会拷进测试输出目录、进测试进程的依赖清单(TPA), 默认 ALC 按名字就能解析到它,
-       测不出"业务 dll 只在名册里"的情形。测试按路径直接读样例产物, 见 TestSetup.cs。 -->
+  <!-- 测试前先构建样例，但不把它们列为测试工程的程序集依赖。
+       这样默认环境不能按名称找到样例，测试才能验证独立环境是否从指定路径加载。 -->
   <ItemGroup>
     <ProjectReference Include="tests\samples\SampleA\SampleA.csproj" ReferenceOutputAssembly="false"/>
     <ProjectReference Include="tests\samples\SampleB\SampleB.csproj" ReferenceOutputAssembly="false"/>

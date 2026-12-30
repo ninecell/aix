@@ -4,7 +4,7 @@ using Aix.Core;
 namespace Aix.Http;
 
 // 保存交给服务处理的请求数据。
-// 说明：请求数据不依赖连接，客户端超时后服务仍可继续读取。
+// 说明：请求头、查询参数和正文都已复制。即使服务器不再等待回信，服务仍可读取这些数据。
 public sealed class HttpRequest : IRequest<HttpResponse>
 {
     // 客户端使用的请求方法。

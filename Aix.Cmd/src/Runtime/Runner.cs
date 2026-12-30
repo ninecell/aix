@@ -4,13 +4,15 @@ using Aix.Alc;
 
 namespace Aix.Cmd.Runtime;
 
-// 为本次调用取得命令程序集。新建的环境交由执行器在动作结束后释放。
+// 返回声明指定命令的程序集。
+// 说明：通过 context 交回本次调用结束后需要释放的加载上下文，无需释放时为 null。
 internal delegate Assembly CommandLoader(CommandInfo command, out AssemblyContext? context);
 
-// 只在传入的树中选择并执行命令。执行完毕后释放本次创建的装载环境。
+// 在指定的命令树中匹配命令和动作，加载相应的程序集并执行动作。
 internal static partial class CommandRunner
 {
-    // 只有本次执行可以使用调用方提供的装载方法，不把它保存在树或业务上下文中。
+    // 按本次调用的参数执行命令，返回动作的退出码。
+    // 说明：选定动作后才加载程序集。无论调用成功还是抛出异常，都会释放本次新建的加载上下文。
     internal static async Task<int> Execute(CommandTree tree, CommandContext ctx)
     {
         var load = ctx.TakeLoader();
@@ -29,7 +31,8 @@ internal static partial class CommandRunner
         }
     }
 
-    // 从进程当前版本取得命令程序集，默认环境已提供的程序集不重复加载。
+    // 从进程当前登记的程序集集合中加载并返回命令程序集。
+    // 注意：从默认加载上下文取得的程序集，其模块版本标识必须与登记值一致。其他程序集在本次调用专用的上下文中加载。
     internal static Assembly Load(CommandInfo cmd, out AssemblyContext? context)
     {
         context = null;
@@ -73,7 +76,7 @@ internal static partial class CommandRunner
             throw new UsageException("expected a sub command");
         var name = input.Count == 0 ? "help" : input[index++];
         if (IsOption(name)) throw new UsageException($"expected a command before '{name}'");
-        // 受限入口找不到子命令时不得回退到根命令或入口自己的动作。
+        // 子树限定了允许执行的命令范围，不能到上级查找同名命令或动作。
         var cmd = tree.Get(name);
         if (cmd is null) throw new UsageException($"unknown command '{name}'");
 
@@ -106,7 +109,7 @@ internal static partial class CommandRunner
 
         var nextWord = index < ctx.Args.Count ? ctx.Args[index] : null;
         if (nextWord is null) return RequireDefaultAction(cmd);
-        // 遇到选项后不再查找动作名。
+        // 选项属于默认动作，后面的输入不能再改变动作选择。
         if (IsOption(nextWord)) return RequireDefaultAction(cmd);
 
         // 启用子命令转发时，本命令的具名动作仍优先于转发。
@@ -123,7 +126,7 @@ internal static partial class CommandRunner
         throw new CommandUsageException(message, cmd);
     }
 
-    // 返回命令的默认动作，缺少默认动作时提示应指定的名称。
+    // 返回命令的默认动作，没有默认动作时报告用法错误。
     private static ActionInfo RequireDefaultAction(CommandInfo cmd)
     {
         var action = cmd.Actions.FirstOrDefault(a => a.Default);

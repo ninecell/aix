@@ -24,7 +24,8 @@ internal class ServiceManager : Service.Service
     // 已补齐依赖并排好启动顺序的服务清单。
     private List<ServiceEntry> _services = [];
 
-    // 按传入的清单启动所有业务服务，失败时依次关闭已启动的实例。
+    // 按清单初始化业务服务，所有实例初始化成功后返回成功响应。
+    // 说明：初始化失败时按相反顺序清理已启动的实例。即使某个实例拒绝停止，也会继续清理其余实例。
     public override async Task<InitResponse> Init(InitRequest req)
     {
         if (req.Args is [List<ServiceEntry> args])
@@ -45,7 +46,6 @@ internal class ServiceManager : Service.Service
             throw new Exception($"ServiceManager.Init expects List<ServiceEntry>, got: [{got}]");
         }
 
-        // 必须在初始化完成前等所有服务启动成功，否则节点无法从初始化结果得知启动失败。
         try
         {
             await StartServices();
@@ -74,8 +74,8 @@ internal class ServiceManager : Service.Service
         }
     }
 
-    // 按清单指定的顺序和实例数逐个启动服务。
-    // 说明：清单不提供单个实例的启动参数。
+    // 按清单顺序逐个创建并初始化服务实例。
+    // 说明：单例使用 main，多实例从 1 开始编号。每次只等待 Init 完成，不等待 Start 完成。
     private async Task StartServices()
     {
         Log.Info("Starting service, count: {Count}", _services.Count);
@@ -99,7 +99,8 @@ internal class ServiceManager : Service.Service
         Log.Info("All services started, count: {Count}", _services.Count);
     }
 
-    // 按启动顺序的逆序停止服务，并等待每个实例退出。
+    // 按启动顺序的逆序停止服务，所有实例退出后返回成功响应。
+    // 注意：某个实例停止失败时立即中断，重试时跳过已退出的实例。
     public override async Task<StopResponse> Stop(StopRequest request)
     {
         var count = _started.Count;

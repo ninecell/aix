@@ -5,10 +5,10 @@ namespace Aix.Hot;
 
 public static partial class Rules
 {
-    // 管理-01：提醒核实 Task.Run 启动的任务由谁管理。
+    // 管理-01：提醒核实调用方是否等待或管理 Task.Run 启动的任务。
+    // 说明：直接调用或取得方法引用都不能证明任务无人管理，因此只提示核查。
     // 注意：调用者返回后，任务仍可能修改共享数据或阻止旧程序集卸载。
     // 说明：短期任务应等待完成；长期任务要明确由谁跟踪、停止并确认退出。
-    // 仅凭 Task.Run 引用无法判断任务是否已受管理，因此只提示核查。
     internal static readonly Rule TaskRun = new(
         Id: "AIX_HOT_TASK_RUN",
         Title: "Direct Task.Run reference",
@@ -18,7 +18,7 @@ public static partial class Rules
         Stages: Stage.Compile);
 
     // 管理-01：对可能在调用者返回后继续执行的工作，应明确启动者、所属版本和接管者。
-    // 说明：丢弃任务、使用 async void、线程池回调或独立线程都可能让工作继续。TaskRun 已提示的入口不应重复提示。
+    // 说明：不等待返回的任务、使用 async void、线程池回调或独立线程都可能让工作继续。已由 TaskRun 报告的位置不应重复提示。
     internal static readonly Rule DetachedWork = new(
         Id: "AIX_HOT_DETACHED_WORK",
         Title: "Work may outlive its caller",

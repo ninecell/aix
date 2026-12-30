@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Aix.Serilog.Tests.Logging;
 
+// 模拟文件故障和恢复，检查重试时间、丢失计数和故障报告。
 public sealed class FileWriterTests
 {
     private static readonly MessageTemplateParser Parser = new();
@@ -86,6 +87,7 @@ public sealed class FileWriterTests
         writer.Start();
         writer.Emit(Event("before"));
 
+        // 只改变日志时间戳，不推进重试时钟，验证丢失时间与重开文件的时机相互独立。
         disk.Full = true;
         writer.Emit(Event("lost 1", 1));
         writer.Emit(Event("lost 2", 2));

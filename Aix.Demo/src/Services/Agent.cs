@@ -12,7 +12,8 @@ public sealed class Agent : Service.Service
     private Microsoft.Extensions.Logging.ILogger Log => LoggerFactory.Create($"{Identity}");
 
     // 累计处理的回声请求数。
-    // 注意：迁移时按 Stateful 的 Id 匹配字段，即使字段是私有的也会迁移。编号一经使用不得更改或复用。
+    // 注意：默认迁移按字段名匹配，私有字段也会迁移。即使 Id 不变，重命名此字段也会导致迁移失败。
+    // 说明：Id 是固定编号，不要更改或复用。
     [Stateful(Id = 1)] private int _handled;
     // 最近一次回声请求的文本。
     [Stateful(Id = 2)] private string? _lastEcho;

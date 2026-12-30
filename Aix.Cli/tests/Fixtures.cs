@@ -40,8 +40,8 @@ public static class Fixtures
         }
     }
 
-    // 模拟取走启动信息后仍长时间运行的命令。
-    // 注意：动作本身不能在异步等待期间保留启动信息，否则无法验证旧程序集集合能否回收。
+    // 模拟切换程序集集合后仍在运行的命令。
+    // 注意：等待期间不能保留旧集合的引用，否则无法判断命令执行器是否阻止了回收。
     [Command("startup")]
     internal sealed class Startup(CommandContext ctx) : Command(ctx)
     {
@@ -151,7 +151,7 @@ public static class Fixtures
         }
     }
 
-    // 与内置 build 重名的子命令，用于检查帮助页按完整路径查找动作。
+    // 声明包含 build 子命令的 game 分组，验证帮助页能按完整路径区分它与内置 build。
     [Command("game")]
     public static class Game
     {
@@ -423,8 +423,8 @@ public static class Fixtures
             Safe = 2
         }
 
-        // 输出绑定后的选项值，验证省略数组和使用组合枚举默认值的结果。
-        // 说明：没有对应名称的组合枚举值在帮助页中显示为数字。
+        // 输出开关、比例和颜色，验证省略数组或重复指定枚举选项时的绑定结果。
+        // 说明：features 的组合默认值没有对应名称，帮助页应显示数字。
         [Action(Default = true)]
         public int Run(Color[] colors, [Desc("开关")] bool flag = true, [Desc("比例")] float ratio = 0.5f,
             Features features = Features.Fast | Features.Safe)

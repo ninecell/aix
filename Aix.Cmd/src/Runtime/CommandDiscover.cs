@@ -20,7 +20,8 @@ internal sealed record CommandDeclaration(string Name, string Classname, string 
 // 说明：扫描完成后只保留命令描述，不持有命令类型。
 internal static partial class CommandDiscover
 {
-    // 从指定集合读取命令声明，统一检查内置命令和外部命令的父子关系与重名冲突。
+    // 扫描指定程序集集合，返回其中所有命令组成的命令树。
+    // 说明：先汇总各类型的扫描错误。只有扫描无误时才检查父子关系和同级命令重名。
     internal static CommandTree Scan(Assemblies assemblies)
     {
         var problems = new List<string>();

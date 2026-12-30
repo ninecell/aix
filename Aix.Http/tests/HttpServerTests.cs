@@ -16,6 +16,7 @@ public sealed class HttpServerTests
         public void Send(IRequest request) => throw new NotSupportedException();
 
         // 把请求交给测试函数，并核对请求和回信的类型。
+        // 说明：模拟服务不自行计时，回信时机和异常由测试函数控制。
         public async Task<T> Request<T>(IRequest<T> request, TimeSpan? timeout) where T : IResponse
         {
             IResponse response = await handle(Assert.IsType<HttpRequest>(request));
@@ -23,7 +24,8 @@ public sealed class HttpServerTests
         }
     }
 
-    // 向系统申请一个临时端口，避免测试依赖固定端口。
+    // 返回系统分配的临时端口号，避免测试依赖固定端口。
+    // 注意：返回时端口已释放，启动服务器前仍可能被其他进程占用。
     private static int FreePort()
     {
         using var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -31,7 +33,8 @@ public sealed class HttpServerTests
         return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 
-    // 用单个监听循环运行测试，结束后等待服务器关闭。
+    // 在本机启动服务器并执行客户端测试，结束后等待服务器关闭。
+    // 说明：只用一个监听循环，确保连续请求复用同一读取缓冲区。
     private static async Task Run(Func<HttpRequest, Task<HttpResponse>> handle, Func<HttpClient, Task> test,
         int maxBodySize = 65536)
     {
@@ -192,7 +195,7 @@ public sealed class HttpServerTests
         }, maxBodySize: 4);
     }
 
-    // 客户端应能通过 504 和 500 区分超时与其他失败，但不能看到内部异常消息。
+    // 验证服务直接抛出 TimeoutException 时返回 504，普通异常返回 500，响应正文不泄露异常消息。
     [Theory]
     [InlineData(false, HttpStatusCode.InternalServerError)]
     [InlineData(true, HttpStatusCode.GatewayTimeout)]

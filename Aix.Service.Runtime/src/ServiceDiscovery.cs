@@ -4,8 +4,8 @@ using Aix.Conf;
 
 namespace Aix.Service.Runtime;
 
-// 按服务名称定位实现，只有选中某个程序集后才校验并登记其中的服务。
-// 注意：类型索引只在本次编排期间使用，不能随服务定义长期保留。
+// 从扫描结果中按名称查找服务，汇总选中程序集里的服务描述。
+// 注意：索引中的类型依赖扫描结果。释放 TypeSnapshot 后只能使用已取得的服务描述。
 internal sealed class ServiceDiscovery
 {
     private readonly Type _attribute;
@@ -34,10 +34,12 @@ internal sealed class ServiceDiscovery
         }
     }
 
-    // 本节点可创建的全部服务，包含已登记但不随节点启动的服务。
+    // 已选中程序集中的全部服务描述，包括未列入启动清单的服务。
+    // 说明：这是随选择结果更新的只读视图，选中服务并不等于已向运行时登记。
     internal IDictionary<string, ServiceDescriptor> Selected => _selected.AsReadOnly();
 
-    // 解析编排条目或依赖。不允许按扫描顺序在多个同名实现之间任选一个。
+    // 按服务种类返回对应的描述，未找到时返回 null，找到多个声明时抛出异常。
+    // 注意：首次选中某个程序集时，会一并校验并收录其中的其他服务。
     internal ServiceDescriptor? Resolve(string kind)
     {
         if (!_byKind.TryGetValue(kind, out var matches)) return null;
@@ -47,7 +49,7 @@ internal sealed class ServiceDiscovery
         return _selected[kind];
     }
 
-    // 登记指定程序集中的全部服务，允许同一模块的其他服务在运行期间按需创建。
+    // 校验指定程序集中的全部服务，将描述加入已选列表。
     internal void Include(string assemblyName)
     {
         if (!_byAssembly.Remove(assemblyName, out var declarations)) return;
@@ -63,7 +65,7 @@ internal sealed class ServiceDiscovery
         }
     }
 
-    // 校验指定快照内的全部服务，用于检查单服务换代时明确提供的候选程序集。
+    // 校验扫描结果中的全部服务，返回按服务种类索引的描述表。
     internal static IDictionary<string, ServiceDescriptor> Discover(TypeSnapshot types)
     {
         var discovery = new ServiceDiscovery(types);

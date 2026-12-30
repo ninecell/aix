@@ -1,7 +1,8 @@
 namespace Aix.Hosting.Orchestration;
 
 // 按添加顺序记录节点要额外加载的配置文件。
-// 说明：启动时才加载文件，后加载的配置覆盖先前的同名项，重复加载同一文件会报错。
+// 说明：编排方法返回后才按顺序加载文件，后加载的配置覆盖先前的同名项。
+// 注意：不能重复加载同一文件，合并后的节点设置必须与编排前一致。
 public sealed class ConfList
 {
     private readonly List<string> _files = [];

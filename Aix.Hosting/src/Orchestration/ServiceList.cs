@@ -4,6 +4,7 @@ namespace Aix.Hosting.Orchestration;
 
 // 管理节点编排中要启动的服务。
 // 说明：可以按类型添加服务，也可以直接给出一个或多个服务名称。
+// 注意：编排结束时清单不能为空，同一服务不能重复列出。启动前会自动补齐依赖的单例服务。
 public sealed class ServiceList
 {
     private readonly List<ServiceEntry> _entries = [];
@@ -19,7 +20,7 @@ public sealed class ServiceList
     }
 
     // 一次添加多个服务条目，也可以直接传入多个服务名称。
-    // 注意：Add(null) 会匹配此重载并抛出 ArgumentNullException。
+    // 注意：传入的条目数组为 null 时抛出 ArgumentNullException。
     public void Add(params ServiceEntry[] items)
     {
         if (items is null) throw new ArgumentNullException(nameof(items));
@@ -33,6 +34,7 @@ public sealed class ServiceList
     }
 
     // 移除指定名称的所有服务条目，找不到时抛出异常。
+    // 注意：如果其他服务仍依赖它，生成启动清单时还会把它补回。
     public void Remove(string kind)
     {
         if (_entries.RemoveAll(entry => entry.Kind == kind) == 0)

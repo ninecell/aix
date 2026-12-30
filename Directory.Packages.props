@@ -1,7 +1,7 @@
 <Project>
 
   <!--
-    中心包版本管理（CPM）：所有包版本只在这里登记，版本一律写死（不用浮动范围）。
+    集中管理各工程直接引用的 NuGet 包版本，不使用浮动版本。
 
     包从 nuget.org 还原；这里固定直接依赖版本，间接依赖由 NuGet 解析并写入各项目的锁文件。
   -->
@@ -15,13 +15,12 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
   </ItemGroup>
 
-  <!-- aix.Cli -->
+  <!-- Aix.Alc 读取类型声明和依赖，不执行被扫描程序集中的代码。 -->
   <ItemGroup>
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.0" />
   </ItemGroup>
 
-  <!-- Proto.Actor 官方包：1.8.0 是 2025-10-11 的最新稳定版，目标 net8.0，net10.0 可直接引用。
-       当前只引 Proto.Actor（Aix.Core）；Remote/Cluster 已摘除（全仓零使用），跨节点方案落地时再按同版本引回 -->
+  <!-- Aix.Service.Runtime 使用 Proto.Actor 调度服务和投递消息。 -->
   <ItemGroup>
     <PackageVersion Include="Proto.Actor" Version="1.8.0" />
   </ItemGroup>
@@ -30,12 +29,12 @@
     <PackageVersion Include="Tomlyn" Version="2.10.1" />
   </ItemGroup>
 
-  <!-- 序列化（Aix.Core）：业务消息对象与状态格子变字节用 MemoryPack -->
+  <!-- 这里只登记 MemoryPack 的版本，不会自动为项目添加引用。 -->
   <ItemGroup>
     <PackageVersion Include="MemoryPack" Version="1.21.4" />
   </ItemGroup>
 
-  <!-- 日志：Aix.Logging 只依赖 Microsoft.Extensions.Logging.Abstractions；Serilog 控制台/文件输出由 Aix.Serilog 引用 -->
+  <!-- Aix.Logging 提供日志接口，Aix.Serilog 负责将日志异步写入控制台和文件。 -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Serilog" Version="4.4.0" />
@@ -45,7 +44,7 @@
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>
 
-  <!-- 测试栈 -->
+  <!-- 单元测试和测试发现所用的包。 -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />

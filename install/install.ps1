@@ -2,23 +2,20 @@
 # aix installer for Windows.
 #
 # Steps, in order:
-#   1. read install.toml (next to this script, or next to -Source)
+#   1. read install.toml from the script directory or the location specified by -Source
 #   2. get the aix package and check its SHA512 (Secure Hash Algorithm, 512 bits)
 #   3. unpack it into a temporary folder and run "aix version" from there
-#   4. if aix cannot start because .NET is missing or too old: get the .NET
-#      installer, run it (needs administrator rights), run "aix version" again.
-#      With -Sdk the SDK (Software Development Kit) installer is taken here: it contains the runtime
+#   4. if the exit code suggests a .NET startup failure, install the runtime
+#      and retry "aix version" once. With -Sdk, install the SDK (Software
+#      Development Kit) instead, since it includes the runtime.
 #   5. copy aix into the install folder and put that folder on the user PATH
 #   6. with -Sdk: check the .NET SDK that aix build needs the same way, install it
 #      unless step 4 did already
 # The aix that is already on the machine is not touched until the new one starts.
-# An existing install folder is replaced only when it holds nothing but aix's own
-# files. aix is often run from a working folder that also holds the business files
-# (apps, conf); such a folder is left alone and nothing in it is deleted.
-# The .NET installer always installs into C:\Program Files\dotnet. When DOTNET_ROOT points to
-# another folder, aix looks for .NET only there, so the script stops before installing .NET
-# for aix and says so. It does not stop for the SDK that aix build needs: that is found
-# through the dotnet command on the PATH.
+# Use a dedicated install folder. The replacement check compares only top-level
+# names and entry types with the new package. It does not inspect subfolders.
+# If DOTNET_ROOT points to another existing folder, installing the runtime in
+# the system location cannot fix startup. The SDK check uses dotnet on PATH.
 #
 # How to run (default Windows refuses to run scripts unless the policy flag is given):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
@@ -39,10 +36,9 @@ $ProgressPreference = 'SilentlyContinue' # the progress bar slows downloads down
 # The messages of this script are English. This line makes Windows PowerShell report its own
 # errors in English too; without it they follow the language of Windows.
 [CultureInfo]::CurrentUICulture = 'en-US'
-# with -Sdk: step 4 installs the SDK package already when aix cannot start, and sets this
+# Whether the startup check already installed the SDK, to avoid installing it twice.
 $SdkInstalled = $false
-# the old folder that could not be deleted when the install folder was replaced in this run (it was
-# reported already); set by Replace-AixFiles
+# Backup directory already reported by Replace-AixFiles; skip it in the final report.
 $KeptOldFolder = ''
 
 function Say([string]$Message) { Write-Host "aix install: $Message" }
@@ -87,8 +83,7 @@ function Get-DefaultInstallDir {
 }
 
 function Read-Manifest([string]$Path) {
-    # install.toml travels with the packages. Only lines in the form  key = "value"
-    # are read; its header says so.
+    # Read single-line key = "value" entries, rejecting duplicate keys and unsupported syntax.
     $manifest = @{}
     $lineNumber = 0
     foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
@@ -153,8 +148,8 @@ function Show-Output([string]$OutPrefix) {
 }
 
 function Test-LauncherFailure([int]$ExitCode) {
-    # aix itself only exits with 0, 1 or 2. 0x800080xx comes from the small launcher
-    # built into aix.exe, which runs before any aix code: no usable .NET was found.
+    # Recognize .NET startup error codes that warrant one installation attempt.
+    # This range also includes failures unrelated to a missing runtime.
     return ('{0:X8}' -f $ExitCode).StartsWith('800080')
 }
 
@@ -177,11 +172,8 @@ function Get-DotnetOnPath {
 }
 
 function Get-DotnetRootSetting {
-    # The DOTNET_ROOT variable that aix follows, if any: DOTNET_ROOT_<arch> comes first and
-    # DOTNET_ROOT only when that is not set, which is the order aix looks in. Besides this
-    # process, the values saved for the user and for the machine are read too: a terminal that
-    # is opened later gets those. A value whose path does not exist is skipped: aix takes the
-    # variable as not set then (measured here with this aix).
+    # Find the first existing .NET root, checking the architecture-specific setting first.
+    # Check saved user and machine settings too, since new terminals may inherit them.
     $suffix = $script:platform -replace '^win-', ''
     foreach ($name in "DOTNET_ROOT_$($suffix.ToUpper())", 'DOTNET_ROOT') {
         foreach ($scope in 'Process', 'User', 'Machine') {
@@ -320,10 +312,9 @@ function Install-AixIntoEmptyFolder([string]$FromDir, [string]$ToDir) {
 }
 
 function Assert-FolderHoldsOnlyAixFiles([string]$FromDir, [string]$ToDir) {
-    # Only a folder that holds nothing but aix's own files is replaced. Every entry needs an entry
-    # of the same name in the package that is a folder on both sides or on neither: with a folder
-    # called aix.exe in it (a working folder of someone), names alone would pass. A half copied
-    # folder left by an interrupted run holds nothing else either, so running the script again repairs it.
+    # Reject existing top-level entries without a matching name and type in the new package.
+    # A directory named aix.exe must not be mistaken for the executable. Missing entries are
+    # allowed so an interrupted copy can be repaired. Subfolder contents are not checked.
     $extra = @(Get-ChildItem -LiteralPath $ToDir -Force | Where-Object {
         $counterpart = Join-Path $FromDir $_.Name
         -not (Test-Path -LiteralPath $counterpart) -or ($_.PSIsContainer -ne (Test-Path -LiteralPath $counterpart -PathType Container))
@@ -338,7 +329,7 @@ function Assert-FolderHoldsOnlyAixFiles([string]$FromDir, [string]$ToDir) {
 
 function Replace-AixFiles([string]$FromDir, [string]$ToDir) {
     Assert-AixNotRunning $ToDir
-    # move the old version aside first: if copying fails, it is put back untouched
+    # Keep the old directory as a backup so a failed copy can be rolled back.
     $oldDir = "$ToDir.old-$PID"
     # a folder of that name left behind by an interrupted earlier run would block the move
     if (Test-Path -LiteralPath $oldDir) { Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue }

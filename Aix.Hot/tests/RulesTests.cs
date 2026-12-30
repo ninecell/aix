@@ -79,7 +79,8 @@ public class RulesTests
         Assert.Equal(expected, rule.Stages);
     }
 
-    // 例如，引用 Task.Run 只需提醒，确认工作无人接管才属于禁止项。
+    // 核对需要提醒和必须禁止的情形是否分别定级。
+    // 说明：引用 Task.Run 只需提醒；任务可能跨版继续运行且无人等待或接管时才禁止切换。
     [Theory]
     [InlineData("AIX_HOT_TASK_RUN", Severity.Attention)]
     [InlineData("AIX_HOT_UNOWNED_WORK", Severity.Forbidden)]

@@ -40,6 +40,7 @@ internal sealed partial class ServiceRuntime : IDisposable
     }
 
     // 创建候选运行环境并迁移当前对象的状态，暂不切换正在使用的版本。
+    // 注意：只能从当前活动的非候选版本迁移，须沿用同一服务上下文并指定更大的版本序号。
     internal ServiceRuntime Prepare(ServiceDefinition definition, IServiceContext context, long generation)
     {
         var previous = Service;
@@ -53,7 +54,8 @@ internal sealed partial class ServiceRuntime : IDisposable
         return Load(definition.Descriptor, context, alc, previous);
     }
 
-    // 提交候选版本，停止旧环境的新访问。旧环境在提交锁外释放。
+    // 将候选版本的加载上下文切换为可共享状态，并停止旧上下文的新访问。
+    // 注意：此方法不释放旧运行环境，提交完成后仍需单独释放。
     internal void Replace(ServiceRuntime previous)
     {
         ServiceRegistry.Replace(previous._context, _context);
@@ -96,7 +98,8 @@ internal sealed partial class ServiceRuntime : IDisposable
             throw new ConfigException($"Service config invalid: {attr.Kind}. {string.Join("; ", messages)}");
     }
 
-    // 清除业务对象和处理方法的引用，并释放本版本的加载上下文。
+    // 清除业务对象和处理方法的引用，并请求卸载本版本的加载上下文。
+    // 说明：仍有其他上下文使用该版本的程序集时，卸载会推迟到最后一次访问结束。
     public void Dispose()
     {
         // 在清除业务对象前先阻止该环境参与提交，锁外再执行卸载回调。

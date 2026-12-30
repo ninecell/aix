@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Aix.Serilog.Tests.Logging;
 
+// 用临时日志文件检查输出切换、并发写入顺序和模板格式。
 public sealed partial class SerilogProviderTests : IDisposable
 {
     private const string FileTemplate =
@@ -86,6 +87,7 @@ public sealed partial class SerilogProviderTests : IDisposable
         }
         finally
         {
+            // 文件由后台线程写入，读取前必须等队列处理完毕。
             LoggerFactory.Dispose();
         }
 

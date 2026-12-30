@@ -55,7 +55,8 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
     // 把指定类别的日志交给控制台输出。
     private sealed class ConsoleLogger(string category, ConsoleLoggerProvider owner) : ILogger
     {
-        // 判断级别是否可记录。控制台开关在实际写入时检查。
+        // 返回指定级别是否可用于记录日志。
+        // 说明：这里只排除 None，控制台开关在实际写入时检查。
         public bool IsEnabled(LogLevel logLevel)
         {
             return logLevel != LogLevel.None;

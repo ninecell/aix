@@ -16,7 +16,7 @@ internal sealed partial class ServiceReference(
     // 通知等待方服务已完成清理，或报告加载上下文释放失败。
     private readonly TaskCompletionSource _retired = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // 等待 Actor 停止或重启时的清理工作结束。
-    // 注意：Stop 成功只表示服务同意停止，不能代替此通知。
+    // 注意：Stop 成功只表示服务同意停止。此任务完成表示已移除实例登记，不代表程序集已被回收。
     internal Task Retired => _retired.Task;
     // 根据加载上下文的清理结果结束等待，失败时附上上下文编号。
     internal void Retire(long? failedContext)

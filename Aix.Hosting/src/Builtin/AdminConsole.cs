@@ -13,7 +13,7 @@ namespace Aix.Hosting.Builtin;
 
 using Service = Service.Service;
 
-// 接收并执行发给当前节点的管理命令。
+// 在本机回环地址上接收并执行当前节点的管理命令。
 [ServiceDescriptor("Aix.AdminConsole", Conf = typeof(NodeSection))]
 public class AdminConsole : Service
 {
@@ -50,6 +50,7 @@ public class AdminConsole : Service
 
     // 处理管理请求，返回命令的退出码、标准输出和错误输出。
     // 注意：只允许执行 admin 下的子命令，不能转而执行普通命令。
+    // 说明：非零退出码属于命令执行结果，不表示请求格式错误。
     public async Task<HttpResponse> Admin(HttpRequest request)
     {
         return await Execute(request);
@@ -76,7 +77,7 @@ public class AdminConsole : Service
         return _server?.Stop() ?? Task.CompletedTask;
     }
 
-    // 检查请求格式，在本次请求的加载上下文中执行管理命令。
+    // 校验管理请求并执行命令，返回命令结果或相应的错误响应。
     private async Task<HttpResponse> Execute(HttpRequest request)
     {
         if (request.Path != "/")

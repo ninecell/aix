@@ -7,7 +7,7 @@ namespace Aix.Serilog;
 
 /// <summary>
 /// 把日志写入文件，并在写入失败时记录和报告丢失的日志条数。
-/// 说明：每条日志写完即交给操作系统。文件恢复可写后，先补写丢失说明，不会重写已丢失的日志。
+/// 说明：因写入失败关闭文件后，至少等待一秒才为后续日志尝试重开。恢复后先写丢失说明，不重写已丢失的日志。
 /// 注意：在线程启动前调用 <see cref="Start"/>，之后只由文件写入线程使用，不支持并发写入。
 /// </summary>
 internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisposable
@@ -32,7 +32,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
     private readonly string _path;
     // 创建文件写入器的方法，首次打开和故障恢复时都会调用。
     private readonly Func<ILogEventSink> _openFile;
-    // 提供重试和统计日志丢失时间所用的时钟。
+    // 提供计算重试时间和生成启动记录、丢失说明所用的时钟。
     private readonly TimeProvider _time;
     // 文件写入失败时报告错误的输出流。
     private readonly TextWriter _errors;
@@ -59,7 +59,7 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
     /// <summary>创建文件输出；此时还不打开文件。</summary>
     /// <param name="path">日志文件路径，只用于报告。</param>
     /// <param name="openFile">创建文件写入器的方法，写入失败后重试时会再次调用。</param>
-    /// <param name="time">用于计算重试时间和记录补写时间的时钟。</param>
+    /// <param name="time">用于计算重试时间和生成启动记录、丢失说明的时钟。丢失的起止时间取自日志本身。</param>
     /// <param name="errors">接收故障和恢复消息的输出流，通常为标准错误输出。</param>
     public FileWriter(string path, Func<ILogEventSink> openFile, TimeProvider time, TextWriter errors)
     {
@@ -82,8 +82,10 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
             throw new IOException($"Cannot write log file \"{_path}\": {_lastFailure}", _failureException);
     }
 
-    /// <summary>写入一条日志，文件写入失败时将这条日志计为丢失。
-    /// 注意：与文件读写无关的异常仍会抛出。</summary>
+    /// <summary>
+    /// 写入一条日志。写入失败或尚未到重试时间时，计为丢失，不再排队重试。
+    /// 注意：创建文件写入器时的异常直接向外抛出，本条日志不计入丢失统计。
+    /// </summary>
     /// <param name="logEvent">要写的日志。</param>
     public void Emit(LogEvent logEvent)
     {
@@ -124,7 +126,8 @@ internal sealed class FileWriter : ILogEventSink, ILoggingFailureListener, IDisp
         }
     }
 
-    // 尝试写入一条日志，文件故障或尚未到重试时间时返回 false。
+    // 尝试写入一条日志，写入失败或尚未到重试时间时返回 false。
+    // 注意：创建文件写入器时抛出的异常不会转换成 false。
     private bool TryWrite(LogEvent logEvent)
     {
         if (_file is null)

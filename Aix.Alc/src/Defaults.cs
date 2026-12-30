@@ -12,7 +12,7 @@ internal static class Defaults
     // 当前进程的默认装载环境。
     private static readonly AssemblyLoadContext Alc = AssemblyLoadContext.Default;
 
-    // 启动器列出的程序集文件绝对路径，包括尚未加载的文件。
+    // .NET 启动器为默认环境指定的程序集路径，包括尚未加载的运行时和应用依赖。
     private static readonly List<string> FrameworkFiles = [];
 
     // 按不带扩展名的文件名查找启动器指定的程序集路径。
@@ -40,14 +40,14 @@ internal static class Defaults
         return Files().Contains(Path.GetFullPath(file));
     }
 
-    // 判断启动器是否已为这个程序集名指定文件。
+    // 判断 .NET 启动器的清单中是否有对应的文件名，不要求程序集已加载。
     internal static bool IsFrameworkName(string name)
     {
         var yes = FrameworkFile(name) is not null;
         return yes;
     }
 
-    // 按程序集简单名查询启动器指定的绝对路径，找不到时返回 null。
+    // 按不含扩展名的文件名查询 .NET 启动器指定的绝对路径，找不到时返回 null。
     internal static string? FrameworkFile(string name)
     {
         FrameworkAssemblies();

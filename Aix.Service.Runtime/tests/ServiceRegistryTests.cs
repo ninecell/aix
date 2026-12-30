@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Aix.Service.Runtime.Tests;
 
-// 检查扫描服务声明和发布服务定义之间的边界。
+// 验证扫描只返回通过校验的服务描述，启动服务系统时才发布传入的定义。
 public sealed class ServiceRegistryTests : IDisposable
 {
     // 存放本次测试动态生成的样例程序集。

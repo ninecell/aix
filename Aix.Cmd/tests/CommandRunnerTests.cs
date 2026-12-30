@@ -47,7 +47,7 @@ public class CommandRunnerTests : IDisposable
         public int Add(int count) => count;
     }
 
-    // 测试命令由已加载的测试程序集提供，扫描和执行都走实际命令接口。
+    // 测试命令与测试代码位于同一程序集，扫描测试输出目录即可发现这些命令。
     private static readonly Assemblies Source = Assemblies.Scan([AppContext.BaseDirectory]);
     private readonly CommandTree _root = Commands.Scan(Source);
 

@@ -1,5 +1,5 @@
-# 日志配置样本（完整版，实际使用按需删减；这一份全删 = 默认行为：info 及以上只输出到控制台）
-# 段名固定是 [logging]；跟其他节点配置写在同一个 toml 里，代码里读成 LoggerSection（Aix.Hosting），段没写就用 LoggerSection.Default
+# 日志配置示例。省略整个 [logging] 段时，默认只向控制台输出 info 及以上级别的日志。
+# 本例同时启用控制台和文件输出。若只使用内置控制台，请省略 [logging.file] 段。
 #
 # 每行日志的默认格式（template 不配时）：
 #   2026.1215.1130.05123 [INF] Game.Lobby: player 1001 entered
@@ -8,22 +8,22 @@
 [logging]
 console = true                  # 是否输出到控制台（标准输出），默认 true
 #template = "{Timestamp:yyyy.MMdd.HHmm.ssfff} [{Level:u3}] {SourceContext}: {Message:l}{NewLine}{Exception}"
-                                # 每行格式（控制台与文件共用），注释里这条就是默认格式
-                                # 配了必须包含 {Message}（区分大小写）；留空或全是空白启动直接报错——要默认格式就把这行删掉
-                                # 换行要自己写 {NewLine}
+                                # 控制台和文件共用同一格式，上面注释掉的 template 是默认值。
+                                # 自定义模板不能为空或全是空白，必须包含区分大小写的 {Message}，也可写成 {Message:l}。
+                                # 需要换行时请在模板中加入 {NewLine}。
 
-[logging.level]                 # 本段是纯字典：每个键都是一个类别名
-default = "info"                # 保留键 = 全局默认级别：trace / debug / info / warn / error / fatal；没写按 info
-                                # 不能写 none（那会关掉整个进程的日志），写了启动直接报错
-"Game" = "debug"                # 按类别名单独指定：键按点号前缀匹配，最长的条目赢；类别名不分大小写
-"Game.Lobby" = "warn"           # 写了更精确的条目，它压过更宽泛的（Lobby 用 warn，Game 其余用 debug）
-"Noisy" = "none"                # none = 整类静音
-# 按实例调不写在配置里，是运行时动作：LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace)
-# 删运行时条目回落到这里配置的值：LoggerFactory.ClearLevel("Game.Room.room-5")
+[logging.level]                 # 除 default 外，每个键都是类别名。名称中有点号时要加引号，否则会被解析为子表。
+default = "info"                # 未匹配到类别规则时使用的最低级别。可选 trace、debug、info、warn、error、fatal。
+                                # 省略 default 时使用 info；设为 none 会导致配置失败。
+"Game" = "debug"                # 类别名不区分大小写，按点号分段匹配。Game 匹配 Game.Room，不匹配 GameServer。
+"Game.Lobby" = "warn"           # 最长的匹配前缀优先，因此 Game.Lobby 及其子类别使用 warn，其余 Game 类别使用 debug。
+"Noisy" = "none"                # 关闭 Noisy 及其子类别的日志，更具体的规则仍然优先。
+# 运行时可按完整类别名设置级别，例如 LoggerFactory.SetLevel("Game.Room.room-5", Level.Trace)
+# 清除该设置后按其余规则重新匹配，例如 LoggerFactory.ClearLevel("Game.Room.room-5")
 
 [logging.file]
-path = "logs/game-.log"         # 不配 path = 不写文件；文件名会插入日期，实际写 logs/game-20261030.log
-                                # 写文件需要把支持文件的输出实现（如 Aix.Serilog 的 SerilogProvider）传给 LoggerFactory.Config；内置控制台实现配了 path 直接报错
-maxSizeMB = 100                 # 单文件大小上限（MB），可不配：不配 = 不按大小换文件，只按天换
-                                # 配了写满换新文件：同一天依次 game-20261030_001.log、_002.log……
-retainDays = 30                 # 旧文件保留天数，可不配：不配 = 一个都不删
+path = "logs/game-.log"         # 省略 path 时不写文件。文件名自动插入日期，例如 logs/game-20261030.log。
+                                # 指定路径时须向 LoggerFactory.Config 传入支持写文件的输出实现，例如 Aix.Serilog 的 SerilogProvider。
+maxSizeMB = 100                 # 每个文件达到此大小后换新文件，单位为兆字节，至少为 1。省略时只按天换文件。
+                                # 同一天的新文件按顺序编号，例如 game-20261030_001.log、game-20261030_002.log。
+retainDays = 30                 # 保留天数，至少为 1。省略时不自动删除旧文件。

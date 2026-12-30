@@ -50,10 +50,10 @@ public class StartupOrderTests
     // 服务依赖自身也属于循环依赖。
     [ServiceDescriptorAttribute("s", Depends = ["s"])] private sealed class S;
 
-    // 同一服务重复声明依赖 q，不应重复累计权重。
+    // dd 重复声明同一个依赖，排序前应报告错误。
     [ServiceDescriptorAttribute("dd", Depends = ["q", "q"])] private sealed class Dd;
 
-    // 根据测试类型上的服务声明创建独立的登记表。
+    // 根据测试类型的声明返回按名称查找服务的函数，未登记的名称对应 null。
     private static Func<string, ServiceDescriptor?> Registry(params Type[] types)
     {
         var registry = new Dictionary<string, ServiceDescriptor>();

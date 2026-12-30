@@ -7,13 +7,13 @@ namespace Aix.Service.Runtime;
 internal sealed partial class ServiceActor
 {
     // 处理当前请求，在需要回复时将处理结果发给请求方。
-    // 说明：返回 NoRet 表示不自动回复，处理异常由 ReceiveAsync 统一报告。
+    // 说明：处理方法返回 NoRet 时跳过自动回复。若有发送方且尚未回复，返回 null 只记录错误，不发送响应。
     private async Task Dispatch(IContext actorContext)
     {
         if (actorContext.Message is not IRequest request) return;
         _serviceContext.BeginRequest();
 
-        // 停止已获同意，仍须允许退出请求和重复的停止请求进入。
+        // 同意停止后仍需处理生命周期请求。拒绝更新时还须通知等待准备结果的请求方。
         if (_stopping && request is not ILifecycleRequest)
         {
             if (request is ReloadRequest reload) reload.Transaction.Failed();

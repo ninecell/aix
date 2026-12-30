@@ -7,12 +7,13 @@ namespace Aix.Hosting.Booting;
 // 管理节点各个入口程序集和内置服务的装载计划。
 internal sealed class NodeAssemblies
 {
-    // 读取、切换和停止使用同一把锁，避免请求读到两版数据。
+    // 协调节点计划的读取、切换和清除，避免发布期间读到与进程程序集集合不匹配的计划。
     private static readonly Lock Gate = new();
-    // 仅保留当前节点的入口计划，不登记历史版本。
+    // 当前节点的装载计划，节点尚未启动或已停止时为 null。
     private static NodeAssemblies? _current;
 
-    // 取得当前进程版本对应的节点装载计划。
+    // 返回与进程当前程序集集合对应的节点装载计划。
+    // 注意：节点尚未启动、已停止或计划已过期时抛出异常。
     internal static NodeAssemblies Current
     {
         get
@@ -30,7 +31,7 @@ internal sealed class NodeAssemblies
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
     // 内置服务所在的程序集简单名。
     internal static readonly string HostingName = Hosting.GetName().Name ?? throw new Exception("Missing Hosting assembly name");
-    // 按程序集名查找各入口的装载计划。
+    // 按程序集简单名索引的入口装载计划，不含内置服务。
     private readonly Dictionary<string, AssemblyPlan> _entries;
     // 内置服务共用的装载计划。
     private readonly AssemblyPlan _builtin;
@@ -49,7 +50,8 @@ internal sealed class NodeAssemblies
         }
     }
 
-    // 用待发布的程序集建立节点计划，发布成功后供新请求使用。
+    // 尝试同时更新进程的程序集集合和节点装载计划，成功时返回 true。
+    // 说明：节点未启动或更新已过期时返回 false；装载计划或程序集校验失败会抛出异常。
     internal static bool TryPublish(ProcessAssemblies.Pending pending, IEnumerable<string> entries)
     {
         var next = new NodeAssemblies(pending.Files, entries);
@@ -62,13 +64,14 @@ internal sealed class NodeAssemblies
         }
     }
 
-    // 节点停止后拒绝新请求和未提交的候选版本。
+    // 清除当前节点计划，在节点重新启动前拒绝查询和发布。
     internal static void Stop()
     {
         lock (Gate) _current = null;
     }
 
-    // 只有编排入口和选中服务所在的程序集可以作为节点入口，普通下行依赖不自动取得执行权限。
+    // 为内置服务和指定的入口程序集分别创建装载计划。
+    // 注意：仅被其他程序集引用并不会使一个库成为入口，不能直接执行其中的管理命令。
     internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
         _assemblies = assemblies;
@@ -78,13 +81,14 @@ internal sealed class NodeAssemblies
         _entries = names.ToDictionary(name => name, name => Plan(assemblies, name), StringComparer.OrdinalIgnoreCase);
     }
 
-    // 为指定入口选择私有依赖，并复用当前宿主提供的契约。
+    // 返回指定入口的装载计划，区分独立加载的依赖和节点已经加载的共享程序集。
+    // 说明：编排、服务和命令必须共用同一份框架接口类型，才能相互传递对象。
     internal static AssemblyPlan Plan(Assemblies assemblies, string entry)
     {
         return assemblies.Plan(entry, Contracts);
     }
 
-    // 列出不同加载上下文必须共用的程序集。
+    // 各加载上下文引用框架类型时必须共用的程序集。
     // 注意：不要共享仅供内部实现使用的库，否则不同服务会共用这些库的静态状态。
     private static readonly AssemblySource[] Contracts =
     [
@@ -100,7 +104,9 @@ internal sealed class NodeAssemblies
         AssemblySource.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
     ];
 
-    // 每次调用取一次当前节点计划。内置命令复用宿主，其他命令必须是本节点允许的入口。
+    // 按当前节点的装载计划返回执行命令所需的程序集。
+    // 说明：Aix.Hosting 中的命令复用已加载的程序集，context 为 null。
+    // 注意：其他命令必须来自节点选中的入口，执行结束后须释放返回的 context。
     internal static Assembly LoadCommand(CommandInfo command, out AssemblyContext? context)
     {
         var node = Current;
@@ -112,7 +118,7 @@ internal sealed class NodeAssemblies
         return context.Require(command.AsmName);
     }
 
-    // 按程序集名查找入口的装载计划。不是当前节点的入口时抛出异常。
+    // 按程序集名返回非内置入口的装载计划，未选中该入口时抛出异常。
     internal AssemblyPlan Get(string name)
     {
         return _entries.TryGetValue(name, out var plan)
