@@ -34,7 +34,8 @@ internal sealed partial class ServiceRuntime : IDisposable
         var id = context.Identity;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instanceId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(generation);
-        var alc = definition.Plan.CreateContext($"{id.Kind}:{id.Uid}", instanceId, generation);
+        var version = new ServiceVersion(instanceId, generation);
+        var alc = ServiceRegistry.CreateContext(definition.Plan, $"{id.Kind}:{id.Uid}", version);
         return Load(definition.Descriptor, context, alc, null);
     }
 
@@ -42,14 +43,20 @@ internal sealed partial class ServiceRuntime : IDisposable
     internal ServiceRuntime Prepare(ServiceDefinition definition, IServiceContext context, long generation)
     {
         var previous = Service;
-        var alc = definition.Plan.CreateCandidate(_context, generation);
+        var version = ServiceRegistry.VersionOf(_context.Info);
+        if (version is not { IsCandidate: false } || generation <= version.Generation ||
+            _context.Info.State != ContextState.Active || !ReferenceEquals(context, previous.Context))
+            throw new InvalidOperationException($"Invalid service generation: {ContextId} -> {generation}");
+
+        var candidate = new ServiceVersion(version.InstanceId, generation, ContextId);
+        var alc = ServiceRegistry.CreateContext(definition.Plan, _context.Name, candidate);
         return Load(definition.Descriptor, context, alc, previous);
     }
 
     // 提交候选版本，停止旧环境的新访问。旧环境在提交锁外释放。
     internal void Replace(ServiceRuntime previous)
     {
-        _context.Replace(previous._context);
+        ServiceRegistry.Replace(previous._context, _context);
     }
 
     // 加载并校验服务实现，创建或迁移服务对象，设置上下文并检查配置。
@@ -92,9 +99,14 @@ internal sealed partial class ServiceRuntime : IDisposable
     // 清除业务对象和处理方法的引用，并释放本版本的加载上下文。
     public void Dispose()
     {
-        if (_service is null) return;
-        _handlers.Clear();
-        _service = null;
+        // 在清除业务对象前先阻止该环境参与提交，锁外再执行卸载回调。
+        using (_context.LockState())
+        {
+            if (_service is null) return;
+            if (_context.Info.State == ContextState.Active) _context.StopAccepting();
+            _handlers.Clear();
+            _service = null;
+        }
         _context.Dispose();
     }
 }

@@ -67,13 +67,13 @@ public sealed class NodeAssembliesTests
         // ForService 是已知的内部实例方法，刚创建的服务上下文也仍在登记表中。
         var method = type.GetMethod(nameof(NodeAssemblies.ForService), BindingFlags.NonPublic | BindingFlags.Instance)!;
         var builtin = Assert.IsType<AssemblyPlan>(method.Invoke(node, [entry.GetName().Name]));
-        using var service = builtin.CreateContext("builtin", 1, 1);
+        using var service = builtin.CreateContext("builtin");
         Assert.Same(entry, service.Require(Assert.IsType<string>(entry.GetName().Name)));
         Assert.Equal(context.Id, ContextRegistry.GetInfo(service.Id)!.SharedId);
 
         // 只检查共享列表无法发现类型解析错误，必须从实际加载的业务程序集读取字段类型。
         var business = Assert.IsType<AssemblyPlan>(method.Invoke(node, ["SampleBoot"]));
-        using var child = business.CreateContext("business", 2, 1);
+        using var child = business.CreateContext("business");
         var sample = child.RequireFile(file);
         // 示例程序集定义了 Contracts 类型及其公开的 Logger 方法。
         var contracts = sample.GetType("SampleBoot.Contracts", true)!;

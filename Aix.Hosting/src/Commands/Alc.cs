@@ -1,6 +1,7 @@
 using System.Globalization;
 using Aix.Alc;
 using Aix.Cmd;
+using Aix.Service.Runtime;
 
 namespace Aix.Hosting.Commands;
 
@@ -12,10 +13,10 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
     [Action("list load contexts")]
     public int List()
     {
-        var contexts = ContextRegistry.List();
+        var contexts = ServiceRegistry.ListContexts();
         if (contexts.Count == 0) WriteLine("no contexts");
-        foreach (var context in contexts)
-            WriteLine(RegistryDisplay.Context(context));
+        foreach (var (context, version) in contexts)
+            WriteLine(RegistryDisplay.Context(context, version));
         return Ok;
     }
 
@@ -26,13 +27,14 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
         var value = RegistryDisplay.Argument(args, "id");
         if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
             throw new UsageException("expected a numeric context id");
-        if (ContextRegistry.GetInfo(id) is not { } context)
+        if (ServiceRegistry.GetContext(id) is not { } snapshot)
         {
             WriteError($"context {id} not found");
             return Error;
         }
 
-        WriteLine(RegistryDisplay.Context(context));
+        var (context, version) = snapshot;
+        WriteLine(RegistryDisplay.Context(context, version));
         foreach (var assembly in context.Assemblies)
             WriteLine(RegistryDisplay.Assembly(context, assembly));
         return Ok;
@@ -48,16 +50,16 @@ internal sealed class AssemblyCommand(CommandContext ctx) : Command(ctx)
     public int Show(string[] args)
     {
         var name = RegistryDisplay.Argument(args, "name");
-        var contexts = ContextRegistry.FindByAssembly(name);
+        var contexts = ServiceRegistry.ListContexts(name);
         if (contexts.Count == 0)
         {
             WriteError($"assembly '{name}' not found");
             return Error;
         }
 
-        foreach (var context in contexts)
+        foreach (var (context, version) in contexts)
         {
-            WriteLine(RegistryDisplay.Context(context));
+            WriteLine(RegistryDisplay.Context(context, version));
             foreach (var assembly in context.Assemblies)
                 if (string.Equals(assembly.Name, name, StringComparison.OrdinalIgnoreCase))
                     WriteLine(RegistryDisplay.Assembly(context, assembly));
@@ -84,15 +86,18 @@ internal static class RegistryDisplay
     }
 
     // 将加载上下文的状态、归属和共享关系整理成一行文本。
-    internal static string Context(ContextInfo context) =>
-        $"id={context.Id} {context.Name} {context.State} " +
-        (context.InstanceId == 0 ? "" : $"instance={context.InstanceId} ") +
-        (context.Generation == 0 ? "" : $"generation={context.Generation} ") +
-        $"collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
-        $"assemblies={context.Assemblies.Count}" +
-        (context.SharedIds.Count == 0 ? "" : $" shared={string.Join(',', context.SharedIds)}") +
-        (context.ReplacesId is { } id ? $" replaces={id}" : "") +
-        (context.UnloadError is { } error ? $" unloadError={error}" : "");
+    internal static string Context(ContextInfo context, ServiceVersion? version)
+    {
+        var state = context.State == ContextState.Active && version is { IsCandidate: true }
+            ? "Candidate" : context.State.ToString();
+        return $"id={context.Id} {context.Name} {state} " +
+               (version is null ? "" : $"instance={version.InstanceId} generation={version.Generation} ") +
+               $"collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
+               $"assemblies={context.Assemblies.Count}" +
+               (context.SharedIds.Count == 0 ? "" : $" shared={string.Join(',', context.SharedIds)}") +
+               (version?.ReplacesId is { } id ? $" replaces={id}" : "") +
+               (context.UnloadError is { } error ? $" unloadError={error}" : "");
+    }
 
     // 显示程序集的版本、模块标识及其是否来自其他上下文。
     internal static string Assembly(ContextInfo context, AssemblyInfo assembly)

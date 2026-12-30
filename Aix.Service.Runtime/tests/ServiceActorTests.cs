@@ -103,7 +103,8 @@ public sealed class ServiceActorTests
             var change = main.Request(new ReloadRequest(baseline, baseline with { }, tx), Timeout);
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             var candidate = Assert.Single(ContextRegistry.List(), c =>
-                c.Name == $"{Kind}:main" && c.State == ContextState.Candidate);
+                c.Name == $"{Kind}:main" && c.State == ContextState.Active &&
+                ServiceRegistry.VersionOf(c) is { IsCandidate: true });
 
             ServiceRegistry.RegisterDescriptors(new Dictionary<string, ServiceDescriptor>
             {
@@ -118,8 +119,8 @@ public sealed class ServiceActorTests
             Assert.Same(replacement, ServiceRegistry.GetDefinition(Kind));
             var active = Assert.Single(ContextRegistry.List(), c =>
                 c.Name == candidate.Name && c.State == ContextState.Active);
-            Assert.Equal(candidate.ReplacesId, active.Id);
-            Assert.NotEqual(ContextState.Candidate, ContextRegistry.GetInfo(candidate.Id)?.State);
+            Assert.Equal(ServiceRegistry.VersionOf(candidate)?.ReplacesId, active.Id);
+            Assert.NotEqual(ContextState.Active, ContextRegistry.GetInfo(candidate.Id)?.State);
             Assert.True((await main.Request(new InitRequest(), Timeout))?.Ok);
         }
         finally

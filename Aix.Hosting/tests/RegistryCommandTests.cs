@@ -6,6 +6,7 @@ using Aix.Cmd;
 using Aix.Hosting.Builtin;
 using Aix.Hosting.Commands;
 using Aix.Http;
+using Aix.Service.Runtime;
 using Xunit;
 
 namespace Aix.Hosting.Tests;
@@ -39,14 +40,40 @@ public class RegistryCommandTests
     [Fact]
     public void 诊断保留共享来源_替换目标和卸载失败原因()
     {
-        var context = new ContextInfo(8, "node", 0, 2, ContextState.UnloadFailed, true, 0, [])
+        using var owner = ServiceRegistry.CreateContext(AssemblyPlan.FromFiles([]), "node", new ServiceVersion(17, 2, 6));
+        var (context, version) = ServiceRegistry.GetContext(owner.Id)!.Value;
+        var pending = RegistryDisplay.Context(context, version);
+        Assert.Contains("node Candidate instance=17 generation=2", pending);
+        var line = RegistryDisplay.Context(context with
         {
-            SharedIds = [2, 3], ReplacesId = 6, UnloadError = "callback failed"
-        };
-        var line = RegistryDisplay.Context(context);
+            State = ContextState.UnloadFailed, SharedIds = [2, 3], UnloadError = "callback failed"
+        }, version);
+        Assert.Contains("node UnloadFailed instance=17 generation=2", line);
         Assert.Contains("shared=2,3", line);
         Assert.Contains("replaces=6", line);
         Assert.Contains("unloadError=callback failed", line);
+    }
+
+    [Fact]
+    public void 提交后再打印之前的诊断快照_不会把两代都显示成现役()
+    {
+        var plan = AssemblyPlan.FromFiles([]);
+        using var old = ServiceRegistry.CreateContext(plan, "agent", new ServiceVersion(17, 1));
+        using var next = ServiceRegistry.CreateContext(plan, "agent", new ServiceVersion(17, 2, old.Id));
+        var before = ServiceRegistry.ListContexts();
+        ServiceRegistry.Replace(old, next);
+        var after = ServiceRegistry.ListContexts();
+
+        Assert.Contains("agent Active instance=17 generation=1", Line(before, old.Id));
+        Assert.Contains("agent Candidate instance=17 generation=2", Line(before, next.Id));
+        Assert.Contains("agent Retiring instance=17 generation=1", Line(after, old.Id));
+        Assert.Contains("agent Active instance=17 generation=2", Line(after, next.Id));
+
+        static string Line(IReadOnlyList<(ContextInfo Context, ServiceVersion? Version)> entries, long id)
+        {
+            var (context, version) = Assert.Single(entries, e => e.Context.Id == id);
+            return RegistryDisplay.Context(context, version);
+        }
     }
 
     [Fact]

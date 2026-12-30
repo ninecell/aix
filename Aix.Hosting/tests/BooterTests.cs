@@ -10,6 +10,7 @@ using Aix.Hosting.Configs;
 using Aix.Hosting.Orchestration;
 using Aix.Service;
 using Aix.Service.Messaging;
+using Aix.Service.Runtime;
 using Serve = Aix.Service.Service;
 
 namespace Aix.Hosting.Tests;
@@ -95,12 +96,12 @@ public sealed class BootNode : IAsyncLifetime
         Assert.Empty(RunningSamples());
         Assert.Null(Serve.GetReference<ServiceManager>());
         Assert.Null(Serve.GetReference<AdminConsole>());
-        Assert.DoesNotContain(ContextRegistry.List(), c => c.InstanceId > 0 && c.State == ContextState.Active);
+        Assert.DoesNotContain(ContextRegistry.List(), c => c.State == ContextState.Active && ServiceRegistry.VersionOf(c) != null);
     }
 
     // 按创建顺序返回仍在运行的示例服务的加载上下文。
     internal static ContextInfo[] RunningSamples() => ContextRegistry.FindByAssembly("SampleBoot")
-        .Where(c => c.InstanceId > 0 && c.State == ContextState.Active)
+        .Where(c => c.State == ContextState.Active && ServiceRegistry.VersionOf(c) is { IsCandidate: false })
         .OrderBy(c => c.Id).ToArray();
 
     // 等待节点满足指定条件，约十秒后仍未满足则报错。
@@ -141,7 +142,8 @@ public class BooterTests
         var business = BootNode.RunningSamples();
         Assert.Equal(["sample.Counter:main", "sample.Agent:main"], business.Select(c => c.Name));
         Assert.All(business, c => Assert.Contains(c.Assemblies, a => a.Name == "SampleBoot" && a.SourceId == c.Id));
-        var framework = ContextRegistry.List().Where(c => c.InstanceId > 0 && c.Name.StartsWith("Aix."));
+        var framework = ContextRegistry.List().Where(c => c.State == ContextState.Active &&
+            c.Name.StartsWith("Aix.") && ServiceRegistry.VersionOf(c) is { IsCandidate: false });
         Assert.Equal(["Aix.AdminConsole:main", "Aix.ServiceManager:main"], framework.Select(c => c.Name).Order());
     }
 

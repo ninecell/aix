@@ -8,7 +8,7 @@ namespace Aix.Service.Runtime;
 internal sealed record ServiceDefinition(ServiceDescriptor Descriptor, AssemblyPlan Plan);
 
 // 管理已发布的服务定义和已创建的实例引用。
-internal static class ServiceRegistry
+internal static partial class ServiceRegistry
 {
     // 协调定义发布、实例登记和版本切换，避免登记过期实例。
     private static readonly Lock Gate = new();

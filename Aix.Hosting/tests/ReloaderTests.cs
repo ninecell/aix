@@ -5,6 +5,7 @@ using Aix.Core;
 using Aix.Hosting.Reload;
 using Aix.Service;
 using Aix.Service.Messaging;
+using Aix.Service.Runtime;
 using Serve = Aix.Service.Service;
 using Xunit;
 
@@ -42,7 +43,10 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         await candidate.Apply();
         var after = Active(Kind);
         Assert.NotEqual(before.Id, after.Id);
-        Assert.Equal(before.InstanceId, after.InstanceId);
+        var originalVersion = Assert.IsType<ServiceVersion>(ServiceRegistry.VersionOf(before));
+        var currentVersion = Assert.IsType<ServiceVersion>(ServiceRegistry.VersionOf(after));
+        Assert.Equal(originalVersion.InstanceId, currentVersion.InstanceId);
+        Assert.Equal(before.Id, currentVersion.ReplacesId);
         Assert.Equal(expected, Assert.Single(after.Assemblies, a => a.Name == "SampleBoot").Mvid);
         var error = await Assert.ThrowsAsync<CallException>(stale.Apply);
         Assert.Contains("definition changed", error.Message);

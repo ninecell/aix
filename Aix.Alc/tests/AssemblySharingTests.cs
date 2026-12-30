@@ -36,7 +36,6 @@ public sealed class AssemblySharingTests
         Assert.Throws<FileLoadException>(() => child.Require("SampleC"));
         Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(other));
         Assert.Equal(first.Id, child.Info.SharedId);
-        Assert.Equal(0, first.Info.Generation);
     }
 
     [Fact]
@@ -79,29 +78,5 @@ public sealed class AssemblySharingTests
         last.Dispose();
         Assert.Equal(ContextState.Unloading, middle.Info.State);
         Assert.Equal(ContextState.Unloading, source.Info.State);
-    }
-
-    [Fact]
-    public async Task 同一现役环境的两个候选并发提交_只有一个能接替()
-    {
-        var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var original = plan.CreateContext("same", 7, 1);
-        using var unrelated = plan.CreateContext("same", 8, 1);
-        using var left = plan.CreateCandidate(original, 2);
-        using var right = plan.CreateCandidate(original, 3);
-        Assert.Throws<InvalidOperationException>(() => plan.CreateCandidate(original, 1));
-        Assert.Throws<InvalidOperationException>(() => left.Replace(unrelated));
-        var errors = await Task.WhenAll(new[] { left, right }.Select(candidate =>
-            Task.Run(() => Record.Exception(() => candidate.Replace(original)))));
-        Assert.IsType<InvalidOperationException>(Assert.Single(errors, e => e is not null));
-        var current = errors[0] is null ? left : right;
-        Assert.Equal(ContextState.Active, current.Info.State);
-        Assert.Equal(original.Info.InstanceId, current.Info.InstanceId);
-        Assert.Equal(original.Id, current.Info.ReplacesId);
-        Assert.Equal(ContextState.Retiring, original.Info.State);
-        Assert.Throws<ObjectDisposedException>(() => original.Require("SampleC"));
-        original.Dispose();
-        Assert.Equal(ContextState.Unloading, original.Info.State);
-        Assert.Equal(ContextState.Active, unrelated.Info.State);
     }
 }

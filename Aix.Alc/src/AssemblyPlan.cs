@@ -51,20 +51,7 @@ public sealed class AssemblyPlan
     /// <param name="contextName">用于诊断的环境名，允许重名。提供方已释放时不能再借用。</param>
     public AssemblyContext CreateContext(string contextName)
     {
-        return CreateContext(contextName, 0, 0);
-    }
-
-    // 创建带实例和代次标识的环境。
-    internal AssemblyContext CreateContext(string contextName, long instanceId, long generation) =>
-        ContextRegistry.Create(this, contextName, (instanceId, generation));
-
-    // 为指定环境准备下一代。只有现役环境可以被替换。
-    internal AssemblyContext CreateCandidate(AssemblyContext previous, long generation)
-    {
-        var active = previous.Info;
-        if (active.State != ContextState.Active || generation <= active.Generation)
-            throw new InvalidOperationException($"Invalid context generation: {active.Id} -> {generation}");
-        return ContextRegistry.Create(this, active.Name, (active.InstanceId, generation), active.Id);
+        return ContextRegistry.Create(this, ContextRegistry.NewIdentity(contextName), allowSharing: true);
     }
 
     // 读取指定文件，创建并校验装载计划。

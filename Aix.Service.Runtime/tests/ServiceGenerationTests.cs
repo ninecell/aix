@@ -31,10 +31,15 @@ public sealed class ServiceGenerationTests
             AssemblySource.FromDefault(typeof(Service).Assembly));
     }
 
+    // 查询服务诊断数据，不保留运行中的服务对象。
+    private static ServiceVersion Version(ContextInfo context) =>
+        Assert.IsType<ServiceVersion>(ServiceRegistry.VersionOf(context));
+
     // 查找指定服务和版本唯一处于使用状态的加载上下文。
     private static ContextInfo Active(string kind, long generation) => Assert.Single(
         ContextRegistry.FindByAssembly(AssemblyName), c => c.Name == $"{kind}:main" &&
-            c.Generation == generation && c.State == ContextState.Active);
+            c.State == ContextState.Active && ServiceRegistry.VersionOf(c) is { IsCandidate: false } version &&
+            version.Generation == generation);
 
     // 更新计数器时保留原调用方和服务引用，通过累计值判断状态是否保留、请求由哪个版本执行。
     [Fact]
@@ -89,7 +94,7 @@ public sealed class ServiceGenerationTests
             Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
             // 已取消的候选版本占用了序号 2，但不应改变实例编号。
             var current = Active(Counter, 3);
-            Assert.Equal(original.InstanceId, current.InstanceId);
+            Assert.Equal(Version(original).InstanceId, Version(current).InstanceId);
             AssertPrivateMessages(source.Id, current.Id);
             await AssertUnloaded(original.Id);
             Assert.Equal("19", await Add(caller, "1"));
@@ -116,7 +121,7 @@ public sealed class ServiceGenerationTests
             caller = Assert.IsType<ServiceReference>(factory.New(caller.Identity));
             await counter.Request(new InitRequest(), Timeout);
             await caller.Request(new InitRequest { Args = [counter, queued] }, Timeout);
-            Assert.NotEqual(original.InstanceId, Active(Counter, 1).InstanceId);
+            Assert.NotEqual(Version(original).InstanceId, Version(Active(Counter, 1)).InstanceId);
             Assert.Same(first, ServiceRegistry.GetDefinition(Caller)?.Plan);
             Assert.Equal("6", await Add(caller, "3"));
         }
@@ -151,7 +156,7 @@ public sealed class ServiceGenerationTests
             tx.Commit();
             Assert.True((await change)?.Ok);
             Assert.Same(next.Plan, ServiceRegistry.GetDefinition(Counter)?.Plan);
-            Assert.Equal(original.Id, Active(Counter, 2).ReplacesId);
+            Assert.Equal(original.Id, Version(Active(Counter, 2)).ReplacesId);
             Assert.Equal(ContextState.UnloadFailed, ContextRegistry.GetInfo(original.Id)?.State);
             Assert.Contains("cleanup failed", ContextRegistry.GetInfo(original.Id)?.UnloadError);
             ContextRegistry.RetryUnload(original.Id);
@@ -185,10 +190,12 @@ public sealed class ServiceGenerationTests
         {
             Assert.True(await tx.ReadyTask.WaitAsync(Timeout));
             var active = Active(Counter, 1);
-            var candidate = Assert.Single(ContextRegistry.List(), c => c.ReplacesId == active.Id);
-            Assert.Equal(ContextState.Candidate, candidate.State);
-            Assert.Equal(active.InstanceId, candidate.InstanceId);
-            Assert.Equal(2, candidate.Generation);
+            var candidate = Assert.Single(ContextRegistry.List(), c => ServiceRegistry.VersionOf(c)?.ReplacesId == active.Id);
+            var version = Version(candidate);
+            Assert.Equal(ContextState.Active, candidate.State);
+            Assert.True(version.IsCandidate);
+            Assert.Equal(Version(active).InstanceId, version.InstanceId);
+            Assert.Equal(2, version.Generation);
             id = candidate.Id;
         }
         finally { tx.Rollback(); }

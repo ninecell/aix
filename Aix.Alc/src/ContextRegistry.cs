@@ -15,8 +15,8 @@ internal static class ContextRegistry
     // 最近分配的环境编号。
     private static long _lastId = DefaultId;
 
-    // 保护环境登记、查询和版本切换的锁。
-    internal static readonly Lock Gate = new();
+    // 保护环境登记、查询和卸载记录。
+    private static readonly Lock Gate = new();
 
     // 仍在管理的装载环境，包括尚未完成卸载的环境。
     private static readonly Dictionary<long, AssemblyContext> Registered = [];
@@ -24,21 +24,21 @@ internal static class ContextRegistry
     // 已发起卸载的环境记录，用于查询最后状态和确认回收。
     private static readonly Dictionary<long, Retired> History = [];
 
-    // 按计划创建并登记独立环境。名称仅用于诊断，同名环境用编号区分。
-    internal static AssemblyContext Create(AssemblyPlan plan, string contextName,
-        (long InstanceId, long Generation) version, long? replacesId = null)
+    // 为待创建的环境分配唯一编号，允许所有者在环境可见前关联诊断信息。
+    internal static ContextIdentity NewIdentity(string contextName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(contextName);
-        ArgumentOutOfRangeException.ThrowIfNegative(version.InstanceId);
-        ArgumentOutOfRangeException.ThrowIfNegative(version.Generation);
-        var id = Interlocked.Increment(ref _lastId);
-        var state = replacesId.HasValue ? ContextState.Candidate : ContextState.Active;
-        var info = new ContextInfo(id, contextName, version.InstanceId, version.Generation, state, true, 0, [])
-            { ReplacesId = replacesId };
-        var context = new AssemblyContext(info, plan);
+        return new ContextIdentity(Interlocked.Increment(ref _lastId), contextName);
+    }
+
+    // 按计划创建并登记独立环境。禁止共享时只有所有者能直接访问。
+    internal static AssemblyContext Create(AssemblyPlan plan, ContextIdentity identity, bool allowSharing)
+    {
+        var info = new ContextInfo(identity, ContextState.Active, true, 0, []);
+        var context = new AssemblyContext(info, plan, allowSharing);
         lock (Gate)
         {
-            Registered.Add(id, context);
+            Registered.Add(identity.Id, context);
         }
 
         return context;
@@ -67,7 +67,7 @@ internal static class ContextRegistry
             context = Registered.GetValueOrDefault(id);
         }
 
-        return context?.Acquire() ?? throw new InvalidOperationException($"Context not active: {id}");
+        return context?.Acquire(shared: true) ?? throw new InvalidOperationException($"Context not active: {id}");
     }
 
     // 按编号列出默认环境、已登记的环境和保留的卸载记录。
@@ -78,7 +78,6 @@ internal static class ContextRegistry
         {
             TrimHistory();
             result = [.. History.Values.Select(r => r.Info)];
-            // 版本切换也使用这把锁，避免一次查询同时看到切换前后的状态。
             result.AddRange(Registered.Values.Select(c => c.Snapshot()));
         }
 
@@ -121,7 +120,7 @@ internal static class ContextRegistry
     private static ContextInfo DefaultInfo()
     {
         var context = AssemblyLoadContext.Default;
-        return new ContextInfo(DefaultId, "Default", 0, 0, ContextState.Active, false, 0,
+        return new ContextInfo(new ContextIdentity(DefaultId, "Default"), ContextState.Active, false, 0,
             context.Assemblies.Select(a => Describe(a, context)).ToArray());
     }
 

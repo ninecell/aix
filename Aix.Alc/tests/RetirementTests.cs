@@ -199,48 +199,37 @@ public sealed class RetirementTests
     }
 
     [Fact]
-    public void 取消不改现役_替换后旧借用仍按原来源延迟加载()
+    public void 停止新访问后旧借用仍能首次加载_同名新环境不改变原来源()
     {
-        var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var active = plan.CreateContext("versions", instanceId: 1, generation: 1);
-        var nextPlan = AssemblyPlan.FromFiles([Samples.Cv2]);
-        using var cancelled = nextPlan.CreateCandidate(active, 2);
-        cancelled.Dispose();
-        Assert.Throws<InvalidOperationException>(() => cancelled.Replace(active));
-        Assert.Equal(ContextState.Active, Info(active.Id).State);
-
-        var oldAssembly = active.Require("SampleC");
-        var oldPlan = AssemblyPlan.FromFiles([], active.Export("SampleC"));
-        using var old = oldPlan.CreateContext("old");
-        using var candidate = nextPlan.CreateCandidate(active, 3);
-        var nextAssembly = candidate.Require("SampleC");
-        Assert.Equal(ContextState.Candidate, Info(candidate.Id).State);
-        Assert.Equal(active.Id, Info(candidate.Id).ReplacesId);
-        Assert.Equal(active.Id, Info(old.Id).SharedId);
-        Assert.Throws<FileLoadException>(() => candidate.Export("SampleC"));
-        candidate.Replace(active);
-        Assert.Equal(ContextState.Active, Info(candidate.Id).State);
-        Assert.Equal(ContextState.Retiring, Info(active.Id).State);
-        Assert.Throws<ObjectDisposedException>(() => oldPlan.CreateContext("stale"));
-        active.Dispose();
-        using var next = AssemblyPlan.FromFiles([], candidate.Export("SampleC")).CreateContext("next");
-        Assert.Equal(candidate.Id, Info(next.Id).SharedId);
-        Assert.Same(nextAssembly, next.Require("SampleC"));
-        Assert.Same(oldAssembly, old.LoadFromAssemblyName(new AssemblyName("SampleC")));
-        Assert.Contains(Info(old.Id).Assemblies, a => a.Name == "SampleC" && a.SourceId == active.Id);
-        old.Dispose();
-        Assert.Equal(ContextState.Unloading, Info(active.Id).State);
-        GC.KeepAlive(oldAssembly);
+        using var source = AssemblyPlan.FromFiles([Samples.C]).CreateContext("versions");
+        var oldPlan = AssemblyPlan.FromFiles([], source.Export("SampleC"));
+        using var borrower = oldPlan.CreateContext("old");
+        using var other = AssemblyPlan.FromFiles([Samples.Cv2]).CreateContext("versions");
+        using var next = AssemblyPlan.FromFiles([], other.Export("SampleC")).CreateContext("next");
+        Assert.Null(source.Get("SampleC"));
+        source.StopAccepting();
+        Assert.Equal(ContextState.Retiring, Info(source.Id).State);
+        Assert.Throws<ObjectDisposedException>(() => source.Require("SampleC"));
+        Assert.Throws<ObjectDisposedException>(() => oldPlan.CreateContext("late"));
+        Assert.Equal(ContextState.Active, Info(other.Id).State);
+        Assert.Equal(other.Id, Info(next.Id).SharedId);
+        Assert.Same(other.Require("SampleC"), next.Require("SampleC"));
+        Assert.Equal(Metadata.Read(Samples.C).Guid, borrower.Require("SampleC").ManifestModule.ModuleVersionId);
+        Assert.Contains(Info(borrower.Id).Assemblies, a => a.Name == "SampleC" && a.SourceId == source.Id);
+        borrower.Dispose();
+        Assert.Equal(ContextState.Retiring, Info(source.Id).State);
+        source.Dispose();
+        Assert.Equal(ContextState.Unloading, Info(source.Id).State);
     }
 
     [Fact]
-    public void 旧代卸载失败不撤销已确认的切换()
+    public void 卸载失败不影响同名环境_可按编号重试()
     {
         var plan = AssemblyPlan.FromFiles([Samples.C]);
-        using var previous = plan.CreateContext("switch");
-        using var next = plan.CreateCandidate(previous, 2);
+        using var previous = plan.CreateContext("same");
+        using var next = plan.CreateContext("same");
         previous.LoadContext.Unloading += _ => throw new InvalidOperationException("cleanup failed");
-        next.Replace(previous);
+        previous.StopAccepting();
         Assert.Equal(ContextState.Retiring, Info(previous.Id).State);
         Assert.Throws<InvalidOperationException>(previous.Dispose);
         Assert.Equal(ContextState.UnloadFailed, Info(previous.Id).State);

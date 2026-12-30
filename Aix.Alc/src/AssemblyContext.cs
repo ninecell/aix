@@ -9,7 +9,7 @@ public sealed class AssemblyContext : IDisposable
 {
     // 保护环境状态、访问计数和已解析的依赖记录。
     private readonly Lock _gate = new();
-    // 当前环境的名称、代次和生命周期状态。
+    // 当前环境的身份和生命周期状态。
     internal ContextInfo Info
     {
         get => Volatile.Read(ref field);
@@ -25,16 +25,19 @@ public sealed class AssemblyContext : IDisposable
     private Loader? _loader;
     // 为本环境选定的程序集版本和依赖来源。
     private AssemblyPlan? _plan;
+    // 是否允许对外导出程序集和按编号借用本环境。
+    private bool _allowSharing;
     // 尚未结束的访问次数，包括正在解析的依赖。
     private int _accesses;
-    // 创建者已经结束使用。切换时先停止接受新访问，提交锁释放后才由创建者调用 Dispose。
+    // 区分仅停止新访问和所有者已经请求释放，避免在归还最后一次借用时提前卸载。
     private bool _disposed;
     // 首次卸载失败的原因，重试成功后仍可查看。
     private string? _unloadFailure;
 
     // 按给定计划创建加载器，借用计划中指定的共享环境。
-    internal AssemblyContext(ContextInfo info, AssemblyPlan plan)
+    internal AssemblyContext(ContextInfo info, AssemblyPlan plan, bool allowSharing)
     {
+        _allowSharing = allowSharing;
         Info = info with { SharedIds = Array.AsReadOnly(plan.Sources.ToArray()) };
         _plan = plan;
         try
@@ -95,9 +98,7 @@ public sealed class AssemblyContext : IDisposable
     public AssemblySource Export(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        using var access = Acquire();
-        if (Info.State != ContextState.Active)
-            throw new FileLoadException($"Invalid assembly source: {name}");
+        using var access = Acquire(shared: true);
         return new AssemblySource(Id, _plan!.Owned(name));
     }
 
@@ -169,12 +170,14 @@ public sealed class AssemblyContext : IDisposable
 
     // 取得当前环境的访问凭证，防止使用期间卸载。
     // 注意：访问结束后必须释放凭证。
-    internal ContextAccess Acquire()
+    internal ContextAccess Acquire(bool shared = false)
     {
         lock (_gate)
         {
-            if (Info.State is not (ContextState.Active or ContextState.Candidate))
+            if (Info.State != ContextState.Active)
                 throw new ObjectDisposedException(nameof(AssemblyContext));
+            if (shared && !_allowSharing)
+                throw new FileLoadException($"Context does not allow sharing: {Id}");
             _accesses++;
             return new ContextAccess(this);
         }
@@ -263,18 +266,29 @@ public sealed class AssemblyContext : IDisposable
         if (errors is not null) throw new AggregateException(errors);
     }
 
-    // 将候选环境设为现役，停止旧环境的新访问。旧环境仍由创建者在提交后释放。
-    internal void Replace(AssemblyContext previous)
+    // 在检查和调整访问权限期间防止环境退役。涉及多个环境时按编号递增取得锁。
+    // 注意：持锁期间不得装载、卸载或执行外部回调。
+    internal Lock.Scope LockState() => _gate.EnterScope();
+
+    // 允许其他环境借用本环境提供的程序集。
+    internal void AllowSharing()
     {
-        lock (ContextRegistry.Gate)
-        lock (previous._gate)
         lock (_gate)
         {
-            if (Info.State != ContextState.Candidate || Info.ReplacesId != previous.Id ||
-                previous.Info.State != ContextState.Active)
-                throw new InvalidOperationException($"Invalid replacement: {previous.Id} -> {Id}");
-            previous.Info = previous.Info with { State = ContextState.Retiring };
-            Info = Info with { State = ContextState.Active };
+            if (Info.State != ContextState.Active)
+                throw new InvalidOperationException($"Context not active: {Id}");
+            _allowSharing = true;
+        }
+    }
+
+    // 停止接受新访问，已有借用继续有效。所有者稍后调用 Dispose 才会发起卸载。
+    internal void StopAccepting()
+    {
+        lock (_gate)
+        {
+            if (Info.State != ContextState.Active)
+                throw new InvalidOperationException($"Context not active: {Id}");
+            Info = Info with { State = ContextState.Retiring };
         }
     }
 
