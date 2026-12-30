@@ -121,14 +121,14 @@ public partial class AixTests
         }
 
         Assert.Equal(Command.Ok, code);
-        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
     }
 
     [Fact]
     public async Task 命令失败也清理当前版本_不能覆盖其他运行的版本()
     {
         Assert.Equal(Command.Error, (await Run("ctor-boom", "Run")).ExitCode);
-        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
         var first = Assemblies.FromFiles([]);
         using var lifetime = ProcessAssemblies.Start(first);
         var result = await Run("help");

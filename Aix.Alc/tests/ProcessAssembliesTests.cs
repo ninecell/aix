@@ -11,11 +11,11 @@ public sealed class ProcessAssembliesTests
     {
         var first = Assemblies.FromFiles([Samples.C]);
         var independent = first.Update([Samples.Cv2]);
-        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
-        Assert.Throws<InvalidOperationException>(() => ProcessAssemblies.Prepare([]));
+        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
+        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => ProcessAssemblies.Prepare([])).Message);
 
         using var lifetime = ProcessAssemblies.Start(first);
-        Assert.Throws<InvalidOperationException>(() => ProcessAssemblies.Start(independent));
+        Assert.Contains("already initialized", Assert.ThrowsAny<Exception>(() => ProcessAssemblies.Start(independent)).Message);
         _ = Assemblies.Scan([Path.GetDirectoryName(Samples.C)!]);
         _ = Assemblies.FromFiles([]);
         var other = first.Update([Samples.Cv2]);
@@ -32,7 +32,7 @@ public sealed class ProcessAssembliesTests
         Assert.Same(next.Files, Assemblies.Current);
         var stale = ProcessAssemblies.Prepare([]);
         owner.Dispose();
-        Assert.Throws<InvalidOperationException>(() => Assemblies.Current);
+        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
         Assert.False(stale.TryPublish());
 
         using var another = ProcessAssemblies.Start(next.Files);

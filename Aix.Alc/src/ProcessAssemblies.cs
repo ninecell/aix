@@ -10,8 +10,8 @@ internal static class ProcessAssemblies
     // 当前生效的程序集集合。未启动或已结束时不可用。
     internal static Assemblies Current => Active.Files;
 
-    private static Registration Active => Volatile.Read(ref _current)
-        ?? throw new InvalidOperationException("Process assemblies are not initialized");
+    private static Registration Active =>
+        Volatile.Read(ref _current) ?? throw new Exception("Process assemblies are not initialized");
 
     // 设置初始集合，返回结束本次运行的凭证。
     internal static IDisposable Start(Assemblies initial)
@@ -19,7 +19,7 @@ internal static class ProcessAssemblies
         ArgumentNullException.ThrowIfNull(initial);
         lock (Gate)
         {
-            if (_current is not null) throw new InvalidOperationException("Process assemblies already initialized");
+            if (_current is not null) throw new Exception("Process assemblies already initialized");
             var owner = new Lifetime();
             Volatile.Write(ref _current, new Registration(owner, initial));
             return owner;
