@@ -9,7 +9,7 @@ internal sealed record ContextIdentity(long Id, string Name);
 // 记录已加载程序集的名称、版本和来源。SourceId 是实际加载它的环境编号。
 internal sealed record AssemblyInfo(string Name, string Version, Guid Mvid, long SourceId);
 
-// 记录查询时的环境状态、访问次数和已加载的程序集。
+// 装载环境的诊断快照，用于检查哪些程序集已加载、它们来自哪里，以及还有多少次访问尚未结束。
 // 说明：Active 仅表示环境接受新访问，不表示它一定允许其他环境借用。
 internal sealed record ContextInfo(ContextIdentity Identity, ContextState State, bool IsCollectible,
     int ActiveAccesses, IReadOnlyList<AssemblyInfo> Assemblies)

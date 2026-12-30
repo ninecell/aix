@@ -136,7 +136,8 @@ public sealed class RetirementTests
         GC.KeepAlive(context);
     }
 
-    // 只让环境对象和弱引用离开此调用栈，避免测试自身保留加载器或程序集。
+    // 加载两个私有程序集后释放环境，供测试检查保留环境对象是否会阻止回收。
+    // 说明：只返回加载器和两个程序集的弱引用，避免测试本身延长它们的寿命。
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference[] LoadAndRelease(AssemblyContext context)
     {

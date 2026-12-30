@@ -45,7 +45,7 @@ public sealed class SerilogProvider : ILoggerProvider
         }
     }
 
-    // 返回指定类别的 Serilog 日志记录器。
+    // 为指定类别创建日志记录器，将日志交给已启用的 Serilog 输出队列。
     // 注意：直接使用此记录器不会应用 LoggerFactory 的类别级别设置，也不参与消息模板统计。
     public ILogger CreateLogger(string categoryName)
     {
@@ -58,7 +58,8 @@ public sealed class SerilogProvider : ILoggerProvider
         _provider.Dispose();
     }
 
-    // 返回已成功写入启动记录的文件写入器，初始化失败时释放资源并抛出异常。
+    // 创建文件写入器，在启动异步输出前写入启动记录，确认日志文件可写。
+    // 注意：初始化失败时释放写入器并抛出异常。
     private static FileWriter OpenFile(FileOptions options, string outputTemplate)
     {
         var writer = new FileWriter(

@@ -32,13 +32,13 @@ public enum Stage
 public readonly record struct Rule(
     // 唯一标识规则，也用作诊断编号。
     string Id,
-    // 规则名称
+    // 概括规则内容的诊断标题。
     string Title,
     // 命中规则时给出的处理建议。
     string Message,
     // 违反约束可能对热更造成的影响。
     string Impact,
-    // 严重程度
+    // 区分必须禁止的行为和需要进一步核实的情况。
     Severity Severity,
     // 规则要求检查的阶段。
     Stage Stages);

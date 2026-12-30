@@ -7,7 +7,7 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cli.Builtin;
 
-// 指定构建目标、构建配置、依赖还原方式和构建属性。
+// 定义 build 命令接受的选项，用于生成传给 dotnet build 的参数。
 [Options]
 internal sealed record BuildOptions(
     [Desc("project or solution path")] string? Target = null,

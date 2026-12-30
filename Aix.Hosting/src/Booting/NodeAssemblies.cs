@@ -81,7 +81,7 @@ internal sealed class NodeAssemblies
         _entries = names.ToDictionary(name => name, name => Plan(assemblies, name), StringComparer.OrdinalIgnoreCase);
     }
 
-    // 返回指定入口的装载计划，区分独立加载的依赖和节点已经加载的共享程序集。
+    // 为指定入口生成装载计划，确定哪些依赖要独立加载、哪些与节点共享。
     // 说明：编排、服务和命令必须共用同一份框架接口类型，才能相互传递对象。
     internal static AssemblyPlan Plan(Assemblies assemblies, string entry)
     {
@@ -104,7 +104,7 @@ internal sealed class NodeAssemblies
         AssemblySource.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
     ];
 
-    // 按当前节点的装载计划返回执行命令所需的程序集。
+    // 每次执行管理命令前，按节点的当前装载计划加载并返回命令所在的程序集。
     // 说明：Aix.Hosting 中的命令复用已加载的程序集，context 为 null。
     // 注意：其他命令必须来自节点选中的入口，执行结束后须释放返回的 context。
     internal static Assembly LoadCommand(CommandInfo command, out AssemblyContext? context)
@@ -126,7 +126,7 @@ internal sealed class NodeAssemblies
             : throw new FileLoadException($"Assembly not selected for node: {name}");
     }
 
-    // 按服务所在的程序集名返回对应的装载计划。
+    // 登记服务时按程序集名选择装载计划，内置服务共用一份计划。
     internal AssemblyPlan ForService(string name)
     {
         return string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase) ? _builtin : Get(name);

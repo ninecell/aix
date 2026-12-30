@@ -14,7 +14,7 @@ internal sealed partial class ServiceReference
     // 请求计时器支持的最长等待时间，约为 49.7 天。
     private static readonly TimeSpan MaxTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    // 取得请求声明的响应，必要时使用发起请求时的编解码器还原消息。
+    // 等待响应并校验其类型，必要时用发起请求时的编解码器还原消息。
     // 说明：等待超时、目标不可用、错误响应和无效响应都会转换为 CallException。
     private async Task<T> Unwrap<T>(Task<MessageEnvelope> raw, IMessageCodec? codec) where T : IResponse
     {
@@ -74,7 +74,7 @@ internal sealed partial class ServiceReference
         System.Root.Send(Pid, Encode(request, out _));
     }
 
-    // 返回可直接投递的请求，并通过 codec 提供解码响应所需的编解码器。
+    // 发送前按需编码请求，并通过 codec 提供解码响应所需的编解码器。
     // 说明：请求类型来自默认加载上下文或 Service、ServiceReference 所在上下文时，原样发送且 codec 为 null。
     // 注意：其他请求须由发起服务的编解码器编码，编码后仍保留原请求的优先级。
     private static IRequest Encode(IRequest request, out IMessageCodec? codec)

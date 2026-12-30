@@ -51,7 +51,8 @@ internal static class ProcessAssemblies
         internal object Stamp { get; } = new();
     }
 
-    // 释放时清除本次运行最后生效的集合，不影响之后的登记。
+    // Start 返回的登记凭证，用于控制本次运行中程序集集合的有效期。
+    // 说明：释放凭证会清除本次运行最后生效的集合，不影响之后的登记。
     private sealed class Lifetime : IDisposable
     {
         public void Dispose()
@@ -63,8 +64,8 @@ internal static class ProcessAssemblies
         }
     }
 
-    // 保存待发布的程序集集合和准备时的发布标记。
-    // 说明：只用标记判断更新是否过期，避免等待发布时保留整个旧集合。
+    // 待发布的程序集更新，供调用方先检查新集合，再决定是否发布。
+    // 说明：用准备时的发布标记判断更新是否过期，无需保留整个旧集合。
     internal sealed class Pending
     {
         private readonly object _stamp;

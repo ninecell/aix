@@ -3,8 +3,7 @@ using Aix.Core;
 
 namespace Aix.Service.Runtime;
 
-// 将同一版本的服务描述和程序集加载计划保存在一起。
-// 说明：创建和重启服务时需要同时取得两者，避免使用不同版本的内容。
+// 为创建或重启服务提供同一版本的服务描述和程序集加载计划。
 internal sealed record ServiceDefinition(ServiceDescriptor Descriptor, AssemblyPlan Plan);
 
 // 管理已发布的服务定义和已创建的实例引用。

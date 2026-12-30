@@ -2,7 +2,7 @@ using Aix.Conf;
 
 namespace Aix.Hosting.Configs;
 
-// 管理节点的主配置空间。
+// 将节点配置和编排时指定的附加配置加载到同一个配置空间。
 internal static class ConfigSpaces
 {
     // 存放节点配置和附加配置的空间名称。

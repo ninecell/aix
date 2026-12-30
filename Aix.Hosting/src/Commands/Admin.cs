@@ -101,6 +101,6 @@ public sealed class Admin(CommandContext ctx) : Command(ctx)
         return Error;
     }
 
-    // 记录节点返回的命令执行结果。
+    // 管理端口的响应，包含命令执行结果或请求失败的原因。
     private sealed record Reply(int? ExitCode, string? Output, string? Error, bool? Ok);
 }

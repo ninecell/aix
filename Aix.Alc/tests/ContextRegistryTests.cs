@@ -256,7 +256,7 @@ public sealed class ContextRegistryTests
         Assert.Single(context.LoadContext.Assemblies);
     }
 
-    // 返回 SampleA 实际使用的 SampleB 程序集。
+    // 让 SampleA 自行解析对 SampleB 的引用，取得实际绑定的程序集实例以核对来源。
     private static Assembly Beta(Assembly a)
     {
         var type = a.GetType("SampleA.Alpha", true)!;

@@ -59,13 +59,15 @@ public static class LoggerFactory
         old.Dispose();
     }
 
-    // 返回以类型短名为类别的日志记录器。
+    // 用类型 T 的短名作为日志类别，便于按类设置日志级别。
+    // 注意：类别不包含命名空间，同名类型共用一个记录器。
     public static ILogger Create<T>()
     {
         return Create(typeof(T).Name);
     }
 
-    // 返回指定类别的日志记录器，同名调用返回同一个实例。
+    // 按类别名创建或复用日志记录器，用于按该类别的级别设置过滤日志。
+    // 说明：同名调用返回同一实例，切换配置后不需要重新获取。
     // 注意：类别名区分大小写，但匹配日志级别时不区分大小写。
     // ReSharper disable once MemberCanBePrivate.Global
     public static ILogger Create(string name)
@@ -107,7 +109,7 @@ public static class LoggerFactory
     }
 
     /// <summary>
-    ///     返回当前日志管道中各消息模板的使用次数，按次数从多到少排列。
+    ///     按消息模板汇总日志出现的次数，用于查找频繁记录的消息。结果按次数从多到少排列。
     ///     说明：通过级别检查后、交给输出实现前按模板原文计数，次数相同按原文升序排列。切换管道后重新计数。
     ///     注意：没有原始消息模板的日志不计入统计，计数也不代表成功写入的条数。
     /// </summary>

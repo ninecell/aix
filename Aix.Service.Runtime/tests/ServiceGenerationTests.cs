@@ -31,7 +31,7 @@ public sealed class ServiceGenerationTests
             AssemblySource.FromDefault(typeof(Service).Assembly));
     }
 
-    // 查询服务诊断数据，不保留运行中的服务对象。
+    // 查询加载上下文对应的服务版本，不保留运行中的服务对象。
     private static ServiceVersion Version(ContextInfo context) =>
         Assert.IsType<ServiceVersion>(ServiceRegistry.VersionOf(context));
 

@@ -2,7 +2,7 @@ using Aix.Cmd.Runtime;
 
 namespace Aix.Cmd;
 
-// 保存一次命令调用的原始参数和输出目标。
+// 为一次命令执行提供原始参数、输出目标和命令程序集加载器。
 // 注意：每次执行都需要新的上下文，即使上次未找到命令也不能重用。
 public class CommandContext
 {
@@ -20,8 +20,8 @@ public class CommandContext
         _loader = loader;
     }
 
-    // 取出本次调用的命令程序集加载方法。
-    // 注意：重复取用会抛出异常，不能改用默认方法绕过本次调用指定的加载规则。
+    // 开始匹配命令前，取出本次执行的程序集加载器并将上下文标记为已使用。
+    // 注意：重复取用会抛出异常，不能改用默认加载器绕过本次调用指定的加载规则。
     internal CommandLoader TakeLoader()
     {
         return Interlocked.Exchange(ref _loader, null)

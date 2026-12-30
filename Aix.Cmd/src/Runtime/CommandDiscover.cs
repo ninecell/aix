@@ -2,7 +2,7 @@
 
 namespace Aix.Cmd.Runtime;
 
-// 记录单个类型声明的命令及其动作。
+// 保存从单个类型读出的命令和动作，供扫描结束后按父子关系构建命令树。
 // 说明：用类全名表示父命令，不保留类型对象或构建命令树时的临时状态。
 internal sealed record CommandDeclaration(string Name, string Classname, string Desc, IReadOnlyList<ActionInfo> Actions)
 {

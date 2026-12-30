@@ -8,6 +8,6 @@ public class Alpha
     // 调用 Beta.Name，首次调用时会加载 SampleB。
     public string UseBeta() => $"alpha-{new Beta().Name()}";
 
-    // 返回当前 SampleA 实际引用的 SampleB 程序集。
+    // 让测试直接比较 SampleA 使用的 SampleB 实例，区分共享装载和独立装载。
     public System.Reflection.Assembly BetaAssembly() => typeof(Beta).Assembly;
 }

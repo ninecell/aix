@@ -135,7 +135,7 @@ run_aix_version() {
 }
 
 show_output() {
-    # $1 = 前缀:把 $1.out.txt、$1.err.txt 缩进两格打到错误输出
+    # 把命令的标准输出和错误输出一起写到错误流，便于排查安装失败的原因。$1 为输出文件的路径前缀。
     sed 's/^/  /' "$1.out.txt" "$1.err.txt" >&2 2> /dev/null
 }
 
@@ -222,8 +222,8 @@ install_dotnet() {
 }
 
 sdk_usable() {
-    # $1 = dotnet 的路径,$2 = SDK 版本号,$3 = 输出文件的名字(不带扩展名,放在 $work 里)。
-    # 在一份 global.json 旁边跑 dotnet --version,版本合不合适由 dotnet 自己判,这里不比版本号。能用返回 0。
+    # 检查 $1 指定的 dotnet 能否按 global.json 的版本规则选出与 $2 兼容的 SDK。
+    # 说明：选出可用版本时返回 0。$3 是检查结果在临时目录中的文件名前缀。
     [ -n "$1" ] && [ -x "$1" ] || return 1
     mkdir -p "$work/sdk" || die "cannot create $work/sdk"
     printf '{"sdk":{"version":"%s","rollForward":"latestFeature","allowPrerelease":false}}\n' "$2" > "$work/sdk/global.json"
@@ -231,13 +231,13 @@ sdk_usable() {
 }
 
 process_name() {
-    # $1 = /proc/<pid>。comm 里是程序的名字(就是程序文件的名字,最多 15 个字符)
+    # 从 $1 指定的 /proc/<pid> 目录读取进程名，供安装前筛选名为 aix 的进程。
     cat "$1/comm" 2> /dev/null
 }
 
 process_state() {
-    # $1 = /proc/<pid>。stat 里程序名字后面那个字段是进程的状态:R 在跑、S 睡着、Z 已经退出、
-    # 只是还没被父进程收走。读不了就什么都不打印
+    # 读取进程状态，用于排除已退出但尚未被父进程回收的进程（Z）。
+    # 说明：$1 是 /proc/<pid> 目录，无法读取状态时不输出内容。
     local state
     state="$(cat "$1/stat" 2> /dev/null)" || return 0
     # 程序的名字括在括号里,名字里可能有空格和括号,所以从最后一个右括号往后取
@@ -251,11 +251,9 @@ can_see_other_users_processes() {
 }
 
 assert_aix_not_running() {
-    # Linux 上正在运行的程序,它所在的目录挪得动、文件也删得掉。挪了以后那个进程再按路径
-    # 加载文件,就会加载到新版本。所以先看 /proc 里有没有程序是从 $1/aix 启动的。
-    # 别的用户跑的进程,/proc/<pid>/exe 读不了,看不出它是从哪个目录启动的。名字叫 aix 而又
-    # 看不出目录的进程,就当它是这个目录里的:先不换,让人去停掉。
-    # exe 指向程序文件。程序跑着的时候那个文件已经被删了的,路径后面多出 " (deleted)"
+    # 替换安装目录前，检查是否仍有 aix 进程在使用该目录，避免运行中途加载新版文件。
+    # 注意：发现名为 aix 的活动进程但无法读取其可执行文件路径时，也会拒绝替换。
+    # 说明：若可执行文件已被删除，/proc/<pid>/exe 记录的路径末尾会附加 " (deleted)"。
     local pid target own
     own="$(readlink -f "$1")"
     for pid in /proc/[0-9]*; do
@@ -276,7 +274,7 @@ assert_aix_not_running() {
 }
 
 copy_aix_into_empty_dir() {
-    # $1 = 解压出来 aix 所在的目录,$2 = 安装目录(不存在,或者是空的)
+    # 将 $1 中的新版 aix 复制到空目录 $2。若目录不存在则先创建。
     mkdir -p "$2" || die "cannot create $2"
     # 拷了一半失败,就把拷进去的删掉,下次这个目录还是空的
     if ! cp -R "$1/." "$2"; then
@@ -286,7 +284,7 @@ copy_aix_into_empty_dir() {
 }
 
 same_kind() {
-    # $1 和 $2 都是文件夹、或者都不是文件夹时返回 0
+    # 比较新旧安装目录中的同名条目，防止把目录当作普通文件替换。两者同为目录或同为非目录时返回 0。
     if [ -d "$1" ]; then [ -d "$2" ]; else [ ! -d "$2" ]; fi
 }
 
@@ -337,8 +335,8 @@ install_files() {
 }
 
 add_to_path() {
-    # 用 sudo 跑的时候不改 PATH:能改的只是 root 的启动文件。只把该加的那一行打出来。
-    # 在不在 PATH 上也按 root 的 PATH 算(看到的只有它),所以先看这一条
+    # 将安装目录加入当前用户的 PATH，让新终端能直接运行 aix。
+    # 注意：通过 sudo 安装时只打印配置方法，不改 root 的启动文件。
     if [ "$sudo_run" = 1 ]; then
         say "add this to the shell profile of every user that needs aix: export PATH=\"$1:\$PATH\""
         return

@@ -1,6 +1,6 @@
 ﻿namespace Aix.Core;
 
-// 记录代码在热更新时需要注意的问题。
+// 标注代码是否支持热更新，并说明相关限制或处理建议。
 // 说明：此标记只供阅读，不参与运行时判断。
 
 [AttributeUsage(AttributeTargets.All)]

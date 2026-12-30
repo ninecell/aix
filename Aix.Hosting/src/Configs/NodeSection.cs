@@ -2,7 +2,7 @@
 
 namespace Aix.Hosting.Configs;
 
-// 定义节点配置文件中 [node] 段的配置项。
+// 定义并校验 [node] 段中的节点标识、启动选项和管理端口。
 // ReSharper disable once ClassNeverInstantiated.Global
 public sealed record NodeSection : Section
 {

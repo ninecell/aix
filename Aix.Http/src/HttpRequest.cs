@@ -3,7 +3,7 @@ using Aix.Core;
 
 namespace Aix.Http;
 
-// 保存交给服务处理的请求数据。
+// 服务通过这条消息接收客户端请求，并用 HttpResponse 回信。
 // 说明：请求头、查询参数和正文都已复制。即使服务器不再等待回信，服务仍可读取这些数据。
 public sealed class HttpRequest : IRequest<HttpResponse>
 {

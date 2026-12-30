@@ -69,10 +69,11 @@ public sealed class InitResponse(bool ok) : Response(ok)
 // 注意：成功不代表服务已经退出。
 public sealed class StopResponse(bool ok) : Response(ok);
 
-// 表示退出请求声明的响应类型。
+// 表示 ExitRequest 对应的退出结果。
+// 注意：服务退出时不会自动发送此响应。
 public sealed class ExitResponse(bool ok) : Response(ok);
 
-// 返回管理命令的退出码、输出内容和错误信息。
+// 记录管理命令的执行结果，包括退出码、标准输出和错误信息。
 public sealed class AdminResponse(bool ok, string? error = null) : Response(ok)
 {
     // 命令退出码，默认成功为 0、失败为 1。

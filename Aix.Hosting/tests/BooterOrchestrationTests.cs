@@ -63,10 +63,11 @@ public sealed class BooterOrchestrationTests : IDisposable
         il.Emit(OpCodes.Ret);
     }
 
-    // 按节点类型查找编排入口并返回程序集名和方法标识的委托。
+    // 测试通过此委托按节点类型查找编排入口，无需启动节点。
+    // 说明：返回入口所在的程序集名和方法标识。
     private delegate (string AssemblyName, int MethodToken) Lookup(TypeSnapshot types, string nodeType);
 
-    // 单独检查入口匹配和错误信息，避免启动进程共享的服务系统。
+    // 绑定 Booter 的私有查找方法，确保测试和节点启动使用相同的匹配规则。
     private static readonly Lookup FindOrchestrator = typeof(Booter)
         .GetMethod("FindOrchestrator", BindingFlags.NonPublic | BindingFlags.Static)?
         .CreateDelegate<Lookup>() ?? throw new MissingMethodException(nameof(Booter), "FindOrchestrator");

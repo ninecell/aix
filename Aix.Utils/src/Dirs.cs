@@ -25,7 +25,7 @@ public static class Dirs
     private static readonly bool CaseSensitive = !OperatingSystem.IsWindows();
 
 
-    // 返回路径中的父目录部分，不要求路径实际存在。
+    // 从路径字符串中提取父目录，不访问文件系统。
     // 注意：根目录返回 null，只有文件名时返回空字符串，传入 null 会抛出异常。
     public static string? Parent(string? dir)
     {
@@ -34,8 +34,8 @@ public static class Dirs
             : Path.GetDirectoryName(dir);
     }
 
-    // 返回匹配文件名模式的文件完整路径，默认只查当前目录。
-    // 说明：extension 是搜索模式，例如 *.dll。传入 null 时匹配所有文件。
+    // 在指定目录中按文件名模式查找文件，返回去重后的绝对路径集合。
+    // 说明：默认不查子目录。extension 是搜索模式，例如 *.dll，传入 null 匹配所有文件。
     // 注意：结果包含隐藏文件，但会跳过无权访问的项。
     public static HashSet<string> Files(string dir, string? extension = "*", bool? recursive = false)
     {
@@ -48,14 +48,14 @@ public static class Dirs
             .ToHashSet(comparer);
     }
 
-    // 返回匹配 *.dll 的文件完整路径，默认只查当前目录。
+    // 在指定目录中查找候选程序集文件，返回匹配 *.dll 的绝对路径。默认不查子目录。
     // 注意：仅按文件名筛选，不验证文件是否为 .NET 程序集。
     public static HashSet<string> AssemblyFiles(string dir, bool? recursive = false)
     {
         return Files(dir, "*.dll", recursive);
     }
 
-    // 返回子目录的完整路径，默认只列出直接子目录。
+    // 列出指定目录的子目录，返回去重后的绝对路径集合。默认只查下一层。
     // 注意：结果包含隐藏目录，但会跳过无权访问的项。
     public static HashSet<string> Directories(string dir, bool? recursive = false)
     {

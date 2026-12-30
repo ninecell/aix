@@ -12,7 +12,7 @@ internal sealed class PrivateAssemblies
     // 记录各线程正在加载的程序集，识别装载回调对同一程序集的重复请求。
     private readonly HashSet<(int Thread, string Name)> _loading = [];
 
-    // 返回本环境已装入的私有程序集；首次请求时从计划保存的文件内容加载。
+    // 按装载计划加载私有程序集，重复请求时复用本环境已装入的实例。
     internal Assembly Load(AssemblyLoadContext loader, Metadata file)
     {
         var key = (Environment.CurrentManagedThreadId, file.Identity.Name);

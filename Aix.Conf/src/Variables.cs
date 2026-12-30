@@ -25,7 +25,7 @@ public sealed class Variables
     /// <summary>空变量源：任何变量都取不到。</summary>
     public static Variables Empty { get; } = new([], null);
 
-    /// <summary>复制当前进程的环境变量，之后的环境变化不会影响已取得的值。</summary>
+    /// <summary>用当前进程的环境变量创建配置变量源，之后的环境变化不会影响取值。</summary>
     public static Variables FromEnvironment()
     {
         var env = Environment.GetEnvironmentVariables();
@@ -57,7 +57,7 @@ public sealed class Variables
     }
 
     /// <summary>
-    /// 复制字典中的变量，之后修改原字典不会影响查找结果。
+    /// 用字典中的键值对创建配置变量源，之后修改原字典不会影响取值。
     /// 注意：字典中存在仅大小写不同的变量名时会抛出 <see cref="ArgumentException"/>。
     /// </summary>
     public static Variables FromDictionary(IReadOnlyDictionary<string, string> values)
@@ -82,10 +82,10 @@ public sealed class Variables
         return result ?? Empty;
     }
 
-    /// <summary>尝试取变量值。</summary>
-    /// <param name="name">变量名（大小写不敏感）。</param>
-    /// <param name="value">命中的值；未命中为 null。</param>
-    /// <returns>是否命中。</returns>
+    /// <summary>按优先顺序在各个来源中查找同名变量，取最先找到的值。</summary>
+    /// <param name="name">变量名，不区分大小写。</param>
+    /// <param name="value">找到的变量值；未找到时为 null。</param>
+    /// <returns>找到变量时返回 true，即使值为空字符串。</returns>
     public bool TryGet(string name, [MaybeNullWhen(false)] out string value)
     {
         var current = this;

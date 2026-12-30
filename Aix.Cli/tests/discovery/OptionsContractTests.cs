@@ -23,7 +23,7 @@ public class OptionsContractTests
         public Empty() { }
     }
 
-    // 提供无效的动作签名，供测试单独检查。
+    // 用混合参数、嵌套选项和不合要求的构造函数，验证扫描能指出各自的声明错误。
     // 说明：不标记 [Command]，避免影响正常的命令扫描。
     private sealed class Signatures
     {

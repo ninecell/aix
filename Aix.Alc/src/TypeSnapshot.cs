@@ -3,14 +3,15 @@ using System.Reflection;
 
 namespace Aix.Alc;
 
-// 保存一次扫描得到的类型声明，支持按索引和条件查询。
+// 一次类型扫描的结果，用于检查类型声明、判断继承关系和查找类型所在的文件。
+// 说明：扫描得到的 Type 只描述元数据，不能用来创建实例。
 // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
 public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
 {
     // 读取和解析类型声明所用的元数据上下文。
     private MetadataLoadContext? _context;
 
-    // 本次扫描得到的元数据类型，只能检查声明，不能直接创建实例。
+    // 按扫描顺序保存的类型列表，释放扫描结果时清除引用。
     private Type[]? _items;
 
     // 解析依赖并记录每个程序集的文件来源。
@@ -57,7 +58,8 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         return context.LoadFromAssemblyName(type.Assembly.GetName()).GetType(type.FullName!, true)!;
     }
 
-    // 返回所有符合条件的类型。修改返回的数组不会改变扫描结果。
+    // 从本次扫描结果中筛选符合条件的类型，按扫描顺序返回新数组。
+    // 注意：数组中的类型仍依赖本次扫描，释放扫描结果后不能继续使用。
     public Type[] FindAll(Func<Type, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);

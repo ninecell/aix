@@ -35,13 +35,13 @@ internal sealed class LogPipeline : IDisposable
         _provider = provider ?? new ConsoleLoggerProvider(options);
     }
 
-    // 返回只向控制台输出 Info 及以上级别日志的默认管道。
+    // 在首次配置前或释放自定义输出后提供默认日志管道，只向控制台写入 Info 及以上级别的日志。
     public static LogPipeline CreateDefault()
     {
         return new LogPipeline(ConsoleDefaultOptions.Instance);
     }
 
-    // 返回负责写入指定类别日志的记录器。
+    // 通过当前输出实现创建记录器，负责写入已经通过级别检查的日志。
     public ILogger CreateInner(string categoryName)
     {
         return _provider.CreateLogger(categoryName);
@@ -82,7 +82,7 @@ internal sealed class LogPipeline : IDisposable
         return parsed;
     }
 
-    // 默认控制台使用的日志配置。
+    // 为首次配置前和调用 LoggerFactory.Dispose 后的日志提供默认控制台设置。
     private sealed class ConsoleDefaultOptions : ILoggerOptions
     {
         public static readonly ConsoleDefaultOptions Instance = new();

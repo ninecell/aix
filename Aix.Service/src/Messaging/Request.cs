@@ -11,7 +11,7 @@ public interface IPriorityRequest;
 // 标记由运行时优先处理的服务生命周期请求。
 internal interface ILifecycleRequest : IPriorityRequest;
 
-// 提供服务请求的公共基类。
+// 定义发给服务的请求，无需响应时可直接继承此类。
 public abstract class Request : IRequest
 {
     // 判断请求是否属于服务生命周期操作。

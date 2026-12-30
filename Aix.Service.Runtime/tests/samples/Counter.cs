@@ -12,7 +12,7 @@ public sealed class Add(int delta) : Request<Total>
     public int Delta { get; } = delta;
 }
 
-// 返回计数器处理请求后的总数。
+// 向请求方报告计数器处理 Add 请求后的总数。
 public sealed class Total(int value) : Response(true)
 {
     // 处理本次请求后的累计值。

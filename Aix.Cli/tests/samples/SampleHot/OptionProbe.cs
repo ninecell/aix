@@ -8,7 +8,7 @@ public sealed class OptionProbe(CommandContext ctx) : Command(ctx)
 {
     public enum Mode { Fast, Slow }
 
-    // 记录选项对象的创建并汇总绑定结果。
+    // 汇总 Show 动作收到的选项，验证 modes 的输入顺序和 fallback 的默认值。
     // 说明：构造时输出一行标记，以便发现显示帮助或输入无效时误调用构造函数的情况。
     [Options]
     public sealed class Settings

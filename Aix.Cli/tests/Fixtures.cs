@@ -7,7 +7,7 @@ namespace Aix.Cli.Tests;
 // 说明：各动作通过输出和退出码区分执行结果。无效声明放在独立的样例程序集中，以免阻止正常启动。
 public static class Fixtures
 {
-    // 提供带默认参数的动作、必填选项和抛出异常的动作。
+    // 用同一命令的默认动作和具名动作，验证各自的选项绑定和错误提示。
     [Command("start-demo", Desc = "演示命令")]
     public sealed class CmdFull(CommandContext ctx) : Command(ctx)
     {
@@ -90,7 +90,7 @@ public static class Fixtures
         }
     }
 
-    // 提供枚举、整数数组、长整数和浮点数选项。
+    // 验证枚举和数值选项的转换规则，包括如何将重复的 --ids 选项绑定为整数数组。
     // 说明：按固定区域格式输出 ratio，避免测试结果受系统区域设置影响。
     [Command("types-demo")]
     public sealed class CmdTypes(CommandContext ctx) : Command(ctx)
@@ -268,7 +268,7 @@ public static class Fixtures
     [Command("exit-demo", Desc = "退出码")]
     public sealed class CmdExit(CommandContext ctx) : Command(ctx)
     {
-        // 原样接收指定 Forward 后的参数，不再解析动作名。
+        // 验证选定 Forward 后，即使参数与同级动作同名，也会原样传入。
         [Action(Raw = true)]
         public int Forward(string[] args)
         {

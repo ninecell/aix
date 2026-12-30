@@ -19,7 +19,7 @@ internal static class SerilogPipeline
     /// </summary>
     public const int QueueCapacity = 10_000;
 
-    /// <summary>按配置创建并返回 Serilog 日志记录器。
+    /// <summary>创建 Serilog 日志记录器，将日志分别送入已启用的控制台和文件输出队列。
     /// 说明：这里接受所有级别，最低级别由 LoggerFactory 创建的记录器检查。</summary>
     /// <param name="options">日志配置。</param>
     /// <param name="file">文件输出；为 null 表示不写文件。</param>

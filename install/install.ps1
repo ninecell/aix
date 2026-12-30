@@ -64,7 +64,7 @@ An existing -InstallDir is replaced only when it holds nothing but aix's own fil
 }
 
 function Get-Platform {
-    # ARM64 on an ARM machine, also when this PowerShell itself runs as x64
+    # Select the package for the Windows architecture, even when an ARM64 machine runs x64 PowerShell.
     $architecture = $env:PROCESSOR_ARCHITEW6432
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     switch ($architecture) {
@@ -75,7 +75,7 @@ function Get-Platform {
 }
 
 function Get-DefaultInstallDir {
-    # an aix that is already on the PATH is replaced where it is
+    # Choose the existing aix directory on PATH for upgrades, or the per-user directory for a new install.
     $existing = Get-Command aix -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandType -eq 'Application' } | Select-Object -First 1
     if ($existing) { return (Split-Path -Parent $existing.Path) }
@@ -106,7 +106,7 @@ function Get-ManifestValue([hashtable]$Manifest, [string]$Key) {
 }
 
 function Get-FromSource([string]$RelativePath, [string]$Destination) {
-    # $Source is a folder (a network share like \\server\share works too) or an http(s) address
+    # Copy the requested file to $Destination from a local folder, a network share, or an HTTP(S) URL.
     if ($script:Source -match '^https?://') {
         $url = "$($script:Source)/$RelativePath"
         Say "downloading $url"
@@ -154,13 +154,13 @@ function Test-LauncherFailure([int]$ExitCode) {
 }
 
 function Format-ExitCode([int]$Code) {
-    # a negative code is a Windows error code; its hex form is the one to search for
+    # Format an exit code for error reports. Include hexadecimal for negative codes so Windows errors are easier to identify.
     if ($Code -lt 0) { return "$Code (0x$('{0:X8}' -f $Code))" }
     return "$Code"
 }
 
 function Get-InstalledDotnet {
-    # the dotnet.exe that the official .NET installer manages
+    # Locate the expected system dotnet.exe path, even before the installer has run.
     $programFiles = if ($env:PROCESSOR_ARCHITEW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
     return (Join-Path $programFiles 'dotnet\dotnet.exe')
 }
@@ -185,15 +185,14 @@ function Get-DotnetRootSetting {
 }
 
 function Get-LongPath([string]$Path) {
-    # the full path without a trailing backslash; one in the short form (ADMINI~1) comes back in the
-    # long form. A path that .NET refuses to take apart is returned as it is, without the backslash
+    # Normalize paths for comparison, expanding short names such as PROGRA~1 when possible.
+    # If normalization fails, only remove trailing backslashes.
     try { return ([IO.Path]::GetFullPath($Path).TrimEnd('\')) }
     catch { return $Path.TrimEnd('\') }
 }
 
 function Assert-DotnetRootAllowsInstall([string]$InstalledDir) {
-    # When DOTNET_ROOT_<arch> (or DOTNET_ROOT) is set, aix looks for .NET only in that folder
-    # and not in $InstalledDir, so installing there could not make aix start.
+    # Reject a runtime install that aix would ignore because DOTNET_ROOT points to a different folder.
     $setting = Get-DotnetRootSetting
     if (-not $setting) { return }
     # Both paths are brought into their long form first: a path in the short form (C:\PROGRA~1\dotnet)
@@ -205,10 +204,8 @@ function Assert-DotnetRootAllowsInstall([string]$InstalledDir) {
 }
 
 function Install-DotnetPackage([hashtable]$Manifest, [string]$Platform, [string]$Kind, [switch]$ForAix) {
-    # $Kind is "runtime" or "sdk". The installer is the official one: it always installs
-    # into the system (C:\Program Files\dotnet), so it needs administrator rights.
-    # With -ForAix the package is taken to make aix start, so DOTNET_ROOT is checked here.
-    # The SDK step does not pass it: aix build uses the dotnet command on the PATH.
+    # Verify the runtime or SDK installer for this platform and run it with administrator rights.
+    # With -ForAix, check that aix will find the installed runtime. For builds, the SDK is selected via PATH.
     $installedDir = Split-Path -Parent (Get-InstalledDotnet)
     if ($ForAix) { Assert-DotnetRootAllowsInstall $installedDir }
     $file = Get-ManifestValue $Manifest "dotnet.$Kind.$Platform.file"
@@ -228,9 +225,8 @@ function Install-DotnetPackage([hashtable]$Manifest, [string]$Platform, [string]
 }
 
 function Test-DotnetSdk([string]$Dotnet, [string]$Version, [string]$OutPrefix) {
-    # Asks this dotnet.exe whether it can build with SDK version $Version: "dotnet --version"
-    # is run next to a global.json that names $Version, so dotnet decides by itself and no
-    # version numbers are compared here.
+    # Check whether dotnet can select a compatible SDK using the version and roll-forward policy in global.json.
+    # This checks SDK selection, not whether a particular project builds.
     if (-not $Dotnet -or -not (Test-Path -LiteralPath $Dotnet)) { return $false }
     $probeDir = Join-Path $script:WorkDir 'sdk'
     New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
@@ -249,9 +245,8 @@ function Install-SdkIfNeeded([hashtable]$Manifest, [string]$Platform) {
     $installedOut = Join-Path $script:WorkDir 'dotnet-installed'
     $installed = Get-InstalledDotnet
     $installedDir = Split-Path -Parent $installed
-    # The dotnet command on the PATH is asked first and asked again after installing:
-    # that is the one aix build uses. The freshly installed one is only asked when
-    # the one on the PATH cannot build.
+    # Install the SDK only if the dotnet used by aix build cannot select a compatible version.
+    # Check the system installation separately to distinguish an SDK failure from a PATH conflict.
     $dotnet = Get-DotnetOnPath
     $usable = Test-DotnetSdk $dotnet $version $pathOut
     if (-not $usable -and -not $script:SdkInstalled) {
@@ -284,8 +279,8 @@ function Find-AppDir([string]$Root) {
 function Assert-AixNotRunning([string]$Dir) {
     $exe = Join-Path $Dir 'aix.exe'
     if (-not (Test-Path -LiteralPath $exe)) { return }
-    # A program that is running cannot be opened for writing. A read-only file cannot
-    # either, but that is "access denied" and does not mean the program is running.
+    # Check for an in-use aix.exe before replacing the installation.
+    # An exclusive open can also fail for unrelated reasons; only IOExceptions block replacement here.
     try {
         $handle = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
         $handle.Close()
@@ -297,7 +292,7 @@ function Assert-AixNotRunning([string]$Dir) {
 }
 
 function Copy-AixFiles([string]$FromDir, [string]$ToDir) {
-    # copies the contents of $FromDir into $ToDir, which exists already
+    # Copy the entire package, including hidden entries, creating the destination folder if needed.
     New-Item -ItemType Directory -Force -Path $ToDir | Out-Null
     Get-ChildItem -LiteralPath $FromDir -Force | Copy-Item -Destination $ToDir -Recurse
 }
@@ -354,10 +349,8 @@ function Replace-AixFiles([string]$FromDir, [string]$ToDir) {
 }
 
 function Report-LeftoverOldFolders([string]$Dir) {
-    # When the install folder is replaced, the old one is first renamed to "<install folder>.old-<number>"
-    # and deleted once the new one is in place. One that is still there (an earlier run was interrupted,
-    # or the delete failed then) is most likely an old version that is not needed any more. All that is
-    # known is the name, so it is only reported, and the one of this run was reported already.
+    # Report possible backups left by earlier installs, skipping the one already reported this time.
+    # A matching name alone does not prove that a directory is safe to delete.
     try {
         $prefix = (Split-Path -Leaf $Dir) + '.old-'
         $leftovers = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Dir) -Directory -Force |

@@ -23,15 +23,15 @@ public static class Commands
         }
     }
 
-    // 返回指定根命令的子树，不包含根命令自身的动作。
-    // 注意：根命令不存在时抛出异常；根命令没有子命令时返回空树。
+    // 按根命令名取得子树，便于从下一级开始查询或执行命令。
+    // 注意：子树不包含根命令自身的动作。根命令不存在时抛出异常，没有子命令时返回空树。
     public static CommandTree Get(string name) => GetInfo(name)?.Children
         ?? throw new InvalidOperationException($"{name} commands are not available");
 
     // 按名称查询根命令的声明，不区分大小写。未找到时返回 null。
     public static CommandInfo? GetInfo(string name) => Root.Get(name);
 
-    // 返回全部根命令的声明。
+    // 按名称顺序列出当前登记的根命令，不展开子命令。
     public static IEnumerable<CommandInfo> All() => Root.Select(command => command);
 
     private static CommandTree Root => Volatile.Read(ref _root)

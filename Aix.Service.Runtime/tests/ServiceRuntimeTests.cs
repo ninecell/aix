@@ -21,7 +21,7 @@ public sealed class ServiceRuntimeTests
     [ServiceDescriptorAttribute("test.agent")]
     public sealed class Probe : Service;
 
-    // 使用共用的测试契约，单独检查服务身份和版本转换，不依赖业务程序集是否变化。
+    // 为版本切换测试创建服务定义，让各版本共用同一个 Probe 类型。
     private static ServiceDefinition Definition()
     {
         var plan = AssemblyPlan.FromFiles([], AssemblySource.FromDefault(typeof(Probe).Assembly));

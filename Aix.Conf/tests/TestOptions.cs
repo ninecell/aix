@@ -29,7 +29,7 @@ public sealed record ConnectionOptions
     public string DataFile { get; init; } = "";
 }
 
-/// <summary>rpc 段的读取类型，hosts 是键不定的内联表。</summary>
+/// <summary>验证读取 [rpc] 段时，能否把 hosts 内联表转成以主机名为键的地址字典。</summary>
 public sealed record RpcOptions
 {
     public Dictionary<string, string> Hosts { get; init; } = [];
@@ -107,7 +107,8 @@ public sealed record MultilineOptions : Section
     public string Name { get; init; } = "v";
 }
 
-/// <summary>显式指定 \r\n，让换行处理测试不受源文件检出时的换行格式影响。</summary>
+/// <summary>验证生成样本时，配置项说明的每一行都带有注释标记，且没有多余的回车符。
+/// 说明：显式写出 \r\n，避免测试受源文件换行格式影响。</summary>
 public sealed record CrlfOptions : Section
 {
     public override string SectionName => "crlf";

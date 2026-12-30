@@ -23,8 +23,8 @@ internal static class Samples
     // SampleC 新版的路径。两版程序集同名，模块版本标识不同。
     public static string Cv2 => Path.Combine(AppContext.BaseDirectory, "..", "..", "SampleCv2", Config, "SampleC.dll");
 
-    // 返回已加载到默认环境的 SampleC 副本路径。
-    // 说明：同一进程复用这份副本，原始路径仍可用于独立装载。
+    // 供测试区分默认环境与独立环境所用的两份 SampleC 文件。
+    // 说明：首次访问时复制 SampleC 并将副本加载到默认环境，之后始终返回同一副本的路径。
     public static string CInDefault => LoadedC.Value;
 
     // 将 SampleC 的副本加载到默认环境，使用正斜杠以验证 Windows 路径比较。

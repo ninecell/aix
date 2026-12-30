@@ -38,8 +38,8 @@ internal sealed class ServiceDiscovery
     // 说明：这是随选择结果更新的只读视图，选中服务并不等于已向运行时登记。
     internal IDictionary<string, ServiceDescriptor> Selected => _selected.AsReadOnly();
 
-    // 按服务种类返回对应的描述，未找到时返回 null，找到多个声明时抛出异常。
-    // 注意：首次选中某个程序集时，会一并校验并收录其中的其他服务。
+    // 按种类查找服务描述，首次选中其程序集时一并校验并收录其中的所有服务。
+    // 说明：未找到时返回 null，同一种服务有多个声明时抛出异常。
     internal ServiceDescriptor? Resolve(string kind)
     {
         if (!_byKind.TryGetValue(kind, out var matches)) return null;

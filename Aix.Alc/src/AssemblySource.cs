@@ -3,8 +3,8 @@ using System.Runtime.Loader;
 
 namespace Aix.Alc;
 
-/// <summary>指定其他装载环境可以复用的一个程序集及其来源。</summary>
-/// <remarks>由 FromDefault 或 AssemblyContext.Export 创建。保存来源本身不会延长提供方的寿命。</remarks>
+/// <summary>共享程序集的来源信息，用于指定装载计划应从哪个环境复用哪一份程序集。</summary>
+/// <remarks>通过 FromDefault 或 AssemblyContext.Export 创建。保存来源信息不会阻止提供方卸载。</remarks>
 public sealed class AssemblySource
 {
     // 实际提供程序集的环境编号，不按可能重复的环境名查找。
@@ -26,7 +26,8 @@ public sealed class AssemblySource
 
     internal AssemblySource(long id, Metadata file) : this(id, file.Name, file.Guid, file) { }
 
-    /// <summary>复用默认装载环境中的程序集，例如 typeof(IPlugin).Assembly。</summary>
+    /// <summary>为默认环境中已加载的程序集创建共享来源，让其他环境复用同一实例。</summary>
+    /// <param name="assembly">要共享的程序集，例如 typeof(IPlugin).Assembly。</param>
     public static AssemblySource FromDefault(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);

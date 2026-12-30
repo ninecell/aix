@@ -1,5 +1,6 @@
 ﻿namespace Aix.Service.Messaging;
 
-// 在发起调用的服务中处理异步请求的结果。
-// 说明：等待 reply 可取得响应，调用失败时则抛出相应异常。
+// 异步请求完成后，发起请求的服务通过此回调处理响应或异常。
+// 说明：回调在发起请求的服务邮箱中执行。await reply 可取得响应，或在请求失败时抛出异常。
+// 返回的 Task 用于等待回调处理结束。
 public delegate Task Callback<T>(Task<T> reply) where T : Response;

@@ -36,7 +36,8 @@ internal sealed partial class OutputTemplate
     /// <summary>模板是否包含有效的 {MessageTemplate} 占位符。</summary>
     public bool HasMessageTemplate { get; }
 
-    // 返回按模板格式化后的日志文本，不在末尾自动补换行。
+    // 将一条日志的字段填入输出模板，生成控制台要写入的文本。
+    // 说明：不会在末尾自动补换行，若要分行输出，请在模板中加入 {NewLine}。
     public string Render<TState>(in LogEntry<TState> entry)
     {
         var pairs = entry.State as IReadOnlyList<KeyValuePair<string, object?>>;

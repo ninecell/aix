@@ -9,7 +9,7 @@ public sealed class EchoRequest : Request<EchoResponse>
     public required string Text { get; init; }
 }
 
-// 返回请求中的文本和服务处理回声请求的累计次数。
+// 回声服务的响应，包含请求原文和累计处理的请求数。
 public sealed class EchoResponse() : Response(true)
 {
     // 与请求内容相同的文本。

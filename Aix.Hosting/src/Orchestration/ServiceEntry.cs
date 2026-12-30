@@ -1,6 +1,6 @@
 namespace Aix.Hosting.Orchestration;
 
-// 记录一种服务的名称、依赖、启动权重和实例数。
+// 描述节点要启动的一种服务，用于确定启动顺序和实例数。
 // 说明：用名称而非类型标识服务，以免长期保留的启动清单阻止业务程序集卸载。
 public sealed class ServiceEntry
 {
@@ -28,7 +28,7 @@ public sealed class ServiceEntry
     // 说明：补齐依赖时从服务声明中读取，不能通过编排条目覆盖。
     public int? Amount { get; internal set; }
 
-    // 将服务名称(string)转换为清单条目。
+    // 允许在服务清单中直接用名称代替条目，依赖和权重沿用服务声明。
     public static implicit operator ServiceEntry(string kind)
     {
         return new ServiceEntry(kind);

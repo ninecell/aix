@@ -5,7 +5,7 @@ using Aix.Service.Messaging;
 
 namespace SampleBoot;
 
-// 提供一个已登记但未列入启动清单、也不被其他服务依赖的服务，节点不应启动它。
+// 验证节点不会启动已登记但未列入清单、也不被其他服务依赖的服务。
 [ServiceDescriptor("sample.Hub")]
 public sealed class Hub : Service
 {

@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-// 检查对系统 Task.Run 的直接调用和方法组引用。
+// 标出对系统 Task.Run 的直接调用和方法组引用，提醒核实任务是否有人等待或管理。
 // 说明：实验诊断默认关闭。启用后也会报告通过别名引用、出现在生成代码中或已用 await 等待的调用。
 // 注意：只检查编译器能确定目标方法的引用，不追踪动态调用，也不判断任务是否受管理。
 
@@ -40,7 +40,7 @@ internal sealed class TaskRunAnalyzer : DiagnosticAnalyzer
         context.RegisterOperationAction(op => Check(op, task), OperationKind.Invocation, OperationKind.MethodReference);
     }
 
-    // 只在引用系统 Task.Run 的表达式上报告诊断。
+    // 核对调用或方法引用的目标，确认是系统 Task.Run 后在对应表达式上报告诊断。
     private static void Check(OperationAnalysisContext context, INamedTypeSymbol task)
     {
         var method = context.Operation switch

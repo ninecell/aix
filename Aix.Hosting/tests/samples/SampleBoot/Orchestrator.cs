@@ -9,10 +9,10 @@ public static class Orchestrator
     [Orchestrator("boot")]
     public static void Boot(Orchestration o) => o.Services(s => s.Add<Agent>());
 
-    // 标记另一个节点类型的编排方法，误选时抛出异常。
+    // 检查启动 boot 节点时是否误选了 other 节点的编排入口。
     [Orchestrator("other")]
     public static void Other(Orchestration o) => throw new InvalidOperationException("Unexpected node type");
 
-    // 与正确入口同名但没有编排特性，用于检查是否误按名称选择了重载。
+    // 检查是否仅凭方法名就误选了未标注编排特性的重载。
     public static void Boot<T>(Orchestration o) => throw new InvalidOperationException("Unexpected overload");
 }

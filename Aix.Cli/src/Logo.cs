@@ -142,13 +142,13 @@ internal static partial class Logo
     [LibraryImport("kernel32.dll")]
     private static partial nint GetStdHandle(int nStdHandle);
 
-    // 读取 Windows 控制台的当前模式。
+    // 读取 Windows 控制台的当前模式，以便启用颜色控制序列时保留其他设置。
     // 注意：系统函数返回四字节布尔值，读取和设置模式时都要显式指定封送方式。
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetConsoleMode(nint handle, out uint mode);
 
-    // 设置 Windows 控制台的模式。
+    // 更新 Windows 控制台模式，让控制台按颜色控制序列显示字符画。
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetConsoleMode(nint handle, uint mode);

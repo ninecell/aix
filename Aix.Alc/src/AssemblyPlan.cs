@@ -42,7 +42,7 @@ public sealed class AssemblyPlan
         _contracts = contracts;
     }
 
-    // 沿用原计划的契约范围，创建一份尚未选择依赖的计划。
+    // 为更新后的入口创建新计划，沿用原计划允许共享的来源，依赖由 SelectDependencies 重新选择。
     private AssemblyPlan(IReadOnlyDictionary<string, (AssemblySource Source, Metadata? File)> contracts)
     {
         _contracts = contracts;

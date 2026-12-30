@@ -58,7 +58,8 @@ public sealed class AssemblyContext : IDisposable
     public long Id => Info.Id;
     // 创建时指定的环境名，供日志和诊断使用。
     public string Name => Info.Name;
-    // 返回实际装载程序集的 .NET 加载器。清除加载器引用后抛出异常。
+    // 本环境用于加载和卸载程序集的 .NET 加载器。
+    // 注意：环境清理完毕后再访问此属性会抛出异常。
     internal AssemblyLoadContext LoadContext => _loader ?? throw new ObjectDisposedException(nameof(AssemblyContext));
 
     // 按简单名取得计划中的私有或共享程序集；尚未加载时按计划加载。
@@ -93,8 +94,9 @@ public sealed class AssemblyContext : IDisposable
         return access.Get(name);
     }
 
-    /// <summary>提供本环境的一份私有程序集，供其他装载计划复用。</summary>
+    /// <summary>为本环境的私有程序集创建共享来源，让其他环境复用同一实例。</summary>
     /// <param name="name">程序集简单名，不带目录和 .dll 后缀。</param>
+    /// <returns>可传给 Plan 或 CreateContext 的来源信息，不是已加载的程序集。</returns>
     /// <remarks>不触发装载，也不转借从其他环境取得的程序集。</remarks>
     public AssemblySource Export(string name)
     {
@@ -120,7 +122,7 @@ public sealed class AssemblyContext : IDisposable
         return source;
     }
 
-    // 将 .NET 的程序集加载请求交给所属环境处理。
+    // 本环境专用的可回收加载器，负责将 .NET 的依赖解析请求交给所属环境按计划处理。
     internal sealed class Loader(AssemblyContext owner, string name) : AssemblyLoadContext(name, true)
     {
         // 管理此加载器的装载环境。
@@ -158,7 +160,7 @@ public sealed class AssemblyContext : IDisposable
         finally { Release(); }
     }
 
-    // 获取当前环境的状态、访问次数及已加载和借用的程序集信息。
+    // 为状态查询和卸载历史生成诊断快照，不保留加载器或程序集实例的引用。
     internal ContextInfo Snapshot()
     {
         var loader = _loader;

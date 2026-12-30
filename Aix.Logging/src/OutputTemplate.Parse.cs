@@ -6,7 +6,7 @@ namespace Aix.Logging;
 // 将输出模板拆分为普通文本和字段。
 internal sealed partial class OutputTemplate
 {
-    // 解析并返回可重复使用的输出模板。
+    // 将日志输出格式解析为可复用的模板，供校验配置和格式化控制台日志时使用。
     // 说明：用 {{ 和 }} 表示大括号，字段可写成 {字段名,宽度:格式}，宽度和格式均可省略。
     // 注意：无法解析的占位符会按原文输出。
     public static OutputTemplate Parse(string template)

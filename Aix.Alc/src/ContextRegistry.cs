@@ -155,7 +155,7 @@ internal static class ContextRegistry
         // 加载器和该环境自己的程序集是否都已回收。
         internal bool Collected => !Loader.IsAlive && !Owned.Any(a => a.IsAlive);
 
-        // 返回环境最后的状态，确认回收后标为 Unloaded。
+        // 供卸载历史查询的环境快照。加载器和私有程序集都已回收时才显示 Unloaded。
         internal ContextInfo Info => Collected ? Last with { State = ContextState.Unloaded } : Last;
     }
 }

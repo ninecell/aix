@@ -54,7 +54,8 @@ internal sealed partial class ServiceRuntime : IDisposable
         return Load(definition.Descriptor, context, alc, previous);
     }
 
-    // 将候选版本的加载上下文切换为可共享状态，并停止旧上下文的新访问。
+    // 提交热更新时，让候选版本的加载上下文接替旧上下文。
+    // 说明：新版程序集可供共享，旧上下文不再接受新的访问。
     // 注意：此方法不释放旧运行环境，提交完成后仍需单独释放。
     internal void Replace(ServiceRuntime previous)
     {

@@ -29,7 +29,7 @@ public sealed class Agent : Service.Service
         return Task.FromResult(new InitResponse(true));
     }
 
-    // 原样返回请求文本和更新后的累计请求数。
+    // 记录本次回声请求的文本并更新计数，返回原文和最新计数。
     public Task<EchoResponse> Echo(EchoRequest request)
     {
         Log.Info("Agent.Echo called, text: {Text}", request.Text);

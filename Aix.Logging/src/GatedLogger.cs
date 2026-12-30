@@ -12,7 +12,7 @@ internal sealed class GatedLogger(string name) : ILogger
     // 缓存当前类别的输出和最低级别。
     private State? _state;
 
-    // 返回指定级别的日志是否满足当前类别的最低级别要求。
+    // 在构造日志消息前判断该级别能否通过当前类别的过滤规则。
     // 注意：此检查不判断控制台或文件输出是否开启。
     public bool IsEnabled(LogLevel logLevel)
     {
@@ -47,7 +47,7 @@ internal sealed class GatedLogger(string name) : ILogger
         return Resolve().Inner.BeginScope(state);
     }
 
-    // 返回当前类别的日志记录器和生效的级别设置。
+    // 获取当前类别的日志记录器和最低级别，配置变更后不再沿用旧的输出或级别。
     private State Resolve()
     {
         var pipeline = LoggerFactory.Pipeline;
@@ -69,7 +69,7 @@ internal sealed class GatedLogger(string name) : ILogger
         return current;
     }
 
-    // 返回日志的原始消息模板，找不到时返回 null。
+    // 从日志属性中提取消息模板原文，用于统计和输出；找不到时返回 null。
     private static string? TemplateOf<TState>(TState state)
     {
         if (state is not IReadOnlyList<KeyValuePair<string, object?>> pairs) return null;

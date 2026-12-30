@@ -25,7 +25,7 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
         _template = OutputTemplate.Parse(options.Template);
     }
 
-    // 返回指定类别的控制台日志记录器。
+    // 为指定类别创建日志记录器，按当前模板将日志同步写到标准输出。
     public ILogger CreateLogger(string categoryName)
     {
         return new ConsoleLogger(categoryName, this);
@@ -55,8 +55,8 @@ internal sealed class ConsoleLoggerProvider : ILoggerProvider
     // 把指定类别的日志交给控制台输出。
     private sealed class ConsoleLogger(string category, ConsoleLoggerProvider owner) : ILogger
     {
-        // 返回指定级别是否可用于记录日志。
-        // 说明：这里只排除 None，控制台开关在实际写入时检查。
+        // 判断是否接受指定级别的日志。这里只排除 None，不检查类别的最低级别。
+        // 说明：控制台开关在实际写入时检查。
         public bool IsEnabled(LogLevel logLevel)
         {
             return logLevel != LogLevel.None;

@@ -2,7 +2,7 @@ using Aix.Conf;
 
 namespace Aix.Demo.Configs;
 
-// 定义 conf/agent.toml 中 [agent] 段的配置项。
+// 定义回声服务启动时读取的定时间隔和标签，对应 conf/agent.toml 的 [agent] 段。
 public sealed record AgentSection : Section
 {
     // 回声服务的配置段名。
