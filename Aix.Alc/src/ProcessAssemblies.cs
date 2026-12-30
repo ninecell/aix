@@ -5,13 +5,19 @@ internal static class ProcessAssemblies
 {
     // 只在切换登记时加锁，读取文件和校验依赖不占用这把锁。
     private static readonly Lock Gate = new();
-    private static Registration? _current;
+
+    // 当前登记。读者无需加锁，写入者在 Gate 锁内整体替换。
+    private static Registration? State
+    {
+        get => Volatile.Read(ref field);
+        set => Volatile.Write(ref field, value);
+    }
 
     // 当前生效的程序集集合。未启动或已结束时不可用。
     internal static Assemblies Current => Active.Files;
 
     private static Registration Active =>
-        Volatile.Read(ref _current) ?? throw new Exception("Process assemblies are not initialized");
+        State ?? throw new Exception("Process assemblies are not initialized");
 
     // 设置初始集合，返回结束本次运行的凭证。
     internal static IDisposable Start(Assemblies initial)
@@ -19,9 +25,9 @@ internal static class ProcessAssemblies
         ArgumentNullException.ThrowIfNull(initial);
         lock (Gate)
         {
-            if (_current is not null) throw new Exception("Process assemblies already initialized");
+            if (State is not null) throw new Exception("Process assemblies already initialized");
             var owner = new Lifetime();
-            Volatile.Write(ref _current, new Registration(owner, initial));
+            State = new Registration(owner, initial);
             return owner;
         }
     }
@@ -47,7 +53,7 @@ internal static class ProcessAssemblies
         {
             lock (Gate)
             {
-                if (_current?.Owner == this) Volatile.Write(ref _current, null);
+                if (State?.Owner == this) State = null;
             }
         }
     }
@@ -71,13 +77,13 @@ internal static class ProcessAssemblies
         // 校验并发布准备好的集合。基准已改变或本次运行已结束时返回 false。
         internal bool TryPublish()
         {
-            var active = Volatile.Read(ref _current);
+            var active = State;
             if (active is null || active.Stamp != _stamp) return false;
             Validate(active.Files);
             lock (Gate)
             {
-                if (_current != active) return false;
-                Volatile.Write(ref _current, new Registration(active.Owner, Files));
+                if (State != active) return false;
+                State = new Registration(active.Owner, Files);
                 return true;
             }
         }
