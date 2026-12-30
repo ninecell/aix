@@ -14,12 +14,20 @@ internal static class TypeScanner
     internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems = null) =>
         ScanCore(assemblies, files, problems, false);
 
+    // 打开按需查询。所有程序集均可用于解析依赖，只有候选程序集需要枚举类型。
+    internal static TypeSnapshot Open(Assemblies assemblies)
+    {
+        var resolver = new AssemblyResolver(assemblies, null, Assemblies.PathsComparer);
+        var sources = assemblies.Select(file => new TypeSnapshot.Source(file)).ToArray();
+        return new TypeSnapshot(new MetadataLoadContext(resolver), resolver, sources);
+    }
+
     // 在同一个元数据上下文中读取所有目标文件的类型和来源。
     private static TypeSnapshot ScanCore(Assemblies assemblies, IEnumerable<string>? files,
         List<string>? problems, bool allowUnregistered)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
-        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var comparer = Assemblies.PathsComparer;
         var targets = files is null
             ? assemblies.Select(m => m.Dll).ToArray()
             : files.Select(Path.GetFullPath).Distinct(comparer).ToArray();
@@ -27,10 +35,13 @@ internal static class TypeScanner
         var context = new MetadataLoadContext(resolver);
         try
         {
-            var types = new List<Type>();
+            var sources = new List<TypeSnapshot.Source>(targets.Length);
             foreach (var file in targets)
-                types.AddRange(ReadTypes(context, resolver, file, problems));
-            return new TypeSnapshot(context, types.ToArray(), resolver);
+            {
+                var types = ReadTypes(context, resolver, file, problems);
+                if (types.Length > 0) sources.Add(new TypeSnapshot.Source(assemblies.GetByFile(file), types));
+            }
+            return new TypeSnapshot(context, resolver, sources.ToArray());
         }
         catch
         {
@@ -120,7 +131,7 @@ internal static class TypeScanner
         }
 
         // 从指定的文件内容读取程序集，已读过时返回原实例。
-        private Assembly Load(MetadataLoadContext context, Metadata meta)
+        internal Assembly Load(MetadataLoadContext context, Metadata meta)
         {
             // 按路径直接加载不一定会填充按名称解析的缓存，两种方式需要共用同一份结果。
             lock (_loaded)

@@ -25,7 +25,7 @@ public sealed class NodeServicesTests : IDisposable
         var store = Module("Store", [("store", [])]);
         var other = Module("Login", [("login", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.ScanTypes();
+        using var types = assemblies.InspectTypes();
         var services = new ServiceDiscovery(types);
         var list = new ServiceList();
         list.Add("player");
@@ -47,7 +47,7 @@ public sealed class NodeServicesTests : IDisposable
         var first = Module("Player", [("player", ["missing"])]);
         var other = Module("Other", [("other", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.ScanTypes();
+        using var types = assemblies.InspectTypes();
         var services = new ServiceDiscovery(types);
         var order = StartupOrder.Expand([new ServiceEntry("player") { Depends = [] }], services.Resolve);
         // 展开后的 Depends 一定有值，空数组表示没有依赖。
@@ -65,7 +65,7 @@ public sealed class NodeServicesTests : IDisposable
         var right = Module("Right", [("duplicate", [])]);
         Module("Game", [("game", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.ScanTypes();
+        using var types = assemblies.InspectTypes();
         var services = new ServiceDiscovery(types);
         Assert.NotNull(services.Resolve("game"));
         var error = Assert.Throws<Exception>(() => services.Resolve("duplicate"));

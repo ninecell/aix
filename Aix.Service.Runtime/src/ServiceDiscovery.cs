@@ -1,3 +1,4 @@
+using System.Reflection;
 using Aix.Alc;
 using Aix.Core;
 using Aix.Conf;
@@ -8,26 +9,24 @@ namespace Aix.Service.Runtime;
 // 注意：索引中的类型依赖扫描结果。释放 TypeSnapshot 后只能使用已取得的服务描述。
 internal sealed class ServiceDiscovery
 {
-    private readonly Type _attribute;
     private readonly Type _section;
     private readonly Type _service;
-    private readonly Dictionary<string, List<Type>> _byAssembly = new(StringComparer.OrdinalIgnoreCase);
+    // 保留已读出的特性数据，选中程序集时直接校验，无需再次查找声明。
+    private readonly Dictionary<string, List<(Type Type, CustomAttributeData Attribute)>> _byAssembly =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Type>> _byKind = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ServiceDescriptor> _selected = new(StringComparer.Ordinal);
 
     // 从元数据建立服务名称和程序集的索引，不执行服务代码。
     internal ServiceDiscovery(TypeSnapshot types)
     {
-        _attribute = types.Resolve<ServiceDescriptorAttribute>();
         _section = types.Resolve<Section>();
         _service = types.Resolve<Service>();
-        foreach (var type in types)
+        foreach (var (type, attr) in types.TypesWithAttribute<ServiceDescriptorAttribute>())
         {
-            var attr = type.GetCustomAttributesData().SingleOrDefault(a => a.AttributeType == _attribute);
-            if (attr is null) continue;
             var name = type.Assembly.GetName().Name ?? throw new Exception("Missing service assembly name");
             if (!_byAssembly.TryGetValue(name, out var declarations)) _byAssembly.Add(name, declarations = []);
-            declarations.Add(type);
+            declarations.Add((type, attr));
             if (attr.ConstructorArguments[0].Value is not string kind) continue;
             if (!_byKind.TryGetValue(kind, out var matches)) _byKind.Add(kind, matches = []);
             matches.Add(type);
@@ -53,10 +52,9 @@ internal sealed class ServiceDiscovery
     internal void Include(string assemblyName)
     {
         if (!_byAssembly.Remove(assemblyName, out var declarations)) return;
-        foreach (var type in declarations)
+        foreach (var (type, attr) in declarations)
         {
-            // 索引只收录带有服务声明的类型。
-            var descriptor = ServiceDescriptor.TryResolve(type, _attribute, _section)!;
+            var descriptor = ServiceDescriptor.Resolve(type, attr, _section);
             CheckShape(type, _service);
             if (_selected.TryAdd(descriptor.Kind, descriptor)) continue;
             var old = _selected[descriptor.Kind];

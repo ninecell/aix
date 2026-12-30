@@ -12,7 +12,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     private static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
 
     // 文件路径在 Windows 上忽略大小写，在其他系统上区分大小写。
-    private static readonly StringComparer PathsComparer = OperatingSystem.IsWindows()
+    internal static readonly StringComparer PathsComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
@@ -65,6 +65,13 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     public static Assemblies FromFiles(IEnumerable<string> files)
     {
         return new Assemblies(ReadFiles(files));
+    }
+
+    // 打开一次按需查询，供多种声明查找共用同一份程序集内容和类型身份。
+    // 注意：用完后释放查询结果。读取全部类型时仍会扫描整个集合。
+    internal TypeSnapshot InspectTypes()
+    {
+        return TypeScanner.Open(this);
     }
 
     // 扫描集合中的所有程序集，返回它们声明的类型。

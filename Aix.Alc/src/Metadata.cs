@@ -17,6 +17,7 @@ public sealed partial record Metadata
         _bytes = bytes;
         Guid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         Identity = definition.GetAssemblyNameInfo();
+        _attributes = ReadAttributes(reader);
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
     }
 

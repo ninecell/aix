@@ -75,7 +75,8 @@ public sealed class BooterOrchestrationTests : IDisposable
     // 从指定文件中查找编排入口，扫描结束后只保留程序集名和方法标识。
     private static (string AssemblyName, int MethodToken) Find(string nodeType, params string[] files)
     {
-        using var types = TypeScanner.ScanFiles(files);
+        var assemblies = Assemblies.FromFiles([.. files, typeof(OrchestratorAttribute).Assembly.Location]);
+        using var types = assemblies.InspectTypes();
         return FindOrchestrator(types, nodeType);
     }
 
@@ -110,6 +111,34 @@ public sealed class BooterOrchestrationTests : IDisposable
         var method = Assert.IsAssignableFrom<MethodInfo>(assembly.ManifestModule.ResolveMethod(first.MethodToken));
         Assert.Equal("Configure", method.Name);
         method.CreateDelegate<Action<Orchestration>>()(new Orchestration());
+    }
+
+    [Theory]
+    [InlineData("Other.OrchestratorAttribute")]
+    [InlineData("Aix.Hosting.Orchestration.OrchestratorAttribute")]
+    public void 无关程序集自定义同名特性_不解析它的方法依赖(string attributeName)
+    {
+        var entry = Sample("Game.Boot", ("Configure", "game", Shape.Valid));
+        var other = Path.Combine(_dir.FullName, "Unrelated.dll");
+        var builder = new PersistedAssemblyBuilder(new AssemblyName("Unrelated"), typeof(object).Assembly);
+        var module = builder.DefineDynamicModule("Unrelated");
+        var marker = module.DefineType(attributeName, TypeAttributes.Public, typeof(Attribute));
+        marker.DefineDefaultConstructor(MethodAttributes.Public);
+        var fake = marker.CreateType();
+        var type = module.DefineType("Other.Boot", TypeAttributes.Public);
+        var method = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(void), []);
+        method.SetCustomAttribute(new CustomAttributeBuilder(fake.GetConstructor(Type.EmptyTypes)!, []));
+        // 故意不提供 xunit.core。无关的方法特性不应阻断编排入口查找。
+        method.SetCustomAttribute(new CustomAttributeBuilder(typeof(FactAttribute).GetConstructor(Type.EmptyTypes)!, []));
+        method.GetILGenerator().Emit(OpCodes.Ret);
+        type.CreateType();
+        builder.Save(other);
+        var assemblies = Assemblies.FromFiles([entry, other, typeof(OrchestratorAttribute).Assembly.Location]);
+        using var types = assemblies.InspectTypes();
+        var expected = Path.GetFileNameWithoutExtension(entry);
+        Assert.Equal(expected, FindOrchestrator(types, "game").AssemblyName);
+        Assert.NotEmpty(types);
+        Assert.Equal(expected, FindOrchestrator(types, "game").AssemblyName);
     }
 
     [Fact]

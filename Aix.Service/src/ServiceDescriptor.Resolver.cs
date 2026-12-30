@@ -12,17 +12,15 @@ public sealed partial record ServiceDescriptor
     // 读取并校验指定类型的服务声明，缺少声明时抛出异常。
     public static ServiceDescriptor Resolve(Type type)
     {
-        return TryResolve(type, typeof(ServiceDescriptorAttribute), typeof(Section))
-               ?? throw new Exception($"Type '{type.FullName}' is not a service: missing service descriptor");
+        var attr = type.GetCustomAttributesData().SingleOrDefault(a => a.AttributeType == typeof(ServiceDescriptorAttribute))
+                   ?? throw new Exception($"Type '{type.FullName}' is not a service: missing service descriptor");
+        return Resolve(type, attr, typeof(Section));
     }
 
-    // 从类型的特性元数据中解析服务描述，未声明服务时返回 null。
-    // 注意：扫描程序集时，三个类型须来自同一元数据上下文，不能与运行时类型混用。
-    internal static ServiceDescriptor? TryResolve(Type type, Type attributeType, Type sectionType)
+    // 使用已找到的服务特性生成描述，在程序集被选中后才校验服务声明。
+    // 注意：类型、特性和配置节基类必须来自同一反射上下文。
+    internal static ServiceDescriptor Resolve(Type type, CustomAttributeData attr, Type sectionType)
     {
-        var attr = type.GetCustomAttributesData().SingleOrDefault(a => a.AttributeType == attributeType);
-        if (attr is null) return null;
-
         var kind = (string?)attr.ConstructorArguments[0].Value;
         if (string.IsNullOrWhiteSpace(kind) || kind.Any(char.IsWhiteSpace))
             throw new Exception($"Invalid service kind: {type.FullName}");

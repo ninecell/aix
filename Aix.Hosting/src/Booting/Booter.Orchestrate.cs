@@ -11,20 +11,12 @@ using Orchestration = Orchestration.Orchestration;
 
 internal partial class Booter
 {
-    // 查找编排入口时要检查的方法范围。
-    // 说明：包含非公开方法和实例方法，以便把签名错误与缺少入口区分开。
-    private const BindingFlags Flags = BindingFlags.DeclaredOnly
-                                       | BindingFlags.Public
-                                       | BindingFlags.NonPublic
-                                       | BindingFlags.Static
-                                       | BindingFlags.Instance;
-
     // 执行节点编排并加载附加配置，返回补齐依赖并排好顺序的启动清单。
     // 说明：选中程序集中的服务都会登记，但只有清单中的业务服务会随节点启动。
     private List<ServiceEntry> Orchestrate()
     {
         var assemblies = Assemblies.Current;
-        using var types = assemblies.ScanTypes();
+        using var types = assemblies.InspectTypes();
         var nodeConf = Node.Current;
         var (assemblyName, methodToken) = FindOrchestrator(types, nodeConf.Type);
         var orchestration = InvokeOrchestrator(assemblies, assemblyName, methodToken);
@@ -51,33 +43,18 @@ internal partial class Booter
     private static (string AssemblyName, int MethodToken) FindOrchestrator(TypeSnapshot types, string nodeType)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
-        var orchestratorAttribute = types.Resolve<OrchestratorAttribute>();
-        // 跳过未引用编排特性所在程序集的依赖库，避免逐个检查其中的方法。
-        var hosting = orchestratorAttribute.Assembly.GetName().Name;
-        var sources = types.Select(t => t.Assembly)
-            .Distinct()
-            .Where(a => a.GetReferencedAssemblies().Any(r => string.Equals(r.Name, hosting, noCase)))
-            .ToHashSet();
-
         MethodInfo? entry = null;
-        foreach (var type in types)
+        foreach (var (method, attr) in types.MethodsWithAttribute<OrchestratorAttribute>())
         {
-            if (!sources.Contains(type.Assembly)) continue;
-            foreach (var method in type.GetMethods(Flags))
-            {
-                var attrs = method.GetCustomAttributesData();
-                var attr = attrs.SingleOrDefault(a => a.AttributeType == orchestratorAttribute);
-                if (attr is null) continue;
-                var key = attr.ConstructorArguments[0].Value as string;
-                if (string.IsNullOrWhiteSpace(key))
-                    throw new Exception($"Empty orchestrator node type: {Describe(method)}");
-                if (!string.Equals(key, nodeType, noCase)) continue;
-                ValidateOrchestrator(types, method, attrs);
-                if (entry is not null)
-                    throw new Exception($"Duplicate orchestrators for node type '{nodeType}': " +
-                                        $"{Describe(entry)} and {Describe(method)}");
-                entry = method;
-            }
+            var key = attr.ConstructorArguments[0].Value as string;
+            if (string.IsNullOrWhiteSpace(key))
+                throw new Exception($"Empty orchestrator node type: {Describe(method)}");
+            if (!string.Equals(key, nodeType, noCase)) continue;
+            ValidateOrchestrator(types, method);
+            if (entry is not null)
+                throw new Exception($"Duplicate orchestrators for node type '{nodeType}': " +
+                                    $"{Describe(entry)} and {Describe(method)}");
+            entry = method;
         }
 
         if (entry is null) throw new Exception($"No orchestrator found for node type '{nodeType}'");
@@ -105,14 +82,14 @@ internal partial class Booter
     }
 
     // 检查编排方法的签名，拒绝可能在清单填写完成前就返回的 async void 方法。
-    private static void ValidateOrchestrator(TypeSnapshot types, MethodInfo method, IList<CustomAttributeData> attrs)
+    private static void ValidateOrchestrator(TypeSnapshot types, MethodInfo method)
     {
         var asyncMarker = types.Resolve<AsyncStateMachineAttribute>();
         if (!method.IsPublic || !method.IsStatic || method.IsAbstract || method.ContainsGenericParameters ||
             method.CallingConvention.HasFlag(CallingConventions.VarArgs) ||
             method.ReturnType != types.Resolve(typeof(void)) ||
             method.GetParameters() is not [{ ParameterType: var input }] || input != types.Resolve<Orchestration>() ||
-            attrs.Any(a => a.AttributeType == asyncMarker))
+            method.CustomAttributes.Any(a => a.AttributeType == asyncMarker))
             throw new Exception(
                 $"Invalid orchestrator {Describe(method)}: expected synchronous public static void method(Orchestration)");
     }
