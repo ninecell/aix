@@ -81,7 +81,7 @@ public sealed class ContextRegistryTests
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
             var registry = Assemblies.FromFiles([root, dependency]);
-            using var lifetime = ProcessAssemblies.Start(registry);
+            using var registration = ProcessAssemblies.Register(registry);
             var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = plan.CreateContext("login");
             var caller = old.Require("Caller");
@@ -90,7 +90,7 @@ public sealed class ContextRegistryTests
             Assert.Null(old.Get("SampleC"));
             Assert.True(plan.IsPrivate("SampleC"));
             var pending = ProcessAssemblies.Prepare([dependency]);
-            var candidate = pending.Files;
+            var candidate = pending.Assemblies;
             Assert.Same(registry.Get("Caller"), candidate.Get("Caller"));
             Assert.NotSame(registry.Get("SampleC"), candidate.Get("SampleC"));
             Assert.Same(registry.Get("SampleC"), Assert.Single(registry.Dependencies("Caller")));

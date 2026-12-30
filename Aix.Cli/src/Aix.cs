@@ -24,7 +24,7 @@ internal static class Aix
 
         try
         {
-            using var lifetime = Initialize();
+            using var registration = Initialize();
             using var commands = Commands.Scan(Assemblies.Current);
             return await commands.Execute(new CommandContext(args));
         }
@@ -63,6 +63,6 @@ internal static class Aix
     private static IDisposable Initialize()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        return ProcessAssemblies.Start(assemblies);
+        return ProcessAssemblies.Register(assemblies);
     }
 }

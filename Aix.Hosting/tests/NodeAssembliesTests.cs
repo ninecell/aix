@@ -15,7 +15,7 @@ public sealed class NodeAssembliesTests
         static NodeAssemblies Node(Assemblies source) => new(source, []);
 
         var first = Assemblies.FromFiles([]);
-        using (ProcessAssemblies.Start(first))
+        using (ProcessAssemblies.Register(first))
         {
             Node(first).Start();
             var next = ProcessAssemblies.Prepare([]);
@@ -30,15 +30,29 @@ public sealed class NodeAssembliesTests
             finally { NodeAssemblies.Stop(); }
 
             Assert.False(NodeAssemblies.TryPublish(ProcessAssemblies.Prepare([]), []));
-            Assert.Same(next.Files, Assemblies.Current);
-            Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
+            Assert.Same(next.Assemblies, Assemblies.Current);
+            Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
         }
 
-        using var lifetime = ProcessAssemblies.Start(first);
-        Assert.Throws<Cmd.UsageException>(() => NodeAssemblies.Current);
+        using var registration = ProcessAssemblies.Register(first);
+        Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
         var restarted = Node(first);
         restarted.Start();
         try { Assert.Same(restarted, NodeAssemblies.Current); }
+        finally { NodeAssemblies.Stop(); }
+    }
+
+    [Fact]
+    public void 进程单独发布新集合后不能再使用旧节点计划()
+    {
+        var assemblies = Assemblies.FromFiles([]);
+        using var registration = ProcessAssemblies.Register(assemblies);
+        new NodeAssemblies(assemblies, []).Start();
+        try
+        {
+            Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
+            Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
+        }
         finally { NodeAssemblies.Stop(); }
     }
 

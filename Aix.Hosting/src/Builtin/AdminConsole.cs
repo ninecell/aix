@@ -1,7 +1,9 @@
 ﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text.Json;
+using Aix.Alc;
 using Aix.Cmd;
 using Aix.Core;
 using Aix.Hosting.Booting;
@@ -77,6 +79,23 @@ public class AdminConsole : Service
         return _server?.Stop() ?? Task.CompletedTask;
     }
 
+    // 管理命令的程序集加载器，在执行命令前按节点当前的装载计划选择程序集。
+    // 说明：内置命令复用当前的 Aix.Hosting，业务命令只允许从节点选中的入口独立加载。
+    // 返回命令所在的程序集。新建的 context 由命令执行器释放，复用程序集时为 null。
+    private static Assembly LoadCommand(CommandInfo command, out AssemblyContext? context)
+    {
+        // 内置命令也要检查节点是否就绪，不能在停服后绕过此检查。
+        var node = NodeAssemblies.Current;
+        var self = typeof(AdminConsole).Assembly.GetName().Name;
+        context = null;
+        // 如果是 Aix.Hosting 内置命令，则返回当前程序集
+        var isCurrentAssembly = string.Equals(command.AsmName, self, StringComparison.OrdinalIgnoreCase);
+        if (isCurrentAssembly) return typeof(AdminConsole).Assembly;
+
+        context = node.Get(command.AsmName).CreateContext(command.Path);
+        return context.Require(command.AsmName);
+    }
+
     // 校验管理请求并执行命令，返回命令结果或相应的错误响应。
     private async Task<HttpResponse> Execute(HttpRequest request)
     {
@@ -106,13 +125,17 @@ public class AdminConsole : Service
         int code;
         try
         {
-            var ctx = new CommandContext(args, NodeAssemblies.LoadCommand) { Output = stdout, Error = stderr };
+            var ctx = new CommandContext(args, LoadCommand) { Output = stdout, Error = stderr };
             var commands = Cmd.Commands.Get(AdminCommandName);
             code = await commands.Execute(ctx);
         }
         catch (UsageException e)
         {
             return HttpResponse.Error(HttpStatusCode.BadRequest, e.Message);
+        }
+        catch (NodeNotReadyException e)
+        {
+            return HttpResponse.Error(HttpStatusCode.ServiceUnavailable, e.Message);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

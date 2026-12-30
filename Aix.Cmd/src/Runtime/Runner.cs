@@ -4,11 +4,6 @@ using Aix.Alc;
 
 namespace Aix.Cmd.Runtime;
 
-// 命令程序集加载器，用于在执行命令前加载该命令所在的程序集，并按需解析其依赖。
-// 返回声明指定命令的程序集。
-// 说明：context 为本次执行结束后需要释放的加载上下文，无需释放时为 null。
-internal delegate Assembly CommandLoader(CommandInfo command, out AssemblyContext? context);
-
 // 在指定的命令树中匹配命令和动作，加载相应的程序集并执行动作。
 internal static partial class CommandRunner
 {

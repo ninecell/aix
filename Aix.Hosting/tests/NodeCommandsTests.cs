@@ -1,6 +1,8 @@
+using System.Reflection;
 using Aix.Alc;
 using Aix.Cmd;
 using Aix.Hosting.Booting;
+using Aix.Hosting.Builtin;
 using Xunit;
 
 namespace Aix.Hosting.Tests;
@@ -9,16 +11,21 @@ namespace Aix.Hosting.Tests;
 [Collection(nameof(BootNode))]
 public sealed class NodeCommandsTests(BootNode node)
 {
+    // 用管理控制台实际的加载器执行同一棵子树，单独验证节点换版和命令环境的释放。
+    private static readonly CommandLoader LoadCommand = typeof(AdminConsole)
+        .GetMethod("LoadCommand", BindingFlags.NonPublic | BindingFlags.Static)?
+        .CreateDelegate<CommandLoader>() ?? throw new MissingMethodException(nameof(AdminConsole), "LoadCommand");
+
     private readonly CommandTree _commands = Cmd.Commands.Get("admin");
 
-    private static CommandContext Input(params string[] args) => new(args, NodeAssemblies.LoadCommand);
+    private static CommandContext Input(params string[] args) => new(args, LoadCommand);
 
     [Fact]
     public async Task 框架命令复用当前程序集_节点以外的命令不能执行()
     {
         var before = ContextRegistry.List().Select(c => c.Id).ToHashSet();
         using var output = new StringWriter();
-        Assert.Equal(Command.Ok, await _commands.Execute(new CommandContext(["alc", "list"], NodeAssemblies.LoadCommand) { Output = output }));
+        Assert.Equal(Command.Ok, await _commands.Execute(new CommandContext(["alc", "list"], LoadCommand) { Output = output }));
         Assert.Contains("Default Active", output.ToString());
         Assert.DoesNotContain(ContextRegistry.List(), c => !before.Contains(c.Id));
 
@@ -74,7 +81,7 @@ public sealed class NodeCommandsTests(BootNode node)
         var plan = new WeakReference(first.Get("SampleBoot"));
         using var output = new StringWriter();
         var before = ContextRegistry.List().Select(c => c.Id).ToHashSet();
-        var ctx = new CommandContext(["probe", "hold"], NodeAssemblies.LoadCommand) { Output = output, Error = TextWriter.Null };
+        var ctx = new CommandContext(["probe", "hold"], LoadCommand) { Output = output, Error = TextWriter.Null };
         var running = _commands.Execute(ctx);
         try
         {
@@ -107,7 +114,7 @@ public sealed class NodeCommandsTests(BootNode node)
         }
         finally
         {
-            if (Assemblies.Current == next.Files)
+            if (Assemblies.Current == next.Assemblies)
             {
                 var restored = ProcessAssemblies.Prepare([file]);
                 Assert.True(NodeAssemblies.TryPublish(restored, ["SampleBoot"]));
@@ -115,7 +122,7 @@ public sealed class NodeCommandsTests(BootNode node)
         }
 
         using var output = new StringWriter();
-        var ctx = new CommandContext(["PROBE", "restored"], NodeAssemblies.LoadCommand) { Output = output, Error = TextWriter.Null };
+        var ctx = new CommandContext(["PROBE", "restored"], LoadCommand) { Output = output, Error = TextWriter.Null };
         Assert.Equal(7, await _commands.Execute(ctx));
         Assert.Equal("restored", output.ToString());
     }

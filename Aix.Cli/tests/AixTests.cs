@@ -338,7 +338,7 @@ public partial class AixTests
     public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var lifetime = ProcessAssemblies.Start(assemblies);
+        using var registration = ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
         var ctx = new Fixtures.DerivedCommandContext(["ctor-boom", "Run"]);
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => tree.Execute(ctx));
@@ -1027,7 +1027,7 @@ public partial class AixTests
     {
         var before = ContextIds();
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
-        using var lifetime = ProcessAssemblies.Start(assemblies);
+        using var registration = ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
         Assert.True(ProcessAssemblies.Prepare([], ["SampleHot"]).TryPublish());
         var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));

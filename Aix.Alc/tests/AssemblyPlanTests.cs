@@ -16,9 +16,9 @@ public sealed class AssemblyPlanTests : IDisposable
     // 生成同时引用 SampleB 和 SampleC 的插件。建计划前只写文件，不预加载实际提供方。
     private Assemblies Plugins()
     {
-        var files = Assemblies.FromFiles([Samples.B, Samples.C]);
-        using var b = files.CreateContext("emit-b", "SampleB");
-        using var c = files.CreateContext("emit-c", "SampleC");
+        var assemblies = Assemblies.FromFiles([Samples.B, Samples.C]);
+        using var b = assemblies.CreateContext("emit-b", "SampleB");
+        using var c = assemblies.CreateContext("emit-c", "SampleC");
         var builder = new PersistedAssemblyBuilder(new AssemblyName("Plugin"), typeof(object).Assembly);
         var type = builder.DefineDynamicModule("Plugin").DefineType("Plugin", TypeAttributes.Public);
         type.DefineField("B", b.Require("SampleB").GetType("SampleB.Beta", true)!, FieldAttributes.Public);
@@ -35,9 +35,9 @@ public sealed class AssemblyPlanTests : IDisposable
     public void 多来源计划可复用_提供方释放后已有环境仍能首次加载()
     {
         var plugins = Plugins();
-        var files = Assemblies.FromFiles([Samples.B, Samples.C]);
-        using var b = files.CreateContext("source", "SampleB");
-        using var c = files.CreateContext("source", "SampleC");
+        var assemblies = Assemblies.FromFiles([Samples.B, Samples.C]);
+        using var b = assemblies.CreateContext("source", "SampleB");
+        using var c = assemblies.CreateContext("source", "SampleC");
         var plan = plugins.Plan("Plugin", b.Export("sampleb"), c.Export("SampleC"));
         Assert.Equal(0, b.Snapshot().ActiveAccesses);
         Assert.Equal(0, c.Snapshot().ActiveAccesses);
@@ -75,7 +75,7 @@ public sealed class AssemblyPlanTests : IDisposable
     public void 同一提供方只借一次_没有引用的来源不借用也不开放()
     {
         var plugins = Plugins();
-        var files = Assemblies.FromFiles([Samples.A, Samples.B, Samples.C]);
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B, Samples.C]);
         using var source = AssemblyPlan.FromFiles([Samples.B, Samples.C]).CreateContext("shared");
         var b = source.Export("SampleB");
         var c = source.Export("SampleC");
@@ -86,7 +86,7 @@ public sealed class AssemblyPlanTests : IDisposable
             Assert.Same(child.Require("SampleC"), source.Get("SampleC"));
         }
 
-        var plan = files.Plan("SampleA", c);
+        var plan = assemblies.Plan("SampleA", c);
         source.Dispose();
         using var single = plan.CreateContext("one");
         Assert.Empty(single.Info.SharedIds);
@@ -98,9 +98,9 @@ public sealed class AssemblyPlanTests : IDisposable
     public void 第二个来源已失效_失败时归还第一个来源()
     {
         var plugins = Plugins();
-        var files = Assemblies.FromFiles([Samples.B, Samples.C]);
-        using var b = files.CreateContext("b", "SampleB");
-        using var c = files.CreateContext("c", "SampleC");
+        var assemblies = Assemblies.FromFiles([Samples.B, Samples.C]);
+        using var b = assemblies.CreateContext("b", "SampleB");
+        using var c = assemblies.CreateContext("c", "SampleC");
         var plan = plugins.Plan("Plugin", b.Export("SampleB"), c.Export("SampleC"));
         var providers = new[] { b, c }.ToDictionary(context => context.Id);
         var ids = plan.Sources.ToArray();
@@ -113,26 +113,26 @@ public sealed class AssemblyPlanTests : IDisposable
     [Fact]
     public void 同名来源不能混用_同一模块编号也要比较文件内容()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B]);
-        using var left = files.CreateContext("same", "SampleB");
-        using var right = files.CreateContext("same", "SampleB");
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        using var left = assemblies.CreateContext("same", "SampleB");
+        using var right = assemblies.CreateContext("same", "SampleB");
         var source = left.Export("SampleB");
-        Assert.Throws<FileLoadException>(() => files.Plan("SampleA", source, right.Export("SampleB")));
+        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleA", source, right.Export("SampleB")));
         var copy = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, copy);
         using (var stream = File.Open(copy, FileMode.Append)) stream.WriteByte(1);
-        var changed = files.Update([copy]);
-        Assert.Equal(files.Get("SampleB"), changed.Get("SampleB"));
+        var changed = assemblies.Update([copy]);
+        Assert.Equal(assemblies.Get("SampleB"), changed.Get("SampleB"));
         Assert.Throws<FileLoadException>(() => changed.Plan("SampleA", source));
     }
 
     [Fact]
     public void 未引用的契约不校验版本_更新后首次引用才拒绝不匹配的文件()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B, Samples.Cv2]);
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B, Samples.Cv2]);
         using var owner = Assemblies.FromFiles([Samples.C]).CreateContext("source", "SampleC");
         var source = owner.Export("SampleC");
-        var plan = files.Plan("SampleA", source);
+        var plan = assemblies.Plan("SampleA", source);
         using var child = plan.CreateContext("without-c");
         Assert.Empty(child.Info.SharedIds);
         Assert.NotNull(child.Require("SampleB"));
@@ -146,15 +146,15 @@ public sealed class AssemblyPlanTests : IDisposable
         builder.Save(path);
         var error = Assert.Throws<FileLoadException>(() => plan.Update("SampleA", [path]));
         Assert.Contains("Shared assembly file changed", error.Message);
-        Assert.Throws<FileLoadException>(() => files.Update([path]).Plan("SampleA", source));
+        Assert.Throws<FileLoadException>(() => assemblies.Update([path]).Plan("SampleA", source));
     }
 
     [Fact]
     public void 创建后绕过计划预装相同文件_借用者拒绝这个实例()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B]);
-        using var provider = files.CreateContext("source", "SampleB");
-        using var child = files.CreateContext("plugin", "SampleA", provider.Export("SampleB"));
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        using var provider = assemblies.CreateContext("source", "SampleB");
+        using var child = assemblies.CreateContext("plugin", "SampleA", provider.Export("SampleB"));
         provider.LoadContext.LoadFromAssemblyPath(Path.GetFullPath(Samples.B));
         Assert.Throws<FileLoadException>(() => child.Require("SampleB"));
     }
@@ -162,9 +162,9 @@ public sealed class AssemblyPlanTests : IDisposable
     [Fact]
     public void 并发首次解析共享库只取得提供方的一份实例()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B]);
-        using var source = files.CreateContext("source", "SampleB");
-        var plan = files.Plan("SampleA", source.Export("SampleB"));
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        using var source = assemblies.CreateContext("source", "SampleB");
+        var plan = assemblies.Plan("SampleA", source.Export("SampleB"));
         var children = Enumerable.Range(0, 16).Select(i => plan.CreateContext($"child:{i}")).ToArray();
         try
         {
@@ -183,9 +183,9 @@ public sealed class AssemblyPlanTests : IDisposable
     [Fact]
     public void 装载通知内另一个借用方能取得正在装入的同名实例()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B]);
-        using var provider = files.CreateContext("source", "SampleB");
-        var plan = files.Plan("SampleA", provider.Export("SampleB"));
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        using var provider = assemblies.CreateContext("source", "SampleB");
+        var plan = assemblies.Plan("SampleA", provider.Export("SampleB"));
         using var first = plan.CreateContext("first");
         using var second = plan.CreateContext("second");
         Assembly? nested = null;
@@ -248,10 +248,10 @@ public sealed class AssemblyPlanTests : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (AssemblyPlan, AssemblySource, WeakReference[]) ReleasePlugin()
     {
-        var files = Assemblies.FromFiles([Samples.A, Samples.B]);
-        using var provider = files.CreateContext("source", "SampleB");
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        using var provider = assemblies.CreateContext("source", "SampleB");
         var source = provider.Export("SampleB");
-        var plan = files.Plan("SampleA", source);
+        var plan = assemblies.Plan("SampleA", source);
         using var plugin = plan.CreateContext("plugin");
         return (plan, source, [new(provider.LoadContext, true), new(plugin.LoadContext, true),
             new(plugin.Require("SampleA")), new(plugin.Require("SampleB"))]);

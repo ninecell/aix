@@ -4,11 +4,15 @@ using Aix.Cmd;
 
 namespace Aix.Hosting.Booting;
 
+// 节点尚未启动、已停止或装载计划与当前程序集集合不匹配时，无法取得有效的节点计划。
+internal sealed class NodeNotReadyException() : InvalidOperationException("Node is not ready");
+
 // 管理节点各个入口程序集和内置服务的装载计划。
 internal sealed class NodeAssemblies
 {
     // 协调节点计划的读取、切换和清除，避免发布期间读到与进程程序集集合不匹配的计划。
     private static readonly Lock Gate = new();
+
     // 当前节点的装载计划，节点尚未启动或已停止时为 null。
     private static NodeAssemblies? _current;
 
@@ -21,7 +25,7 @@ internal sealed class NodeAssemblies
             lock (Gate)
             {
                 if (_current is null || _current._assemblies != Assemblies.Current)
-                    throw new UsageException("Node is not ready");
+                    throw new NodeNotReadyException();
                 return _current;
             }
         }
@@ -29,10 +33,14 @@ internal sealed class NodeAssemblies
 
     // 当前节点使用的 Aix.Hosting 程序集实例。
     private static readonly Assembly Hosting = typeof(NodeAssemblies).Assembly;
+
     // 内置服务所在的程序集简单名。
-    internal static readonly string HostingName = Hosting.GetName().Name ?? throw new Exception("Missing Hosting assembly name");
+    internal static readonly string HostingName =
+        Hosting.GetName().Name ?? throw new Exception("Missing Hosting assembly name");
+
     // 按程序集简单名索引的入口装载计划，不含内置服务。
     private readonly Dictionary<string, AssemblyPlan> _entries;
+
     // 内置服务共用的装载计划。
     private readonly AssemblyPlan _builtin;
 
@@ -45,7 +53,8 @@ internal sealed class NodeAssemblies
         lock (Gate)
         {
             if (_current is not null) throw new InvalidOperationException("Node already started");
-            if (_assemblies != Assemblies.Current) throw new InvalidOperationException("Node assemblies are out of date");
+            if (_assemblies != Assemblies.Current)
+                throw new InvalidOperationException("Node assemblies are out of date");
             _current = this;
         }
     }
@@ -54,7 +63,7 @@ internal sealed class NodeAssemblies
     // 说明：节点未启动或更新已过期时返回 false；装载计划或程序集校验失败会抛出异常。
     internal static bool TryPublish(ProcessAssemblies.Pending pending, IEnumerable<string> entries)
     {
-        var next = new NodeAssemblies(pending.Files, entries);
+        var next = new NodeAssemblies(pending.Assemblies, entries);
         lock (Gate)
         {
             if (_current is null || _current._assemblies != Assemblies.Current || !pending.TryPublish())
@@ -67,11 +76,14 @@ internal sealed class NodeAssemblies
     // 清除当前节点计划，在节点重新启动前拒绝查询和发布。
     internal static void Stop()
     {
-        lock (Gate) _current = null;
+        lock (Gate)
+        {
+            _current = null;
+        }
     }
 
     // 为内置服务和指定的入口程序集分别创建装载计划。
-    // 注意：仅被其他程序集引用并不会使一个库成为入口，不能直接执行其中的管理命令。
+    // 注意：仅被其他程序集引用的依赖库不会自动获得独立的入口计划。
     internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
         _assemblies = assemblies;
@@ -103,20 +115,6 @@ internal sealed class NodeAssemblies
         AssemblySource.FromLoaded(typeof(Logging.LoggerFactory).Assembly),
         AssemblySource.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
     ];
-
-    // 每次执行管理命令前，按节点的当前装载计划加载并返回命令所在的程序集。
-    // 说明：Aix.Hosting 中的命令复用已加载的程序集，context 为 null。
-    // 注意：其他命令必须来自节点选中的入口，执行结束后须释放返回的 context。
-    internal static Assembly LoadCommand(CommandInfo command, out AssemblyContext? context)
-    {
-        var node = Current;
-        context = null;
-        if (string.Equals(command.AsmName, HostingName, StringComparison.OrdinalIgnoreCase))
-            return Hosting;
-
-        context = node.Get(command.AsmName).CreateContext(command.Path);
-        return context.Require(command.AsmName);
-    }
 
     // 按程序集名返回非内置入口的装载计划，未选中该入口时抛出异常。
     internal AssemblyPlan Get(string name)

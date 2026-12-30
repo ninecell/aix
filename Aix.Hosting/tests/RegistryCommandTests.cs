@@ -113,6 +113,27 @@ public class RegistryCommandTests
         await Assert.ThrowsAsync<UsageException>(() => admin.Run(["--node=game"]));
     }
 
+    [Fact]
+    public async Task 管理命令已登记但节点未就绪_有效命令返回503_错误用法仍返回400()
+    {
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
+        using var registration = ProcessAssemblies.Register(assemblies);
+        using var commands = Cmd.Commands.Scan(assemblies);
+        var admin = new AdminConsole();
+
+        var unavailable = await Send("alc", "list");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.Status);
+        using var json = JsonDocument.Parse(unavailable.Body);
+        Assert.Equal("Node is not ready", json.RootElement.GetProperty("Error").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send("unknown-command")).Status);
+
+        Task<HttpResponse> Send(params string[] args) => admin.Admin(new HttpRequest
+        {
+            Method = "POST", Path = "/", RawUrl = "/", Headers = { ["Content-Type"] = "application/json" },
+            Body = JsonSerializer.SerializeToUtf8Bytes(args)
+        });
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("null")]

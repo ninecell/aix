@@ -15,7 +15,7 @@ public partial class AixTests
     public async Task 命令声明固定_入口被换成不含原命令类型的版本时仍释放环境()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
-        using var lifetime = ProcessAssemblies.Start(assemblies);
+        using var registration = ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
         var before = ContextIds();
         var dir = Directory.CreateTempSubdirectory("aix-changed-command-");
@@ -77,7 +77,7 @@ public partial class AixTests
     public async Task 切换进程集合后继续使用同一棵命令树()
     {
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var lifetime = ProcessAssemblies.Start(first);
+        using var registration = ProcessAssemblies.Register(first);
         using var tree = Commands.Scan(first);
         var command = Commands.GetInfo("BARE");
         Assert.NotNull(command);
@@ -131,7 +131,7 @@ public partial class AixTests
         Assert.Equal(Command.Error, (await Run("ctor-boom", "Run")).ExitCode);
         Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
         var first = Assemblies.FromFiles([]);
-        using var lifetime = ProcessAssemblies.Start(first);
+        using var registration = ProcessAssemblies.Register(first);
         var result = await Run("help");
         Assert.Equal(Command.Error, result.ExitCode);
         Assert.Contains("already initialized", result.Stderr);

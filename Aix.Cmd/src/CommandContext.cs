@@ -1,6 +1,17 @@
+using System.Reflection;
+using Aix.Alc;
 using Aix.Cmd.Runtime;
 
 namespace Aix.Cmd;
+
+// 命令程序集加载器，用于在执行命令前加载该命令所在的程序集，并按需解析其依赖。
+// 返回声明指定命令的程序集。
+// 说明：context 为本次执行结束后需要释放的加载上下文，无需释放时为 null。
+// 因为每个命令的运行环境不同，比如: aix xx 是在新创建的进程中执行 xx 命令
+// 而 aix admin xx 则是在已有进程的 AdminConsole 服务中执行命令
+// 所以使用的程序集环境也必然不同
+// 为了让命令能正确适配环境，需要调用者指定一个加载器
+internal delegate Assembly CommandLoader(CommandInfo command, out AssemblyContext? context);
 
 // 为一次命令执行提供原始参数、输出目标和命令程序集加载器。
 // 注意：每次执行都需要新的上下文，即使上次未找到命令也不能重用。
@@ -13,6 +24,7 @@ public class CommandContext
     }
 
     // 本次调用用于加载命令程序集的方法，取出后为 null。
+    // 默认是用 CommandRunner.Load，如果创建 Context 的时候提供了 Loader 则使用提供的
     private CommandLoader? _loader = CommandRunner.Load;
 
     internal CommandContext(string[] args, CommandLoader loader) : this(args)
