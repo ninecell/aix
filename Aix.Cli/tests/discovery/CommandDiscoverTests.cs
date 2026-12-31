@@ -188,6 +188,26 @@ public class CommandDiscoverTests
         Assert.Equal(build.Args, Assert.Single(CommandDiscover.Resolve(typeof(Builtin.Build), CommandTypes.Runtime)!.Actions).Args.ToArray());
     }
 
+    private sealed class VarArgs
+    {
+        [Action]
+        public int Run(int count, __arglist) => count;
+    }
+
+    [Fact]
+    public void 扫描_普通动作也拒绝可变参数()
+    {
+        var real = typeof(VarArgs);
+        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
+        var metadata = mlc.LoadFromAssemblyPath(TestAsm.Location).GetType(real.FullName!, true)!;
+        foreach (var type in new[] { real, metadata })
+        {
+            var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "varargs",
+                type == real ? CommandTypes.Runtime : Contracts(mlc)));
+            Assert.Equal($"{real.FullName}.Run: action must not use varargs", error.Message);
+        }
+    }
+
     private sealed class RawVarArgs
     {
         [Action(Default = true, Raw = true)]

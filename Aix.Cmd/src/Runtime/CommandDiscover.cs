@@ -27,9 +27,10 @@ internal static partial class CommandDiscover
     {
         var problems = new List<string>();
         var declarations = new Dictionary<string, CommandDeclaration>();
-        using (var types = assemblies.ScanCandidates<CommandAttribute>(problems))
+        using (var types = assemblies.InspectTypes())
         {
-            Collect(types, declarations, problems, new CommandTypes(types.Resolve));
+            var candidates = types.CandidateTypes<CommandAttribute>(problems);
+            Collect(candidates, declarations, problems, new CommandTypes(types.Resolve));
         }
 
         if (problems.Count > 0) throw new AlcException(problems);

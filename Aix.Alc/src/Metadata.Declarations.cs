@@ -1,62 +1,97 @@
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 
 namespace Aix.Alc;
 
 public sealed partial record Metadata
 {
-    // 记录标注类型和方法的特性，供声明查询排除无关程序集。附加模块无法在这里检查时为 null。
-    private readonly HashSet<AttributeKey>? _attributes;
+    // 各特性在本文件中标注的成员。索引随文件内容复用，不保留反射对象或扫描上下文。
+    private readonly Dictionary<AttributeKey, List<int>>? _attributes;
 
-    // 区分程序集自己定义和从外部引用的特性，避免把其他程序集自定义的同名特性当成目标。
+    // 区分本文件定义和外部引用的特性，避免将自定义的同名特性当成外部声明。
     private readonly record struct AttributeKey(HandleKind Target, string Namespace, string Name, bool Local);
 
-    // 判断程序集是否可能在指定位置声明了这个特性。最终仍由元数据上下文核对类型身份。
-    internal bool MayDeclareAttribute(Type attribute, HandleKind target, string? assemblyName)
+    // 限定本次查询要检查的成员。无法使用索引时检查全部成员，不把未知当作未命中。
+    internal readonly struct Declarations(List<int>? external, List<int>? local, bool all = false)
     {
-        if (_attributes is null || attribute.IsGenericType) return true;
-        var local = string.Equals(Identity.Name, assemblyName, StringComparison.OrdinalIgnoreCase);
-        // 嵌套类型的命名空间记录在外层类型上，只按内层类名筛选。
-        if (attribute.IsNested)
-            return _attributes.Any(key => key.Target == target && key.Name == attribute.Name && (!key.Local || local));
+        internal static readonly Declarations All = new(null, null, all: true);
+        internal bool Any => all || external is not null || local is not null;
 
-        var external = new AttributeKey(target, attribute.Namespace ?? "", attribute.Name, false);
-        return _attributes.Contains(external) || local && _attributes.Contains(external with { Local = true });
+        internal bool Contains(int token)
+        {
+            return all || external?.BinarySearch(token) >= 0 || local?.BinarySearch(token) >= 0;
+        }
     }
 
-    // 读取文件时记录特性标注的位置和类型名，不解析依赖，也不保留元数据读取器。
-    private static HashSet<AttributeKey>? ReadAttributes(MetadataReader reader)
+    // 根据特性名称和标注位置筛选声明，最终仍须在同一元数据上下文中核对类型身份。
+    internal Declarations FindDeclarations(Type attribute, HandleKind target, string? assemblyName)
+    {
+        if (_attributes is null || attribute.IsGenericType) return Declarations.All;
+        // 嵌套类型的命名空间由外层类型指定，元数据中内层类型通常只记录类名。
+        var key = new AttributeKey(target, attribute.IsNested ? "" : attribute.Namespace ?? "", attribute.Name, false);
+        _attributes.TryGetValue(key, out var external);
+        List<int>? local = null;
+        if (string.Equals(Identity.Name, assemblyName, StringComparison.OrdinalIgnoreCase))
+            _attributes.TryGetValue(key with { Local = true }, out local);
+        return new Declarations(external, local);
+    }
+
+    // 读取文件时记录每种特性对应的成员标识。同一构造函数只需解析一次。
+    // 注意：附加模块与主模块可能使用相同标识，这类程序集保留完整扫描。
+    private static Dictionary<AttributeKey, List<int>>? ReadAttributes(MetadataReader reader)
     {
         foreach (var file in reader.AssemblyFiles)
             if (reader.GetAssemblyFile(file).ContainsMetadata) return null;
 
-        HashSet<AttributeKey> result = [];
-        HashSet<(HandleKind, EntityHandle)> seen = [];
+        var constructors = new Dictionary<(HandleKind, EntityHandle), List<int>>();
+        var declarations = new Dictionary<AttributeKey, List<int>>();
         foreach (var handle in reader.CustomAttributes)
         {
-            var declaration = reader.GetCustomAttribute(handle);
-            var target = declaration.Parent.Kind;
-            if (target is not (HandleKind.TypeDefinition or HandleKind.MethodDefinition)) continue;
-            var constructor = declaration.Constructor;
-            if (!seen.Add((target, constructor))) continue;
-            EntityHandle owner = constructor.Kind switch
+            var attribute = reader.GetCustomAttribute(handle);
+            var member = attribute.Parent;
+            if (member.Kind is not (HandleKind.TypeDefinition or HandleKind.MethodDefinition)) continue;
+            var constructor = attribute.Constructor;
+            if (!constructors.TryGetValue((member.Kind, constructor), out var tokens))
             {
-                HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType(),
-                HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
-                _ => default
-            };
-            if (owner.Kind == HandleKind.TypeReference)
-            {
-                var type = reader.GetTypeReference((TypeReferenceHandle)owner);
-                result.Add(new AttributeKey(target, reader.GetString(type.Namespace), reader.GetString(type.Name), false));
+                var owner = AttributeType(reader, constructor);
+                // 泛型特性查询本身采用完整扫描，不应让它影响普通特性的候选范围。
+                if (owner.Kind == HandleKind.TypeSpecification) continue;
+                var key = AttributeName(reader, member.Kind, owner);
+                if (key is null) return null;
+                if (!declarations.TryGetValue(key.Value, out tokens)) declarations.Add(key.Value, tokens = []);
+                constructors.Add((member.Kind, constructor), tokens);
             }
-            else if (owner.Kind == HandleKind.TypeDefinition)
-            {
-                var type = reader.GetTypeDefinition((TypeDefinitionHandle)owner);
-                result.Add(new AttributeKey(target, reader.GetString(type.Namespace), reader.GetString(type.Name), true));
-            }
-            // 泛型特性不使用此索引，不能因为存在泛型特性就放宽其他特性的查找范围。
-            else if (owner.Kind != HandleKind.TypeSpecification) return null;
+            tokens.Add(MetadataTokens.GetToken(member));
         }
-        return result;
+
+        foreach (var tokens in declarations.Values) tokens.Sort();
+        return declarations;
+    }
+
+    // 通过构造函数找到特性类型，不加载它所在的程序集。
+    private static EntityHandle AttributeType(MetadataReader reader, EntityHandle constructor)
+    {
+        return constructor.Kind switch
+        {
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType(),
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
+            _ => default
+        };
+    }
+
+    // 读取索引需要的类型名，无法确定时不排除任何候选。
+    private static AttributeKey? AttributeName(MetadataReader reader, HandleKind target, EntityHandle owner)
+    {
+        if (owner.Kind == HandleKind.TypeReference)
+        {
+            var type = reader.GetTypeReference((TypeReferenceHandle)owner);
+            return new AttributeKey(target, reader.GetString(type.Namespace), reader.GetString(type.Name), false);
+        }
+        if (owner.Kind == HandleKind.TypeDefinition)
+        {
+            var type = reader.GetTypeDefinition((TypeDefinitionHandle)owner);
+            return new AttributeKey(target, reader.GetString(type.Namespace), reader.GetString(type.Name), true);
+        }
+        return null;
     }
 }

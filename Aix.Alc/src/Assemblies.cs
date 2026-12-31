@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Frozen;
-using System.Reflection.Metadata;
 using Aix.Utils;
 
 namespace Aix.Alc;
@@ -73,17 +72,6 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     internal TypeSnapshot InspectTypes()
     {
         return TypeScanner.Open(this);
-    }
-
-    // 扫描可能在类型上使用指定特性的程序集，供需要逐类型检查并汇总错误的调用方使用。
-    // 说明：筛选不要求特性所在的程序集已加载。未入选的文件仍可用于解析依赖。
-    internal TypeSnapshot ScanCandidates<T>(List<string> problems) where T : Attribute
-    {
-        var attribute = typeof(T);
-        var name = attribute.Assembly.GetName().Name;
-        var files = this.Where(m => m.MayDeclareAttribute(attribute, HandleKind.TypeDefinition, name))
-            .Select(m => m.Dll);
-        return ScanTypes(files, problems);
     }
 
     // 扫描集合中的所有程序集，返回它们声明的类型。

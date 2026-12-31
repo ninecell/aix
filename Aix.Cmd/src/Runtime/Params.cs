@@ -28,8 +28,6 @@ internal static class Params
 
         // 动作来自命令类声明的方法，因此存在声明类型。
         var action = $"{method.DeclaringType!.FullName}.{method.Name}";
-        if ((method.CallingConvention & CallingConventions.VarArgs) != 0)
-            throw new ContractException($"{action}: action must not use varargs");
         if (parameters.Length != 1)
             throw new ContractException($"{action}: an [Options] parameter must be the only action parameter");
         RejectCustomConstant(p, action, contracts);

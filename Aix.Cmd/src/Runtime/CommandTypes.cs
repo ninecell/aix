@@ -33,6 +33,16 @@ internal sealed class CommandTypes(Func<Type, Type>? resolve)
             StringComparison.OrdinalIgnoreCase) && type == Resolve(contract);
     }
 
+    // 为扫描和执行选择同一个公共构造函数，只接受一个 CommandContext 参数。
+    // 说明：可变参数构造函数也可能只有一个固定参数，不能只按参数列表匹配。
+    internal ConstructorInfo? Constructor(Type command)
+    {
+        // 命中后不再读取其他重载的签名，以免引入执行此命令不需要的依赖。
+        return command.GetConstructors().FirstOrDefault(c =>
+            (c.CallingConvention & CallingConventions.VarArgs) == 0 &&
+            c.GetParameters() is [var parameter] && Is<CommandContext>(parameter.ParameterType));
+    }
+
     // 读取命令、动作、选项或说明的唯一声明，未标注时返回 null，不执行特性构造函数。
     internal CustomAttributeData? Find<T>(MemberInfo member) where T : Attribute
     {

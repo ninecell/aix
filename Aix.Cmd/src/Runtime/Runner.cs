@@ -143,8 +143,8 @@ internal static partial class CommandRunner
     // 用本次调用的上下文创建命令实例。
     private static Command CreateInstance(Type type, CommandContext ctx)
     {
-        var ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance | BindingFlags.ExactBinding,
-            null, [typeof(CommandContext)], null) ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
+        var ctor = CommandTypes.Runtime.Constructor(type)
+                   ?? throw new MissingMethodException(type.FullName, ".ctor(Context)");
         return (Command)Unwrap(() => ctor.Invoke([ctx]));
     }
 

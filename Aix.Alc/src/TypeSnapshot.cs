@@ -1,13 +1,12 @@
 using System.Collections;
 using System.Reflection;
-using System.Reflection.Metadata;
 
 namespace Aix.Alc;
 
 // 一次类型扫描的结果，用于检查类型声明、判断继承关系和查找类型所在的文件。
 // 说明：扫描得到的 Type 只描述元数据，不能用来创建实例。
 // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
-public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
+public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
 {
     // 读取和解析类型声明所用的元数据上下文。
     private MetadataLoadContext? _context;
@@ -21,7 +20,7 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 首次需要按下标访问或遍历全部类型时才合并，按特性查询不需要这份数组。
     private Type[]? _items;
 
-    // 一个目标文件在当前快照中的类型范围。独立路径扫描没有预先读取的文件元数据。
+    // 一个扫描目标及其类型范围。独立路径扫描没有预先读取的文件元数据。
     internal sealed class Source(Metadata? file, Type[]? types = null)
     {
         internal Metadata? File { get; } = file;
@@ -72,11 +71,13 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     }
 
     // 多次查询复用同一批类型，只有未读取的目标文件才需要调用 GetTypes。
-    private ArraySegment<Type> ReadTypes(Source source)
+    private ArraySegment<Type> ReadTypes(Source source, List<string>? problems = null)
     {
         if (source.Types.Array is not null) return source.Types;
         // 独立路径扫描已在打开快照时读取类型，只有登记过文件内容的来源才支持延迟读取。
-        var loaded = _resolver.Load(Context, source.File!).GetTypes();
+        var file = source.File!;
+        var loaded = _resolver.ReadTypes(Context, file, file.Dll, problems);
+        if (loaded is null) return ArraySegment<Type>.Empty;
         source.Types = new ArraySegment<Type>(loaded);
         return source.Types;
     }
@@ -107,7 +108,10 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 注意：找不到对应的程序集或类型时抛出异常。
     public Type Resolve(Type type)
     {
-        return Context.LoadFromAssemblyName(type.Assembly.GetName()).GetType(type.FullName!, true)!;
+        lock (_gate)
+        {
+            return Context.LoadFromAssemblyName(type.Assembly.GetName()).GetType(type.FullName!, true)!;
+        }
     }
 
     // 从本次扫描结果中筛选符合条件的类型，按扫描顺序返回新数组。
@@ -116,57 +120,6 @@ public sealed class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     {
         ArgumentNullException.ThrowIfNull(predicate);
         return [.. this.Where(predicate)];
-    }
-
-    // 按特性筛选目标程序集，再读取其中声明的类型，不因之前的查询改变范围。
-    private IEnumerable<Type> Candidates(Type attribute, HandleKind target)
-    {
-        var assemblyName = attribute.Assembly.GetName().Name;
-        foreach (var source in Sources)
-        {
-            if (source.File is { } file && !file.MayDeclareAttribute(attribute, target, assemblyName)) continue;
-            ArraySegment<Type> types;
-            lock (_gate) types = ReadTypes(source);
-            foreach (var type in types) yield return type;
-        }
-    }
-
-    // 查找直接声明了指定特性的类型及其特性数据，不执行特性构造函数。
-    internal IReadOnlyList<(Type Type, CustomAttributeData Attribute)> TypesWithAttribute<T>() where T : Attribute
-    {
-        var attribute = Resolve<T>();
-        return Match(Candidates(attribute, HandleKind.TypeDefinition), attribute, typeof(T));
-    }
-
-    // 查找直接声明了指定特性的方法及其特性数据，不执行特性构造函数。
-    // 说明：保留非公开方法和实例方法，由调用方判断签名是否有效。
-    internal IReadOnlyList<(MethodInfo Method, CustomAttributeData Attribute)> MethodsWithAttribute<T>() where T : Attribute
-    {
-        const BindingFlags flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
-                                   BindingFlags.Static | BindingFlags.Instance;
-        var attribute = Resolve<T>();
-        var methods = Candidates(attribute, HandleKind.MethodDefinition).SelectMany(type => type.GetMethods(flags));
-        return Match(methods, attribute, typeof(T));
-    }
-
-    // 按元数据类型身份匹配特性。只返回命中的声明，避免未遍历完的查询保留整个程序集集合。
-    private static List<(T, CustomAttributeData)> Match<T>(IEnumerable<T> members, Type attribute, Type definition)
-        where T : MemberInfo
-    {
-        var matches = new List<(T, CustomAttributeData)>();
-        foreach (var member in members)
-        {
-            var found = false;
-            foreach (var data in member.GetCustomAttributesData())
-            {
-                if (data.AttributeType != attribute) continue;
-                if (found && definition.GetCustomAttribute<AttributeUsageAttribute>()?.AllowMultiple != true)
-                    throw new AmbiguousMatchException($"Duplicate {attribute.FullName} on {member.Name}");
-                matches.Add((member, data));
-                found = true;
-            }
-        }
-        return matches;
     }
 
     // 按扫描顺序遍历类型。

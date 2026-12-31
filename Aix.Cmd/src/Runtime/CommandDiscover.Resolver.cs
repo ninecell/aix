@@ -96,10 +96,7 @@ internal static partial class CommandDiscover
         if (!type.IsSubclassOf(contracts.Resolve(typeof(Command))))
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) does not inherit from Command");
-        var ok = type.GetConstructors().Any(c =>
-            c.GetParameters() is { Length: 1 } ps
-            && contracts.Is<CommandContext>(ps[0].ParameterType));
-        if (!ok)
+        if (contracts.Constructor(type) is null)
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) must have a public constructor taking a Context");
     }

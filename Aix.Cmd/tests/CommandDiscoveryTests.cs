@@ -181,6 +181,46 @@ public sealed class CommandDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void 已匹配命令构造函数后不解析无关重载的依赖()
+    {
+        var file = Sample("ExtraConstructor", module =>
+        {
+            var type = DefineCommand(module, "Valid", "valid");
+            // 此重载不参与命令执行，扫描集合中也不提供它的参数类型所在的 xunit.core。
+            var other = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(FactAttribute)]);
+            var il = other.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Call, typeof(Command).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single());
+            il.Emit(OpCodes.Ret);
+            DefineAction(type, "Run");
+            type.CreateType();
+        });
+        using var tree = Scan(file);
+        Assert.Equal("valid", Assert.Single(tree).Name);
+    }
+
+    [Fact]
+    public void 命令构造函数只有固定参数匹配但带有可变参数时拒绝登记()
+    {
+        var file = Sample("VarArgs", module =>
+        {
+            var type = module.DefineType("VarArgsCommand", TypeAttributes.Public, typeof(Command));
+            type.SetCustomAttribute(CommandMarker("varargs"));
+            var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.VarArgs, [typeof(CommandContext)]);
+            var il = ctor.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Call, typeof(Command).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single());
+            il.Emit(OpCodes.Ret);
+            DefineAction(type, "Run");
+            type.CreateType();
+        });
+        var error = Assert.Throws<AlcException>(() => Scan(file));
+        Assert.Contains("public constructor", Assert.Single(error.Problems));
+    }
+
+    [Fact]
     public void 同名选项特性不能把普通参数当成选项对象()
     {
         var file = Sample("WrongOptions", module =>
@@ -256,6 +296,38 @@ public sealed class CommandDiscoveryTests : IDisposable
         });
         using var tree = Scan(file);
         Assert.Empty(tree);
+    }
+
+    private sealed class GenericMarkerAttribute<T> : Attribute;
+
+    [Fact]
+    public void 泛型特性不会让无关程序集参与命令扫描()
+    {
+        var file = Sample("GenericMarker", module =>
+        {
+            var type = module.DefineType("Plain", TypeAttributes.Public);
+            type.SetCustomAttribute(new CustomAttributeBuilder(typeof(GenericMarkerAttribute<int>).GetConstructor(Type.EmptyTypes)!, []));
+            type.CreateType();
+        });
+        // 未提供泛型特性所在的测试程序集，命令发现不应尝试解析它。
+        using var tree = Scan(file);
+        Assert.Empty(tree);
+    }
+
+    [Fact]
+    public void 同一程序集的普通类缺少特性依赖不阻止命令发现()
+    {
+        var file = Sample("MixedDeclarations", module =>
+        {
+            var unrelated = module.DefineType("Plain", TypeAttributes.Public);
+            unrelated.SetCustomAttribute(new CustomAttributeBuilder(typeof(FactAttribute).GetConstructor(Type.EmptyTypes)!, []));
+            unrelated.CreateType();
+            var command = DefineCommand(module, "Valid", "valid");
+            DefineAction(command, "Run");
+            command.CreateType();
+        });
+        using var tree = Scan(file);
+        Assert.Equal("valid", Assert.Single(tree).Name);
     }
 
     [Fact]

@@ -36,8 +36,11 @@ internal static class Actions
             if (!Params.IsIntOrTaskInt(m.ReturnType, contracts))
                 throw new ContractException($"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
-            // GetParameters 只返回固定参数，需另查调用约定才能排除 string[] 后的 __arglist。
-            if (raw && ((m.CallingConvention & CallingConventions.VarArgs) != 0
+            // GetParameters 只返回固定参数，反射调用不支持另带 __arglist 的方法。
+            var varArgs = (m.CallingConvention & CallingConventions.VarArgs) != 0;
+            if (!raw && varArgs)
+                throw new ContractException($"{type.FullName}.{m.Name}: action must not use varargs");
+            if (raw && (varArgs
                         || m.GetParameters() is not [var parameter]
                         || parameter.ParameterType != contracts.Resolve(typeof(string)).MakeArrayType()))
                 throw new ContractException(

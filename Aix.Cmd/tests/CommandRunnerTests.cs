@@ -47,6 +47,23 @@ public class CommandRunnerTests : IDisposable
         public int Add(int count) => count;
     }
 
+    [Command("ctor", Parent = typeof(Player))]
+    private sealed class Overloaded : Command
+    {
+        public Overloaded(CommandContext ctx) : base(ctx) { }
+        public Overloaded(CommandContext ctx, __arglist) : base(ctx) => throw new InvalidOperationException();
+
+        [Action(Default = true)]
+        public int Run() => Ok;
+    }
+
+    [Fact]
+    public async Task 有可变参数重载时仍选择普通命令构造函数()
+    {
+        using var registration = ProcessAssemblies.Register(Source);
+        Assert.Equal(Command.Ok, await Commands.Get("admin").Execute(new CommandContext(["player", "ctor"])));
+    }
+
     // 测试命令与测试代码位于同一程序集，扫描测试输出目录即可发现这些命令。
     private static readonly Assemblies Source = Assemblies.Scan([AppContext.BaseDirectory]);
     private readonly CommandTree _root = Commands.Scan(Source);

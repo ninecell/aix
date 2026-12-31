@@ -89,6 +89,47 @@ public sealed class DeclarationTests : IDisposable
     }
 
     [Fact]
+    public void 同路径更新后只复用未变文件的声明索引_新旧查询互不影响()
+    {
+        var file = Path.Combine(_dir.FullName, "Plugin.dll");
+        WritePlugin(file, markFirst: true);
+        var first = Assemblies.FromFiles([file]);
+        using var old = first.InspectTypes();
+        var unchanged = first.Update([file]);
+        Assert.Same(first.Get("Plugin"), unchanged.Get("Plugin"));
+        File.Delete(file);
+        WritePlugin(file, markFirst: false);
+        var next = unchanged.Update([file]);
+        Assert.NotSame(first.Get("Plugin"), next.Get("Plugin"));
+        File.Delete(file);
+
+        // 两个文件的类型标识相同，只有各自文件内的标识与特性对应关系有效。
+        using var current = next.InspectTypes();
+        var after = Assert.Single(current.TypesWithAttribute<ObsoleteAttribute>()).Type;
+        var before = Assert.Single(old.TypesWithAttribute<ObsoleteAttribute>()).Type;
+        Assert.Equal("After", after.Name);
+        Assert.Equal("Before", before.Name);
+        Assert.NotEqual(before.MetadataToken, after.MetadataToken);
+        Assert.NotSame(old.Resolve<ObsoleteAttribute>(), current.Resolve<ObsoleteAttribute>());
+        old.Dispose();
+        Assert.Same(after, Assert.Single(current.TypesWithAttribute<ObsoleteAttribute>()).Type);
+    }
+
+    // 固定类型顺序，只改变特性所在的类型，便于发现错误复用的旧索引。
+    private static void WritePlugin(string path, bool markFirst)
+    {
+        var builder = new PersistedAssemblyBuilder(new AssemblyName("Plugin"), typeof(object).Assembly);
+        var module = builder.DefineDynamicModule("Plugin");
+        var before = module.DefineType("Before", TypeAttributes.Public);
+        var after = module.DefineType("After", TypeAttributes.Public);
+        var marked = markFirst ? before : after;
+        marked.SetCustomAttribute(new CustomAttributeBuilder(typeof(ObsoleteAttribute).GetConstructor(Type.EmptyTypes)!, []));
+        before.CreateType();
+        after.CreateType();
+        builder.Save(path);
+    }
+
+    [Fact]
     public void 删除文件后仍从快照中的原始内容查询()
     {
         var file = Path.Combine(_dir.FullName, "copy.dll");

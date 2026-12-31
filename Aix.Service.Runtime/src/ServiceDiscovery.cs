@@ -51,16 +51,20 @@ internal sealed class ServiceDiscovery
     // 校验指定程序集中的全部服务，将描述加入已选列表。
     internal void Include(string assemblyName)
     {
-        if (!_byAssembly.Remove(assemblyName, out var declarations)) return;
+        if (!_byAssembly.TryGetValue(assemblyName, out var declarations)) return;
+        // 整个程序集校验成功后再更新已选列表，失败时仍能按原声明重试。
+        var pending = new Dictionary<string, ServiceDescriptor>(declarations.Count, StringComparer.Ordinal);
         foreach (var (type, attr) in declarations)
         {
             var descriptor = ServiceDescriptor.Resolve(type, attr, _section);
             CheckShape(type, _service);
-            if (_selected.TryAdd(descriptor.Kind, descriptor)) continue;
-            var old = _selected[descriptor.Kind];
-            throw new Exception($"Duplicate service kind '{descriptor.Kind}': " +
-                                $"{old.AssemblyName}:{old.ClassName} and {Describe(type)}");
+            if (_selected.TryGetValue(descriptor.Kind, out var old) || pending.TryGetValue(descriptor.Kind, out old))
+                throw new Exception($"Duplicate service kind '{descriptor.Kind}': " +
+                                    $"{old.AssemblyName}:{old.ClassName} and {Describe(type)}");
+            pending.Add(descriptor.Kind, descriptor);
         }
+        foreach (var (kind, descriptor) in pending) _selected.Add(kind, descriptor);
+        _byAssembly.Remove(assemblyName);
     }
 
     // 校验扫描结果中的全部服务，返回按服务种类索引的描述表。

@@ -74,6 +74,20 @@ public sealed class NodeServicesTests : IDisposable
         Assert.Single(services.Selected);
     }
 
+    [Fact]
+    public void 同一程序集内的服务校验失败不留下部分登记_重试仍报告相同错误()
+    {
+        // 第二个声明的依赖名无效。校验失败时，第一个服务也不能进入已选清单。
+        var name = Module("Broken", [("one", []), ("two", ["bad dependency"])]);
+        var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
+        using var types = assemblies.InspectTypes();
+        var services = new ServiceDiscovery(types);
+        var first = Assert.Throws<Exception>(() => services.Include(name));
+        Assert.Contains("Invalid service dependency", first.Message);
+        Assert.Empty(services.Selected);
+        Assert.Equal(first.Message, Assert.Throws<Exception>(() => services.Include(name)).Message);
+    }
+
     // 生成不含服务和编排方法的依赖库，返回供服务字段引用的类型。
     private Type Library()
     {

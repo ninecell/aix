@@ -142,6 +142,26 @@ public sealed class BooterOrchestrationTests : IDisposable
     }
 
     [Fact]
+    public void 编排入口同类的普通方法缺少特性依赖不影响查找()
+    {
+        var path = Path.Combine(_dir.FullName, "Mixed.dll");
+        var builder = new PersistedAssemblyBuilder(new AssemblyName("Mixed"), typeof(object).Assembly);
+        var type = builder.DefineDynamicModule("Mixed").DefineType("Game.Boot", TypeAttributes.Public);
+        Define(type, "Start", "game", Shape.Valid);
+        var other = type.DefineMethod("Other", MethodAttributes.Public | MethodAttributes.Static, typeof(void), []);
+        other.SetCustomAttribute(new CustomAttributeBuilder(typeof(FactAttribute).GetConstructor(Type.EmptyTypes)!, []));
+        other.GetILGenerator().Emit(OpCodes.Ret);
+        type.CreateType();
+        builder.Save(path);
+        var assemblies = Assemblies.FromFiles([path, typeof(OrchestratorAttribute).Assembly.Location]);
+        using var types = assemblies.InspectTypes();
+        var entry = FindOrchestrator(types, "game");
+        Assert.Equal("Mixed", entry.AssemblyName);
+        Assert.NotEmpty(types);
+        Assert.Equal(entry, FindOrchestrator(types, "game"));
+    }
+
+    [Fact]
     public void 无匹配时指出节点类型_不回退到其他入口或未标注方法()
     {
         var file = Sample("Game.Boot", ("Game", "game", Shape.Unmarked), ("Login", "login", Shape.Valid));
