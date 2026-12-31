@@ -17,8 +17,9 @@ public sealed partial record AssemblyImage
         _bytes = bytes;
         Mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         Identity = definition.GetAssemblyNameInfo();
-        _attributes = ReadAttributes(reader);
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
+        Forwarders = ReadForwarders(reader, file);
+        _attributes = ReadAttributes(reader);
     }
 
     // 程序集文件在读取时的绝对路径。

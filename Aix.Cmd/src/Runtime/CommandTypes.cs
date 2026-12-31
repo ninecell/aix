@@ -22,15 +22,18 @@ internal sealed class CommandTypes(Func<Type, Type>? resolve)
         return type;
     }
 
-    // 按类型身份匹配契约。先排除其他库的同名类型，避免它们触发不必要的依赖解析。
+    // 按检查环境中的类型身份匹配契约。类型转发后实际定义程序集可能与运行时不同。
     internal bool Is<T>(Type type)
     {
         var contract = typeof(T);
         if (resolve is null) return type == contract;
         if (type.FullName != contract.FullName) return false;
-        if (_resolved.TryGetValue(contract, out var expected)) return type == expected;
-        return string.Equals(type.Assembly.GetName().Name, contract.Assembly.GetName().Name,
-            StringComparison.OrdinalIgnoreCase) && type == Resolve(contract);
+        // 旧命令库可能没有可选特性。实际声明的类型已由调用方读取，缺少它的依赖仍会报错。
+        try { return type == Resolve(contract); }
+        catch (TypeLoadException) when (contract == typeof(DescAttribute) || contract == typeof(OptionsAttribute))
+        {
+            return false;
+        }
     }
 
     // 为扫描和执行选择同一个公共构造函数，只接受一个 CommandContext 参数。

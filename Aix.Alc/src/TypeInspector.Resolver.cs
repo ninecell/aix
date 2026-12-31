@@ -12,6 +12,8 @@ public sealed partial class TypeInspector
             Defaults.FrameworkAssemblies().Where(path => AssemblyPlan.IsDefault(Path.GetFileNameWithoutExtension(path)))
                 .Distinct(Assemblies.PathsComparer)));
 
+        // 本次检查用到的默认程序集转发表。集合中的同名映像始终优先，不从磁盘重读。
+        private Dictionary<string, IReadOnlyDictionary<(string, string), string>?>? _frameworkForwarders;
         private Assemblies? _assemblies;
         private readonly Dictionary<AssemblyImage, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<Assembly, string> _paths = new(ReferenceEqualityComparer.Instance);
@@ -45,12 +47,44 @@ public sealed partial class TypeInspector
             {
                 ObjectDisposedException.ThrowIf(_assemblies is null, this);
                 if (_loaded.TryGetValue(image, out var assembly)) return assembly;
+                CheckForwarders(image, _assemblies);
                 // 元数据上下文接管流，后续解析类型时仍需读取。
                 assembly = context.LoadFromStream(image.OpenStream());
                 _paths.TryAdd(assembly, image.Dll);
                 _loaded.Add(image, assembly);
                 return assembly;
             }
+        }
+
+        // 拒绝同一类型的循环转发，避免 .NET 10 元数据解析递归耗尽调用栈。
+        // 说明：只跟踪同一顶层类型。两个程序集可以把不同类型转发给对方。
+        private void CheckForwarders(AssemblyImage image, Assemblies assemblies)
+        {
+            if (image.Forwarders is not { } forwarders) return;
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (type, destination) in forwarders)
+            {
+                visited.Clear();
+                visited.Add(image.Identity.Name);
+                var next = destination;
+                while (true)
+                {
+                    if (!visited.Add(next))
+                        throw new BadImageFormatException($"Circular type forwarder: {type.Name} in {image.Dll}");
+                    var targets = assemblies.Get(next) is { } found ? found.Forwarders : FrameworkForwarders(next);
+                    if (targets is null || !targets.TryGetValue(type, out next)) break;
+                }
+            }
+        }
+
+        // 查找集合之外的默认程序集转发表。例如 System 可能将类型转回集合中的同名兼容库。
+        private IReadOnlyDictionary<(string, string), string>? FrameworkForwarders(string name)
+        {
+            if (!AssemblyPlan.IsDefault(name) || Defaults.FrameworkFile(name) is not { } file) return null;
+            _frameworkForwarders ??= new(StringComparer.OrdinalIgnoreCase);
+            if (!_frameworkForwarders.TryGetValue(name, out var table))
+                _frameworkForwarders.Add(name, table = AssemblyImage.ReadForwarders(file));
+            return table;
         }
 
         // 查找本次查询实际解析过的程序集。其他检查器中的同名程序集不匹配。
@@ -69,6 +103,7 @@ public sealed partial class TypeInspector
             lock (_loaded)
             {
                 _assemblies = null;
+                _frameworkForwarders = null;
                 _loaded.Clear();
                 _paths.Clear();
             }
