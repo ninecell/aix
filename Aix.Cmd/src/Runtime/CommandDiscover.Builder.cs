@@ -36,7 +36,8 @@ internal static partial class CommandDiscover
                 continue;
             }
 
-            if (!commands.TryGetValue(parentType, out var parent))
+            if (!commands.TryGetValue(parentType, out var parent) ||
+                node.ParentAssembly is { } assembly && !string.Equals(assembly, parent.AsmName, StringComparison.OrdinalIgnoreCase))
                 throw new Exception(
                     $"command '{node.Name}' ({node.Classname}): parent type '{parentType}' is not a scanned command");
             if (node.AsmName != parent.AsmName && !parent.Extensible)

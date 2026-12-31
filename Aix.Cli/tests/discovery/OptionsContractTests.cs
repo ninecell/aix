@@ -42,7 +42,7 @@ public class OptionsContractTests
     {
         var type = typeof(Signatures);
         var method = Assert.Single(type.GetMethods(), m => m.Name == name);
-        var error = Assert.Throws<ContractException>(() => Params.Resolve(type, method));
+        var error = Assert.Throws<ContractException>(() => Params.Resolve(type, method, CommandTypes.Runtime));
         Assert.StartsWith($"{type.FullName}.{name}:", error.Message);
         Assert.Contains(reason, error.Message);
     }
@@ -55,7 +55,7 @@ public class OptionsContractTests
     [Fact]
     public void 发现_Raw不接受选项对象替代原样尾参()
     {
-        var error = Assert.Throws<ContractException>(() => Actions.Resolve(typeof(RawOptions), "raw"));
+        var error = Assert.Throws<ContractException>(() => Actions.Resolve(typeof(RawOptions), "raw", CommandTypes.Runtime));
         Assert.Contains("string[]", error.Message);
     }
 }

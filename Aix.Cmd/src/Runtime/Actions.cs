@@ -6,15 +6,12 @@ namespace Aix.Cmd.Runtime;
 internal static class Actions
 {
     // 读取命令类直接声明的公共实例动作，按方法名排序并返回动作说明。
-    internal static List<ActionInfo> Resolve(Type type, string name)
+    internal static List<ActionInfo> Resolve(Type type, string name, CommandTypes contracts)
     {
-        // ActionAttribute 具有固定的类型全名，可用于跨加载上下文匹配。
-        var actionFullname = typeof(ActionAttribute).FullName!;
         var actions = new List<ActionInfo>();
         foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            var attr = m.GetCustomAttributesData()
-                .FirstOrDefault(a => a.AttributeType.FullName == actionFullname);
+            var attr = contracts.Find<ActionAttribute>(m);
             if (attr is null) continue;
 
             var desc = (string?)attr.ConstructorArguments[0].Value ?? "";
@@ -36,16 +33,17 @@ internal static class Actions
             if (m.IsGenericMethodDefinition)
                 throw new ContractException($"{type.FullName}.{m.Name}: action must be a non-generic method");
 
-            if (!Params.IsIntOrTaskInt(m.ReturnType))
+            if (!Params.IsIntOrTaskInt(m.ReturnType, contracts))
                 throw new ContractException($"{type.FullName}.{m.Name}: action must return int or Task<int>");
 
             // GetParameters 只返回固定参数，需另查调用约定才能排除 string[] 后的 __arglist。
             if (raw && ((m.CallingConvention & CallingConventions.VarArgs) != 0
-                        || m.GetParameters() is not [{ ParameterType.FullName: "System.String[]" }]))
+                        || m.GetParameters() is not [var parameter]
+                        || parameter.ParameterType != contracts.Resolve(typeof(string)).MakeArrayType()))
                 throw new ContractException(
                     $"{type.FullName}.{m.Name}: raw action must take only one string[] parameter");
 
-            actions.Add(new ActionInfo(m.Name, desc, raw ? [] : Params.Resolve(type, m))
+            actions.Add(new ActionInfo(m.Name, desc, raw ? [] : Params.Resolve(type, m, contracts))
                 { Default = def, Raw = raw });
         }
 

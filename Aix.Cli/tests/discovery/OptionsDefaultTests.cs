@@ -39,15 +39,16 @@ public class OptionsDefaultTests
                 .Append(type.Assembly.Location).Append(typeof(OptionsAttribute).Assembly.Location))) : null;
         if (mlc is not null) type = mlc.LoadFromAssemblyPath(type.Assembly.Location).GetType(type.FullName!, true)!;
 
+        var contracts = mlc is null ? CommandTypes.Runtime : CommandDiscoverTests.Contracts(mlc);
         foreach (var (method, param) in new[] { (nameof(Signatures.OnConstructor), "count"), (nameof(Signatures.OnAction), "options") })
         {
             var m = type.GetMethod(method)!;
-            var error = Assert.Throws<ContractException>(() => Params.OptionsConstructor(m));
+            var error = Assert.Throws<ContractException>(() => Params.OptionsConstructor(m, contracts));
             Assert.Contains($"parameter '{param}' must not use a custom constant default", error.Message);
-            Assert.Equal(error.Message, Assert.Throws<ContractException>(() => Params.Resolve(type, m)).Message);
+            Assert.Equal(error.Message, Assert.Throws<ContractException>(() => Params.Resolve(type, m, contracts)).Message);
         }
 
-        var args = Params.Resolve(type, type.GetMethod(nameof(Signatures.OrdinaryDefaults))!);
+        var args = Params.Resolve(type, type.GetMethod(nameof(Signatures.OrdinaryDefaults))!, contracts);
         Assert.Collection(args,
             count => Assert.Equal(new ArgInfo("count", "", "int", true, ""), count),
             limit => Assert.Equal(new ArgInfo("limit", "", "int", false, "7"), limit));

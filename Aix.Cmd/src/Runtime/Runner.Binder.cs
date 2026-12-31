@@ -10,7 +10,7 @@ internal static partial class CommandRunner
         IEnumerable<string> tail)
     {
         var options = ParseOptions(cmd, tail);
-        var ctor = Params.OptionsConstructor(method);
+        var ctor = Params.OptionsConstructor(method, CommandTypes.Runtime);
         var parameters = ctor is null ? method.GetParameters() : ctor.GetParameters();
         var values = BindParameters(cmd, action, parameters, options);
 

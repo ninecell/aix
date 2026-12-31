@@ -3,11 +3,12 @@
 namespace Aix.Cmd.Runtime;
 
 // 保存从单个类型读出的命令和动作，供扫描结束后按父子关系构建命令树。
-// 说明：用类全名表示父命令，不保留类型对象或构建命令树时的临时状态。
+// 说明：只保留程序集名和类全名，释放扫描快照后仍能核对父子关系。
 internal sealed record CommandDeclaration(string Name, string Classname, string Desc, IReadOnlyList<ActionInfo> Actions)
 {
-    // 父命令的类全名，根命令为 null。
+    // 父命令的类全名和所在程序集，防止同名的非命令类型指向其他程序集的命令。
     internal string? ParentType { get; init; }
+    internal string? ParentAssembly { get; init; }
     // 声明该命令的程序集简单名称。
     internal string AsmName { get; init; } = "";
     // 是否允许其他程序集为此命令添加直接子命令。
@@ -26,9 +27,9 @@ internal static partial class CommandDiscover
     {
         var problems = new List<string>();
         var declarations = new Dictionary<string, CommandDeclaration>();
-        using (var types = assemblies.ScanTypes(null, problems))
+        using (var types = assemblies.ScanCandidates<CommandAttribute>(problems))
         {
-            Collect(types, declarations, problems);
+            Collect(types, declarations, problems, new CommandTypes(types.Resolve));
         }
 
         if (problems.Count > 0) throw new AlcException(problems);
@@ -39,21 +40,21 @@ internal static partial class CommandDiscover
     // 按类全名收集命令声明，并记录各类型的扫描错误。
     // 说明：父子命令可能分属不同程序集，须等所有类型检查完毕后再构建命令树。
     internal static void Collect(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands,
-        List<string> problems)
+        List<string> problems, CommandTypes contracts)
     {
         foreach (var type in types)
         {
             CommandDeclaration? found;
             try
             {
-                found = Resolve(type);
+                found = Resolve(type, contracts);
             }
             catch (ContractException e)
             {
                 problems.Add(e.Message);
                 continue;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
                 // 读取基类或特性时才可能发现依赖缺失，提示中需保留类型名和程序集名。
                 problems.Add(

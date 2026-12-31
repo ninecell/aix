@@ -50,22 +50,26 @@ public class CommandDiscoverTests
         return [.. pool.Values];
     }
 
+    // 让原生元数据上下文和实际命令扫描使用相同的契约类型匹配规则。
+    internal static CommandTypes Contracts(MetadataLoadContext context) =>
+        new(type => context.LoadFromAssemblyName(type.Assembly.GetName()).GetType(type.FullName!, true)!);
+
     // 只读指定程序集的元数据，返回命令声明和扫描问题。
     // 说明：返回的声明不持有类型对象，关闭元数据上下文后仍可使用。
     private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) ScanMetadata(
         string? path = null)
     {
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
-        return Collect(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes());
+        return Collect(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes(), Contracts(mlc));
     }
 
     // 收集给定类型中的命令声明和扫描错误。
     private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Collect(
-        IEnumerable<Type> types)
+        IEnumerable<Type> types, CommandTypes contracts)
     {
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
-        CommandDiscover.Collect(types, commands, problems);
+        CommandDiscover.Collect(types, commands, problems, contracts);
         return (commands, problems);
     }
 
@@ -181,7 +185,7 @@ public class CommandDiscoverTests
         Assert.True(build.Default);
         Assert.False(build.Raw);
         Assert.Equal(["configuration", "noRestore", "property", "target"], build.Args.Select(a => a.Name));
-        Assert.Equal(build.Args, Assert.Single(CommandDiscover.Resolve(typeof(Builtin.Build))!.Actions).Args.ToArray());
+        Assert.Equal(build.Args, Assert.Single(CommandDiscover.Resolve(typeof(Builtin.Build), CommandTypes.Runtime)!.Actions).Args.ToArray());
     }
 
     private sealed class RawVarArgs
@@ -201,7 +205,8 @@ public class CommandDiscoverTests
         var metadata = mlc.LoadFromAssemblyPath(TestAsm.Location).GetType(real.FullName!, true)!;
         foreach (var type in new[] { real, metadata })
         {
-            var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo"));
+            var error = Assert.Throws<ContractException>(() => Actions.Resolve(type, "raw-demo",
+                type == real ? CommandTypes.Runtime : Contracts(mlc)));
             Assert.Equal($"{real.FullName}.Run: raw action must take only one string[] parameter", error.Message);
         }
     }
@@ -374,7 +379,7 @@ public class CommandDiscoverTests
     // 比较同一程序集的运行时类型与元数据扫描结果，包括错误、命令名称和树中各项说明。
     private static void AssertSameScan(Assembly assembly)
     {
-        var (realCommands, realProblems) = Collect(assembly.GetTypes());
+        var (realCommands, realProblems) = Collect(assembly.GetTypes(), CommandTypes.Runtime);
         var (metaCommands, metaProblems) = ScanMetadata(assembly.Location);
 
         Assert.Equal(metaProblems.OrderBy(p => p, StringComparer.Ordinal),
@@ -393,7 +398,7 @@ public class CommandDiscoverTests
         var commands = new Dictionary<string, CommandDeclaration> { [first.Classname] = first };
         var problems = new List<string>();
 
-        CommandDiscover.Collect([typeof(Fixtures.CmdFull)], commands, problems);
+        CommandDiscover.Collect([typeof(Fixtures.CmdFull)], commands, problems, CommandTypes.Runtime);
 
         var problem = Assert.Single(problems);
         Assert.Equal(
@@ -416,7 +421,7 @@ public class CommandDiscoverTests
         var dependency = assembly.GetReferencedAssemblies().Single(a => a.Name == "Aix.Cmd");
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool("Aix.Cmd.dll")));
         var missing = Assert.Throws<FileNotFoundException>(() => mlc.LoadFromAssemblyName(dependency));
-        var (commands, problems) = Collect(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes());
+        var (commands, problems) = Collect(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes(), Contracts(mlc));
         Assert.Empty(commands);
 
         // 读取特性或基类时都可能需要 Aix.Cmd，包括未标记特性的派生上下文。
@@ -447,18 +452,18 @@ public class CommandDiscoverTests
     public void 解析_违反契约的命令抛ContractException_句子与扫描记下的同一条()
     {
         // 单独解析类型时抛出的错误与批量扫描记录的问题应使用同一条消息。
-        WithBrokenAssembly(AssertContracts);
+        WithBrokenAssembly(assembly => AssertContracts(assembly, CommandTypes.Runtime));
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
-        AssertContracts(mlc.LoadFromAssemblyPath(BrokenSample.DllPath));
+        AssertContracts(mlc.LoadFromAssemblyPath(BrokenSample.DllPath), Contracts(mlc));
     }
 
     // 逐个解析无效样例，按类全名核对命令声明错误。
-    private static void AssertContracts(Assembly assembly)
+    private static void AssertContracts(Assembly assembly, CommandTypes contracts)
     {
         foreach (var (name, problem) in BrokenSample.Contracts)
         {
             var type = assembly.GetType(name, true)!;
-            var e = Assert.Throws<ContractException>(() => CommandDiscover.Resolve(type));
+            var e = Assert.Throws<ContractException>(() => CommandDiscover.Resolve(type, contracts));
             Assert.Equal(problem, e.Message);
         }
     }

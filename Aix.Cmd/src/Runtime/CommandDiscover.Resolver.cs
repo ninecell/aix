@@ -6,17 +6,13 @@ namespace Aix.Cmd.Runtime;
 internal static partial class CommandDiscover
 {
     // 读取并检查指定类型的命令声明，不是命令时返回 null。
-    // 说明：扫描的是程序集中的类定义，可用类全名标识命令，无需保留类型对象。
-    public static CommandDeclaration? Resolve(Type type)
+    // 说明：特性、基类和方法签名均在同一个反射上下文中检查，不能只按类型全名判断。
+    internal static CommandDeclaration? Resolve(Type type, CommandTypes contracts)
     {
         // 即使程序集不是由 C# 编译器生成，也只接受类上的命令声明。
         if (!type.IsClass) return null;
 
-        // 只读元数据中的类型与运行时类型不能直接比较，因此按特性的全名匹配。
-        var cmd = type.GetCustomAttributesData()
-            .FirstOrDefault(a =>
-                a.AttributeType.FullName == typeof(CommandAttribute).FullName
-            );
+        var cmd = contracts.Find<CommandAttribute>(type);
         if (cmd is null) return null;
 
         // 命令名是必填的构造参数；元数据只记录显式指定的命名参数，其余沿用特性的默认值。
@@ -41,14 +37,16 @@ internal static partial class CommandDiscover
         if (name.Any(char.IsWhiteSpace))
             throw new ContractException($"command name '{name}' ({type.FullName}) must not contain whitespace");
 
-        var actions = Actions.Resolve(type, name);
+        var actions = Actions.Resolve(type, name, contracts);
 
         // 仅用于分组的命令不会被实例化，因此可以是静态类。
-        if (actions.Count > 0) ValidateContract(type, name);
+        if (actions.Count > 0) ValidateContract(type, name, contracts);
 
+        var parent = Parent(type, cmd, contracts);
         return new CommandDeclaration(name, type.FullName!, desc, actions)
         {
-            ParentType = ParentName(type, cmd),
+            ParentType = parent?.FullName,
+            ParentAssembly = parent?.Assembly.GetName().Name,
             AsmName = type.Assembly.GetName().Name ?? "",
             Extensible = extensible,
             ForwardChildren = cmd.NamedArguments.Any(a =>
@@ -56,27 +54,26 @@ internal static partial class CommandDiscover
         };
     }
 
-    // 确定父命令的类全名，根命令返回 null。
+    // 确定父命令的声明类型，根命令返回 null。
     // 注意：同时指定 Parent 和嵌套关系时，Parent 必须指向最近的外层命令。
-    private static string? ParentName(Type type, CustomAttributeData cmd)
+    private static Type? Parent(Type type, CustomAttributeData cmd, CommandTypes contracts)
     {
-        string? parented = null;
+        Type? parented = null;
         foreach (var arg in cmd.NamedArguments)
             if (arg is { MemberName: "Parent", TypedValue.Value: Type t })
-                parented = t.FullName;
+                parented = t;
 
         // 普通外层类只用于组织代码，不参与命令的父子关系。
         var declaring = type.DeclaringType;
         while (declaring is not null)
         {
-            var nested = declaring.GetCustomAttributesData()
-                .Any(a => a.AttributeType.FullName == typeof(CommandAttribute).FullName);
-            if (nested)
+            // 外层命令会单独校验，这里只判断归属，避免每个子命令重复报告父命令的错误。
+            if (declaring.GetCustomAttributesData().Any(a => contracts.Is<CommandAttribute>(a.AttributeType)))
             {
-                if (parented is not null && parented != declaring.FullName)
+                if (parented is not null && parented != declaring)
                     throw new ContractException(
-                        $"{type.FullName}: nested in '{declaring.FullName}' but Parent points to '{parented}'");
-                return parented ?? declaring.FullName;
+                        $"{type.FullName}: nested in '{declaring.FullName}' but Parent points to '{parented.FullName}'");
+                return declaring;
             }
 
             declaring = declaring.DeclaringType;
@@ -87,7 +84,7 @@ internal static partial class CommandDiscover
 
     // 检查带动作的命令类能否用命令上下文创建实例。
     // 说明：类必须继承 Command，并提供仅接收一个 CommandContext 参数的公共构造函数。
-    private static void ValidateContract(Type type, string name)
+    private static void ValidateContract(Type type, string name, CommandTypes contracts)
     {
         if (type.IsAbstract)
             throw new ContractException(
@@ -96,24 +93,14 @@ internal static partial class CommandDiscover
         if (type.ContainsGenericParameters)
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) is an open generic type and cannot run actions");
-        if (!InheritsCommand(type))
+        if (!type.IsSubclassOf(contracts.Resolve(typeof(Command))))
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) does not inherit from Command");
         var ok = type.GetConstructors().Any(c =>
             c.GetParameters() is { Length: 1 } ps
-            && ps[0].ParameterType.FullName == typeof(CommandContext).FullName);
+            && contracts.Is<CommandContext>(ps[0].ParameterType));
         if (!ok)
             throw new ContractException(
                 $"command '{name}' ({type.FullName}) must have a public constructor taking a Context");
-    }
-
-    // 判断类型是否直接或间接继承 Command。
-    // 说明：按基类全名比较，兼容只读元数据和运行时类型。
-    private static bool InheritsCommand(Type type)
-    {
-        for (var t = type.BaseType; t is not null; t = t.BaseType)
-            if (t.FullName == typeof(Command).FullName)
-                return true;
-        return false;
     }
 }

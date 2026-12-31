@@ -25,10 +25,10 @@ public class OptionNameTests
     {
         var type = typeof(Signatures);
 
-        var onRecord = Params.Resolve(type, type.GetMethod(nameof(Signatures.OnRecord))!);
+        var onRecord = Params.Resolve(type, type.GetMethod(nameof(Signatures.OnRecord))!, CommandTypes.Runtime);
         Assert.Equal(["end", "start"], onRecord.Select(a => a.Name));
 
-        var flat = Params.Resolve(type, type.GetMethod(nameof(Signatures.Flat))!);
+        var flat = Params.Resolve(type, type.GetMethod(nameof(Signatures.Flat))!, CommandTypes.Runtime);
         Assert.Equal(["count", "note"], flat.Select(a => a.Name));
     }
 
@@ -44,7 +44,7 @@ public class OptionNameTests
         method.DefineParameter(1, ParameterAttributes.None, "");
         var type = builder.CreateType()!;
 
-        var error = Assert.Throws<ContractException>(() => Params.Resolve(type, type.GetMethod("Act")!));
+        var error = Assert.Throws<ContractException>(() => Params.Resolve(type, type.GetMethod("Act")!, CommandTypes.Runtime));
         Assert.Equal("Sample.Act: action parameter #1 must be named", error.Message);
     }
 }
