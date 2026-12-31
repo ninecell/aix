@@ -15,6 +15,20 @@ namespace Aix.Hosting.Tests;
 public class RegistryCommandTests
 {
     [Fact]
+    public void 环境详情区分计划与实际加载_查询不触发装载()
+    {
+        var export = AssemblyExport.FromDefault(typeof(RegistryCommandTests).Assembly);
+        using var context = AssemblyPlan.FromFiles([], export).CreateContext("inspect");
+        using var output = new StringWriter();
+        var command = new AlcCommand(new CommandContext([]) { Output = output });
+        Assert.Equal(Command.Ok, command.Show([context.Id.ToString()]));
+        Assert.Contains("assemblies=0", output.ToString());
+        Assert.Contains("planned Aix.Hosting.Tests ", output.ToString());
+        Assert.Contains($"shared from={ContextRegistry.DefaultId}", output.ToString());
+        Assert.Empty(context.Snapshot().Assemblies);
+    }
+
+    [Fact]
     public void 查询默认上下文_按编号查看程序集_按名称只显示匹配项()
     {
         var context = Assert.Single(ContextRegistry.List(), c => c.Id == ContextRegistry.DefaultId);

@@ -27,6 +27,8 @@ public sealed class AssemblyContext : IDisposable
     private AssemblyPlan? _plan;
     // 是否允许对外导出程序集和按编号借用本环境。
     private bool _allowSharing;
+    // 受限环境只接受同一范围的借用，直到整个范围公开。
+    private readonly SharingScope? _scope;
     // 尚未结束的访问次数，包括正在解析的依赖。
     private int _accesses;
     // 是否已请求释放环境。仅停止新访问时，即使已有借用全部归还也不发起卸载。
@@ -35,15 +37,16 @@ public sealed class AssemblyContext : IDisposable
     private string? _unloadFailure;
 
     // 按给定计划创建加载器，借用计划中指定的共享环境。
-    internal AssemblyContext(ContextInfo info, AssemblyPlan plan, bool allowSharing)
+    internal AssemblyContext(ContextInfo info, AssemblyPlan plan, bool allowSharing, SharingScope? scope)
     {
+        _scope = scope;
         _allowSharing = allowSharing;
         Info = info with { SharedIds = Array.AsReadOnly(plan.Sources.ToArray()) };
         _plan = plan;
         try
         {
             // 一个环境可能提供多个程序集，借用一次就能保证它在使用期间不会卸载。
-            foreach (var id in Info.SharedIds) _sources.Add(id, ContextRegistry.Acquire(id));
+            foreach (var id in Info.SharedIds) _sources.Add(id, ContextRegistry.Acquire(id, scope));
             _loader = new Loader(this, $"{info.Name}#{info.Id}");
             _loader.Unloading += OnUnloading;
         }
@@ -98,10 +101,13 @@ public sealed class AssemblyContext : IDisposable
     /// <param name="name">程序集简单名，不带目录和 .dll 后缀。</param>
     /// <returns>可传给 Plan 或 CreateContext 的导出描述，不是已加载的程序集。</returns>
     /// <remarks>不触发装载，也不转借从其他环境取得的程序集。</remarks>
-    public AssemblyExport Export(string name)
+    public AssemblyExport Export(string name) => Export(name, null);
+
+    // 检查提供方的共享权限，禁止通过其他范围导出未公开的程序集。
+    internal AssemblyExport Export(string name, SharingScope? scope)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        using var access = Acquire(shared: true);
+        using var access = Acquire(shared: true, scope);
         return new AssemblyExport(Id, _plan!.Owned(name));
     }
 
@@ -161,26 +167,32 @@ public sealed class AssemblyContext : IDisposable
     }
 
     // 为状态查询和卸载历史生成诊断快照，不保留加载器或程序集实例的引用。
-    internal ContextInfo Snapshot()
+    internal ContextInfo Snapshot(bool includePlan = false)
     {
         var loader = _loader;
         var owned = loader?.Assemblies.Select(a => ContextRegistry.Describe(a, loader)).ToList() ?? [];
         lock (_gate)
         {
             owned.AddRange(_bindings.Values);
-            return Info with { ActiveAccesses = _accesses, Assemblies = owned.AsReadOnly() };
+            return Info with
+            {
+                ActiveAccesses = _accesses,
+                AllowsSharing = Info.State == ContextState.Active && (_allowSharing || _scope?.Allows(null) == true),
+                Assemblies = owned.AsReadOnly(),
+                Planned = includePlan && _plan is not null ? _plan.Describe(Id) : []
+            };
         }
     }
 
     // 取得访问凭证，在归还凭证前推迟卸载。
     // 说明：对外导出或借用时传入 shared: true，另外检查本环境是否允许共享。
-    internal ContextAccess Acquire(bool shared = false)
+    internal ContextAccess Acquire(bool shared = false, SharingScope? scope = null)
     {
         lock (_gate)
         {
             if (Info.State != ContextState.Active)
                 throw new ObjectDisposedException(nameof(AssemblyContext));
-            if (shared && !_allowSharing)
+            if (shared && !_allowSharing && _scope?.Allows(scope) != true)
                 throw new FileLoadException($"Context does not allow sharing: {Id}");
             _accesses++;
             return new ContextAccess(this);
@@ -281,6 +293,7 @@ public sealed class AssemblyContext : IDisposable
         {
             if (Info.State != ContextState.Active)
                 throw new InvalidOperationException($"Context not active: {Id}");
+            if (_scope is not null) throw new InvalidOperationException("Publish the sharing scope instead");
             _allowSharing = true;
         }
     }

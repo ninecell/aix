@@ -37,6 +37,8 @@ internal sealed class AlcCommand(CommandContext ctx) : Command(ctx)
         WriteLine(RegistryDisplay.Context(context, version));
         foreach (var assembly in context.Assemblies)
             WriteLine(RegistryDisplay.Assembly(context, assembly));
+        foreach (var planned in context.Planned)
+            WriteLine($"  planned {RegistryDisplay.Assembly(context, planned).TrimStart()}");
         return Ok;
     }
 }
@@ -97,6 +99,8 @@ internal static class RegistryDisplay
                $"collectible={context.IsCollectible} accesses={context.ActiveAccesses} " +
                $"assemblies={context.Assemblies.Count}" +
                (context.SharedIds.Count == 0 ? "" : $" shared={string.Join(',', context.SharedIds)}") +
+               (context.IsCollectible && context.State == ContextState.Active && !context.AllowsSharing
+                   ? " sharing=restricted" : "") +
                (version?.ReplacesId is { } id ? $" replaces={id}" : "") +
                (context.UnloadError is { } error ? $" unloadError={error}" : "");
     }

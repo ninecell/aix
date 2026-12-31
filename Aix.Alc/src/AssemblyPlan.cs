@@ -108,6 +108,17 @@ public sealed partial class AssemblyPlan
             throw new FileLoadException($"Assembly mismatch: '{request}' resolved to '{actual}'");
     }
 
+    // 提取计划内的私有映像和共享导出信息，不触发实际装载或借用。
+    internal IReadOnlyList<AssemblyInfo> Describe(long owner)
+    {
+        var items = new List<AssemblyInfo>(_private.Count + _shared.Count);
+        foreach (var (name, image) in _private)
+            items.Add(new AssemblyInfo(name, image.Identity.Version?.ToString() ?? "", image.Mvid, owner));
+        foreach (var (name, export) in _shared)
+            items.Add(new AssemblyInfo(name, export.Name.Version?.ToString() ?? "", export.Mvid, export.ContextId));
+        return items.AsReadOnly();
+    }
+
     // 列出本计划要借用的环境编号，不含无需借用的默认环境。
     internal IEnumerable<long> Sources => _shared.Values.Select(export => export.ContextId)
         .Where(id => id != ContextRegistry.DefaultId).Distinct();

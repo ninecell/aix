@@ -32,17 +32,25 @@ internal static class ContextRegistry
     }
 
     // 按计划创建并登记独立环境。
-    // 说明：allowSharing 为 false 时，环境仍能自行加载程序集，但不能导出或按编号借用。
-    internal static AssemblyContext Create(AssemblyPlan plan, ContextIdentity identity, bool allowSharing)
+    // 说明：未公开的环境只能在指定范围内共享。没有指定范围时禁止共享。
+    internal static AssemblyContext Create(AssemblyPlan plan, ContextIdentity identity, bool allowSharing,
+        SharingScope? scope = null)
     {
         var info = new ContextInfo(identity, ContextState.Active, true, 0, []);
-        var context = new AssemblyContext(info, plan, allowSharing);
-        lock (Gate)
+        if (scope is not null && allowSharing) throw new ArgumentException("Scoped context cannot be public");
+        scope?.BeginCreation();
+        AssemblyContext context;
+        bool accepted;
+        try
         {
-            Registered.Add(identity.Id, context);
+            // 借用失败时可能执行卸载回调，不能持有登记锁或范围锁。
+            context = new AssemblyContext(info, plan, allowSharing, scope);
+            lock (Gate) Registered.Add(identity.Id, context);
         }
-
-        return context;
+        finally { accepted = scope?.EndCreation() ?? true; }
+        if (accepted) return context;
+        context.Dispose();
+        throw new InvalidOperationException("Sharing scope cancelled");
     }
 
     // 按环境编号重试失败的卸载。
@@ -60,7 +68,7 @@ internal static class ContextRegistry
 
     // 按编号借用允许共享的活动环境，返回访问凭证。
     // 注意：用完程序集及其反射对象后再释放凭证。
-    public static ContextAccess Acquire(long id)
+    public static ContextAccess Acquire(long id, SharingScope? scope = null)
     {
         AssemblyContext? context;
         lock (Gate)
@@ -68,7 +76,7 @@ internal static class ContextRegistry
             context = Registered.GetValueOrDefault(id);
         }
 
-        return context?.Acquire(shared: true) ?? throw new InvalidOperationException($"Context not active: {id}");
+        return context?.Acquire(shared: true, scope) ?? throw new InvalidOperationException($"Context not active: {id}");
     }
 
     // 按编号列出默认环境、已登记的环境和保留的卸载记录。
@@ -97,7 +105,7 @@ internal static class ContextRegistry
             context = Registered.GetValueOrDefault(id);
         }
 
-        return context?.Snapshot();
+        return context?.Snapshot(includePlan: true);
     }
 
     // 按简单名列出实际加载或使用过该程序集、尚未确认回收的环境。
