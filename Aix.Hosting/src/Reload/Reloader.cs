@@ -1,3 +1,4 @@
+using Aix.Hosting.Booting;
 using Aix.Service;
 using Aix.Service.Runtime;
 
@@ -22,29 +23,21 @@ internal sealed class Reloader
         _candidate = candidate;
     }
 
-    // 根据变更的程序集文件准备单例服务的新版本，返回尚未应用的更新。
-    // 说明：未改动的依赖沿用该服务当前版本的文件，新增的私有依赖必须一并提供。
-    // 注意：不能替换共享程序集、改变服务声明中的依赖关系或将单例改为多实例服务。
-    internal static Reloader Prepare(string kind, IEnumerable<string> files)
+    // 根据原定义与同一目标版本生成的候选定义准备单例交接，不再选择文件或创建计划。
+    internal static Reloader Prepare(ServiceDefinition baseline, ServiceDefinition candidate)
     {
-        var baseline = ServiceRegistry.GetDefinition(kind)
-                       ?? throw new InvalidOperationException($"Unknown service: {kind}");
         CheckSingleton(baseline.Descriptor);
-        var entry = baseline.Descriptor.AssemblyName;
-        // TODO: 从 Assemblies.Current 准备完整候选集合，沿上行依赖找出所有受影响的服务实例。
-        // 全部准备成功后，统一切换这些实例、程序集集合和节点装载计划。命令声明变化需要重启。
-        // 下面的集合只包含目标服务所需的程序集，不能作为进程版本发布。
-        var (assemblies, plan) = baseline.Plan.Update(entry, files);
-        using var types = assemblies.ScanTypes([assemblies.Find(entry).Dll]);
-        if (!ServiceDiscovery.Discover(types).TryGetValue(kind, out var descriptor))
-            throw new InvalidOperationException($"Service missing from reload candidate: {kind}");
+        var descriptor = candidate.Descriptor with { Depends = [.. candidate.Descriptor.Depends] };
+        if (descriptor.Kind != baseline.Descriptor.Kind ||
+            !string.Equals(descriptor.AssemblyName, baseline.Descriptor.AssemblyName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Service mismatch: {baseline.Descriptor.Kind}");
         CheckSingleton(descriptor);
 
         // 单独重载服务不会重新计算节点的启动顺序，因此不能改变服务依赖。
         var dependencies = descriptor.Depends.ToHashSet(StringComparer.Ordinal);
         if (dependencies.Count != descriptor.Depends.Length || !dependencies.SetEquals(baseline.Descriptor.Depends))
-            throw new NotSupportedException($"Cannot change service dependencies during singleton reload: {kind}");
-        return new Reloader(baseline, new ServiceDefinition(descriptor, plan));
+            throw new NotSupportedException($"Cannot change service dependencies during singleton reload: {descriptor.Kind}");
+        return new Reloader(baseline, new ServiceDefinition(descriptor, candidate.Plan));
     }
 
     // 检查服务是否为允许单独重载的业务单例。
@@ -61,6 +54,9 @@ internal sealed class Reloader
     internal async Task Apply()
     {
         var kind = _candidate.Descriptor.Kind;
+        var node = NodeAssemblies.Current;
+        if (node.Get(_candidate.Descriptor.AssemblyName) != _candidate.Plan)
+            throw new InvalidOperationException($"Service plan is not current: {kind}");
         var target = ServiceRegistry.Get(new ServiceIdentity(kind, "main"));
         var tx = new Transaction();
         var request = new ReloadRequest(_baseline, _candidate, tx);
@@ -74,6 +70,10 @@ internal sealed class Reloader
                 await completion;
                 throw new InvalidOperationException($"Reload not ready: {kind}");
             }
+            // 等待期间可能已停服或有其他目标版本发布，不能再批准旧请求。
+            if (NodeAssemblies.Current != node)
+                throw new InvalidOperationException($"Service plan is not current: {kind}");
+            tx.Commit();
         }
         catch (TimeoutException)
         {
@@ -89,7 +89,6 @@ internal sealed class Reloader
         }
 
         // 允许提交后，服务还要核对当前定义，只有收到成功响应才能确认切换成功。
-        tx.Commit();
         if (await completion is not { Ok: true })
             throw new InvalidOperationException($"Reload not confirmed: {kind}");
     }

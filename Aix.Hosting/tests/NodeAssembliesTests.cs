@@ -17,13 +17,19 @@ public sealed class NodeAssembliesTests
         ProcessAssemblies.Register(Assemblies.FromFiles([]));
         var first = new NodeAssemblies(Assemblies.Current, []);
         first.Start();
-        Assert.True(first.TryPublish([], []));
+        var update = ProcessAssemblies.Active.Prepare([]);
+        var next = Assert.IsType<NodeAssemblies.Pending>(first.Prepare(update, []));
+        Assert.True(next.TryPublish());
+        Assert.Same(update.Assemblies, Assemblies.Current);
+        Assert.Same(next.Next, NodeAssemblies.Current);
+        Assert.False(next.TryPublish());
         var replacement = NodeAssemblies.Current;
-        Assert.False(first.TryPublish([], []));
+        Assert.Null(first.Prepare(ProcessAssemblies.Active.Prepare([]), []));
         Assert.Same(replacement, NodeAssemblies.Current);
         var current = Assemblies.Current;
+        var stale = Assert.IsType<NodeAssemblies.Pending>(replacement.Prepare(ProcessAssemblies.Active.Prepare([]), []));
         NodeAssemblies.Stop();
-        Assert.False(replacement.TryPublish([], []));
+        Assert.False(stale.TryPublish());
         Assert.Same(current, Assemblies.Current);
         Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
         Assert.Throws<InvalidOperationException>(() => replacement.Start());
@@ -47,7 +53,7 @@ public sealed class NodeAssembliesTests
             yield break;
         }
 
-        var publishing = Task.Run(() => first.TryPublish([], Entries()));
+        var publishing = Task.Run(() => first.Prepare(ProcessAssemblies.Active.Prepare([]), Entries()));
         await preparing.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
@@ -56,7 +62,7 @@ public sealed class NodeAssembliesTests
             restarted.Start();
         }
         finally { resume.Set(); }
-        Assert.False(await publishing);
+        Assert.False(Assert.IsType<NodeAssemblies.Pending>(await publishing).TryPublish());
         Assert.Same(initial, Assemblies.Current);
         Assert.Same(restarted, NodeAssemblies.Current);
     }
@@ -76,7 +82,8 @@ public sealed class NodeAssembliesTests
             yield break;
         }
 
-        Assert.False(node.TryPublish([], Entries()));
+        var stale = node.Prepare(ProcessAssemblies.Active.Prepare([]), Entries());
+        Assert.False(Assert.IsType<NodeAssemblies.Pending>(stale).TryPublish());
         Assert.Same(winner.Assemblies, Assemblies.Current);
         Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
     }
@@ -91,7 +98,7 @@ public sealed class NodeAssembliesTests
         GC.WaitForPendingFinalizers();
         GC.Collect();
         Assert.False(original.IsAlive);
-        Assert.False(node.TryPublish([], []));
+        Assert.Null(node.Prepare(ProcessAssemblies.Active.Prepare([]), []));
 
         // 退出此方法后再检查回收，避免测试自身通过 Active 的临时引用保留旧集合。
         [MethodImpl(MethodImplOptions.NoInlining)]

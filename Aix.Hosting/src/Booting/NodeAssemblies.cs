@@ -1,6 +1,7 @@
 using System.Reflection;
 using Aix.Alc;
 using Aix.Cmd;
+using Aix.Service.Runtime;
 
 namespace Aix.Hosting.Booting;
 
@@ -66,29 +67,58 @@ internal sealed class NodeAssemblies
         }
     }
 
-    // 根据文件变化和新入口更新进程集合与节点计划，成功时返回 true。
-    // 注意：只允许从当前计划发布。准备期间节点停止或版本改变时返回 false。
-    internal bool TryPublish(IEnumerable<string> files, IEnumerable<string> entries,
-        IEnumerable<string>? removed = null)
+    // 根据已准备的完整集合创建节点计划。节点或进程版本已过期时返回 null。
+    internal Pending? Prepare(ProcessAssemblies.Pending update, IEnumerable<string> entries)
     {
-        ProcessAssemblies.Publication active;
         lock (Gate)
         {
-            if (_current != this) return false;
-            active = ProcessAssemblies.Active;
-            if (!Matches(active.Assemblies)) return false;
+            if (_current != this || !Matches(Assemblies.Current)) return null;
         }
 
-        // 读取文件、检查依赖和生成计划都可能耗时，不能阻塞其他请求查询当前计划。
-        var pending = active.Prepare(files, removed);
-        if (!pending.TryValidate()) return false;
-        var next = new NodeAssemblies(pending.Assemblies, entries);
-        lock (Gate)
+        // 耗时的依赖检查和计划生成不能阻塞现有节点的查询。
+        if (!update.TryValidate()) return null;
+        return new Pending(this, update, entries);
+    }
+
+    // 将一次进程更新与从它生成的节点计划配对，供服务准备和发布共同使用。
+    internal sealed class Pending
+    {
+        // 更换计划后，保留发布结果不应阻止旧计划回收。
+        private readonly WeakReference<NodeAssemblies> _original;
+        private readonly ProcessAssemblies.Pending _update;
+        internal Assemblies Assemblies => _update.Assemblies;
+        internal NodeAssemblies Next { get; }
+
+        internal Pending(NodeAssemblies original, ProcessAssemblies.Pending update, IEnumerable<string> entries)
         {
-            if (_current != this || !pending.TryPublish()) return false;
-            next._started = true;
-            _current = next;
-            return true;
+            _original = new WeakReference<NodeAssemblies>(original);
+            _update = update;
+            Next = new NodeAssemblies(update.Assemblies, entries);
+        }
+
+        // 从本次候选内容读取服务声明，配上同一批创建的入口计划。
+        internal ServiceDefinition Definition(Service.ServiceDescriptor previous)
+        {
+            var entry = previous.AssemblyName;
+            var plan = Next.ForService(entry);
+            using var types = Assemblies.ScanTypes([Assemblies.Find(entry).Dll]);
+            if (!ServiceDiscovery.Discover(types).TryGetValue(previous.Kind, out var descriptor))
+                throw new InvalidOperationException($"Service missing from reload candidate: {previous.Kind}");
+            return new ServiceDefinition(descriptor, plan);
+        }
+
+        // 只发布已经准备的集合和计划，不重读文件，也不表示服务实例均已切换。
+        internal bool TryPublish()
+        {
+            if (!_update.TryValidate()) return false;
+            lock (Gate)
+            {
+                if (!_original.TryGetTarget(out var original) || _current != original ||
+                    !original.Matches(Alc.Assemblies.Current) || !_update.TryPublish()) return false;
+                Next._started = true;
+                _current = Next;
+                return true;
+            }
         }
     }
 

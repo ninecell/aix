@@ -7,12 +7,12 @@ public sealed partial class AssemblyPlan
     internal sealed class Builder
     {
         private readonly Assemblies _assemblies;
-        private readonly IReadOnlyDictionary<string, (AssemblyExport Export, AssemblyImage? Image)> _contracts;
+        private readonly Dictionary<string, AssemblyExport> _exports;
 
         internal Builder(Assemblies assemblies, IEnumerable<AssemblyExport> shared)
         {
             _assemblies = assemblies;
-            _contracts = Index(shared, assemblies);
+            _exports = Index(shared);
         }
 
         // 按简单名生成私有入口的装载计划，拒绝把共享程序集当成私有入口。
@@ -34,7 +34,7 @@ public sealed partial class AssemblyPlan
         // 从一个或多个入口选择下行依赖，遇到共享项后由提供方负责它的依赖。
         internal AssemblyPlan Build(IEnumerable<AssemblyImage> roots)
         {
-            var plan = new AssemblyPlan(_contracts);
+            var plan = new AssemblyPlan();
             var queue = new Queue<AssemblyImage>();
             foreach (var root in roots) Select(root, plan, queue);
             while (queue.TryDequeue(out var image))
@@ -44,8 +44,8 @@ public sealed partial class AssemblyPlan
                     var name = reference.Name;
                     if (_assemblies.Get(name) is { } dependency)
                         Select(dependency, plan, queue);
-                    else if (_contracts.TryGetValue(name, out var contract))
-                        plan._shared.TryAdd(name, contract.Export);
+                    else if (_exports.TryGetValue(name, out var export))
+                        plan._shared.TryAdd(name, export);
                     else if (!IsDefault(name))
                         throw new FileLoadException($"Missing dependency '{name}' of '{image.Identity.Name}'");
                 }
@@ -58,9 +58,9 @@ public sealed partial class AssemblyPlan
         private void Select(AssemblyImage image, AssemblyPlan plan, Queue<AssemblyImage> queue)
         {
             var name = image.Identity.Name;
-            if (_contracts.TryGetValue(name, out var contract))
+            if (_exports.TryGetValue(name, out var export))
             {
-                if (plan._shared.TryAdd(name, contract.Export)) contract.Export.Validate(image);
+                if (plan._shared.TryAdd(name, export)) export.Validate(image);
                 return;
             }
             if (IsDefault(name))
@@ -76,22 +76,21 @@ public sealed partial class AssemblyPlan
     }
 
     // 按简单名登记可用的导出。同名程序集只能指定一个提供方，即使内容完全相同。
-    private static Dictionary<string, (AssemblyExport Export, AssemblyImage? Image)> Index(
-        IEnumerable<AssemblyExport> shared, Assemblies? assemblies)
+    private static Dictionary<string, AssemblyExport> Index(IEnumerable<AssemblyExport> shared)
     {
         ArgumentNullException.ThrowIfNull(shared);
-        var exports = new Dictionary<string, (AssemblyExport Export, AssemblyImage? Image)>(NoCase);
+        var exports = new Dictionary<string, AssemblyExport>(NoCase);
         foreach (var export in shared)
         {
             ArgumentNullException.ThrowIfNull(export);
             var name = export.Name.Name ?? throw new FileLoadException("Missing shared assembly name");
             if (exports.TryGetValue(name, out var old))
             {
-                if (old.Export.ContextId != export.ContextId || old.Export.Mvid != export.Mvid)
+                if (old.ContextId != export.ContextId || old.Mvid != export.Mvid)
                     throw new FileLoadException($"Conflicting shared assembly: {name}");
                 continue;
             }
-            exports.Add(name, (export, assemblies?.Get(name) ?? export.Image));
+            exports.Add(name, export);
         }
         return exports;
     }
@@ -100,8 +99,8 @@ public sealed partial class AssemblyPlan
     // 说明：此形式允许以共享程序集为入口，不按单个私有入口裁剪。
     internal static AssemblyPlan FromFiles(IEnumerable<string> files, params AssemblyExport[] shared)
     {
-        var plan = new AssemblyPlan(Index(shared, null));
-        foreach (var pair in plan._contracts) plan._shared.Add(pair.Key, pair.Value.Export);
+        var plan = new AssemblyPlan();
+        foreach (var pair in Index(shared)) plan._shared.Add(pair.Key, pair.Value);
         foreach (var file in files)
         {
             var path = Path.GetFullPath(file);

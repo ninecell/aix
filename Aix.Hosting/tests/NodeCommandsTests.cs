@@ -20,6 +20,14 @@ public sealed class NodeCommandsTests(BootNode node)
 
     private static CommandContext Input(params string[] args) => new(args, LoadCommand);
 
+    private static void PublishUpdate(string[] files, string[] entries, string[]? removed = null)
+    {
+        var node = NodeAssemblies.Current;
+        var update = ProcessAssemblies.Active.Prepare(files, removed);
+        var pending = node.Prepare(update, entries);
+        Assert.True(Assert.IsType<NodeAssemblies.Pending>(pending).TryPublish());
+    }
+
     [Fact]
     public async Task 框架命令复用当前程序集_节点以外的命令不能执行()
     {
@@ -72,7 +80,7 @@ public sealed class NodeCommandsTests(BootNode node)
     {
         NodeAssemblies Publish()
         {
-            Assert.True(NodeAssemblies.Current.TryPublish([], ["SampleBoot"]));
+            PublishUpdate([], ["SampleBoot"]);
             return NodeAssemblies.Current;
         }
 
@@ -103,7 +111,7 @@ public sealed class NodeCommandsTests(BootNode node)
         var file = node.Assemblies.Get("SampleBoot")!.Dll;
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);
-        Assert.True(NodeAssemblies.Current.TryPublish([], [], ["SampleBoot"]));
+        PublishUpdate([], [], ["SampleBoot"]);
         try
         {
             Assert.Same(probe, Cmd.Commands.Get("ADMIN").Get("PROBE"));
@@ -112,7 +120,7 @@ public sealed class NodeCommandsTests(BootNode node)
         }
         finally
         {
-            Assert.True(NodeAssemblies.Current.TryPublish([file], ["SampleBoot"]));
+            PublishUpdate([file], ["SampleBoot"]);
         }
 
         using var output = new StringWriter();

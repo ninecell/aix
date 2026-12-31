@@ -172,9 +172,10 @@ public sealed class AssemblyPlanTests : IDisposable
         type.CreateType();
         var path = Path.Combine(_dir.FullName, "SampleA.dll");
         builder.Save(path);
-        var error = Assert.Throws<FileLoadException>(() => plan.Update("SampleA", [path]));
+        var updated = assemblies.Update([path]);
+        var error = Assert.Throws<FileLoadException>(() => updated.Plan("SampleA", export));
         Assert.Contains("Shared assembly file changed", error.Message);
-        Assert.Throws<FileLoadException>(() => assemblies.Update([path]).Plan("SampleA", export));
+        Assert.NotNull(child.Require("SampleB"));
     }
 
     [Fact]

@@ -18,13 +18,8 @@ public sealed partial class AssemblyPlan
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     // 本计划选定的共享程序集及其来源。创建环境时才实际借用。
     private readonly Dictionary<string, AssemblyExport> _shared = new(NoCase);
-    // 允许使用的全部导出及其对应的程序集映像。更新入口时可能首次用到其中某个依赖。
-    private readonly IReadOnlyDictionary<string, (AssemblyExport Export, AssemblyImage? Image)> _contracts;
 
-    private AssemblyPlan(IReadOnlyDictionary<string, (AssemblyExport Export, AssemblyImage? Image)> contracts)
-    {
-        _contracts = contracts;
-    }
+    private AssemblyPlan() { }
 
     /// <summary>创建独立环境，按需加载私有程序集并复用计划指定的共享来源。</summary>
     /// <param name="contextName">用于诊断的环境名，允许重名。</param>
@@ -44,30 +39,6 @@ public sealed partial class AssemblyPlan
 
     // 判断指定程序集是否由本环境独立加载。
     internal bool IsPrivate(string name) => _private.ContainsKey(name);
-
-    // 根据本次改动生成新的程序集集合及入口装载计划。
-    // 注意：未改动的文件沿用本计划中的版本，新增的私有依赖必须一并提供。
-    internal (Assemblies Assemblies, AssemblyPlan Plan) Update(string entry, IEnumerable<string> files)
-    {
-        var previous = new Assemblies(_private.Values);
-        var changes = files.ToArray();
-        var next = previous.Update(changes);
-        foreach (var item in next)
-        {
-            var name = item.Identity.Name;
-            if (_contracts.ContainsKey(name) || IsDefault(name))
-                throw new FileLoadException($"Cannot update a shared assembly: {name}");
-        }
-
-        var contracts = _contracts.Values.Select(contract => contract.Image).OfType<AssemblyImage>();
-        var combined = new Assemblies(next.Concat(contracts));
-        var plan = new Builder(combined, _contracts.Values.Select(contract => contract.Export)).Plan(entry);
-        // 不能把入口用不到的文件当作更新成功，否则下一次更新时会找不到它。
-        foreach (var file in changes)
-            if (!plan._names.ContainsKey(Path.GetFullPath(file)))
-                throw new FileLoadException($"Assembly not used by '{entry}': {file}");
-        return (combined, plan);
-    }
 
     // 找出必须由默认环境提供的 Aix.Alc 及其各级依赖的简单名。
     // 说明：.NET 运行时程序集由 RuntimeAssets 单独识别。

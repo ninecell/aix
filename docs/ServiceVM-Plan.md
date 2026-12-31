@@ -139,10 +139,10 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 - 默认契约用 `AssemblyExport.FromDefault(typeof(IPlugin).Assembly)`；自建环境用 `source.Export("Game.Contracts")`。可以将多个导出项交给 `assemblies.Plan("Game.Plugin", ...)`，再由 `plan.CreateContext("plugin")` 创建环境。只借用入口需要的来源，释放后自动归还。见[公开接口示例](程序集装载与共享.md#external-host)。
 - [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。生成装载计划时检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
 - [Assemblies.Current](../Aix.Alc/src/Assemblies.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。`Scan`、`FromFiles`、`Update` 都不依赖进程登记。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。启动时由命令行入口调用 [ProcessAssemblies.Register](../Aix.Alc/src/ProcessAssemblies.cs) 登记一次。登记前不可读，成功后一直有效。`ProcessAssemblies.Active.Prepare(...)` 以取得的发布版本为基准准备新集合，`TryPublish()` 校验依赖并拒绝过期更新。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
-- [NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 从当前节点计划发起更新，在节点锁外读取文件、校验依赖和生成计划，提交时复核原节点计划与进程版本。停止节点只清除节点计划，不清除进程集合。单独发布进程集合不会更新旧节点计划，二者不匹配时拒绝查询。
-- **完整热更目标，尚未接入单例换代：** 从当前集合准备下一版，按变更文件和递归上行依赖确定全部受影响实例，包括尚未首次加载该依赖的实例。全部准备成功后统一提交实例、集合及节点计划，命令声明不变。例如只改 Agent 不换 Mail；若两者都引用 Inventory，更新 Inventory 必须让两者都换代。
+- [NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 用 `Prepare(update, entries)` 接收同一次进程更新，在锁外校验依赖并生成节点计划。返回的 `Pending.TryPublish()` 复核原节点计划与进程版本，不再读文件。停服只清除节点计划。单独发布进程集合后旧计划不匹配时拒绝查询。
+- **进程统一目标，不要求实例同时切换。** 所有受影响实例（含尚未首次加载依赖的实例）以同一批文件为目标，执行期间新旧环境可以并存。目标发布不等于热更完成；成功结束后同一程序集不得仍有服务使用不同文件内容。部分失败另行记录，不能作为成功。多实例协调、创建与重启策略尚未实现。
 - **待验证：数据环境与逻辑环境分离。** 每个服务实例可独立保留数据类型和对象，只在逻辑变化时换掉执行代码，避免重建未改变的整份数据。还需验证对象引用关系、数据对旧逻辑的反向引用、取消时的状态隔离，以及数据类型本身换版时的迁移。
-- [单例换代](../Aix.Hosting/src/Reload/Reloader.cs)从该服务上一次提交的计划开始。`Reloader.Prepare(kind, files)` 只接收本次更新的文件，新增私有依赖必须随更新提供，传入与目标入口无关的文件会报错。`Apply()` 提交时再次核对原服务定义。新计划保留该入口需要的私有文件和契约来源，未更新的服务与命令不跟着切换。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。
+- [单例交接原型](../Aix.Hosting/src/Reload/Reloader.cs)只接收原定义和候选定义。候选声明从完整候选集合读取，计划取自同一版节点。原型在目标发布后尝试交接一个实例，不负责选择文件或发布目标。[连续更新测试](../Aix.Hosting/tests/ReloaderTests.cs)分别更新价格和费率，准备后删除磁盘文件，业务回信依次为 `P1/R1`、`P2/R1`、`P2/R2`。
 - [装载计划](../Aix.Alc/src/AssemblyPlan.cs)固定下行依赖，可由调用者复用。[环境登记](../Aix.Alc/src/ContextRegistry.cs)仍由框架内部跟踪运行环境和借用关系。服务实例复用已选好的计划，不会按每个实例重新扫描目录。
 - 同一解析范围内拒绝冲突；不同私有范围可以各自装载同名库。共享依赖绑定到明确指定的那一份，私有依赖缺失不得悄悄转用宿主或另一代。
 - 每一代固定依赖内容，包括之后才会首次使用的下行依赖。可从同一份只读内容分别装载多个实例。稳定部署路径上的文件被替换后，不能只凭原路径重新读取旧代依赖。
