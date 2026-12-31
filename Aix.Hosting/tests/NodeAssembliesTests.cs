@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Aix.Alc;
 using Aix.Hosting.Booting;
@@ -10,50 +11,99 @@ namespace Aix.Hosting.Tests;
 public sealed class NodeAssembliesTests
 {
     [Fact]
-    public void 停服后拒绝发布_再次使用原集合启动时没有遗留节点()
+    public async Task 停服后拒绝发布_进程仍保留最后发布的集合()
     {
-        static NodeAssemblies Node(Assemblies source) => new(source, []);
-
-        var first = Assemblies.FromFiles([]);
-        using (ProcessAssemblies.Register(first))
-        {
-            Node(first).Start();
-            var next = ProcessAssemblies.Prepare([]);
-            var stale = ProcessAssemblies.Prepare([]);
-            try
-            {
-                Assert.True(NodeAssemblies.TryPublish(next, []));
-                var replacement = NodeAssemblies.Current;
-                Assert.False(NodeAssemblies.TryPublish(stale, []));
-                Assert.Same(replacement, NodeAssemblies.Current);
-            }
-            finally { NodeAssemblies.Stop(); }
-
-            Assert.False(NodeAssemblies.TryPublish(ProcessAssemblies.Prepare([]), []));
-            Assert.Same(next.Assemblies, Assemblies.Current);
-            Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
-        }
-
-        using var registration = ProcessAssemblies.Register(first);
+        if (await TestProcess.Fork(this)) return;
+        ProcessAssemblies.Register(Assemblies.FromFiles([]));
+        var first = new NodeAssemblies(Assemblies.Current, []);
+        first.Start();
+        Assert.True(first.TryPublish([], []));
+        var replacement = NodeAssemblies.Current;
+        Assert.False(first.TryPublish([], []));
+        Assert.Same(replacement, NodeAssemblies.Current);
+        var current = Assemblies.Current;
+        NodeAssemblies.Stop();
+        Assert.False(replacement.TryPublish([], []));
+        Assert.Same(current, Assemblies.Current);
         Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
-        var restarted = Node(first);
-        restarted.Start();
-        try { Assert.Same(restarted, NodeAssemblies.Current); }
-        finally { NodeAssemblies.Stop(); }
+        Assert.Throws<InvalidOperationException>(() => replacement.Start());
     }
 
     [Fact]
-    public void 进程单独发布新集合后不能再使用旧节点计划()
+    public async Task 构建计划期间重启节点_旧更新不能发布到使用同一集合的新节点()
     {
-        var assemblies = Assemblies.FromFiles([]);
-        using var registration = ProcessAssemblies.Register(assemblies);
-        new NodeAssemblies(assemblies, []).Start();
+        if (await TestProcess.Fork(this)) return;
+        var initial = Assemblies.FromFiles([]);
+        ProcessAssemblies.Register(initial);
+        var first = new NodeAssemblies(initial, []);
+        var restarted = new NodeAssemblies(initial, []);
+        first.Start();
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        IEnumerable<string> Entries()
+        {
+            preparing.SetResult();
+            if (!resume.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            yield break;
+        }
+
+        var publishing = Task.Run(() => first.TryPublish([], Entries()));
+        await preparing.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
-            Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
-            Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
+            Assert.Same(first, NodeAssemblies.Current);
+            NodeAssemblies.Stop();
+            restarted.Start();
         }
-        finally { NodeAssemblies.Stop(); }
+        finally { resume.Set(); }
+        Assert.False(await publishing);
+        Assert.Same(initial, Assemblies.Current);
+        Assert.Same(restarted, NodeAssemblies.Current);
+    }
+
+    [Fact]
+    public async Task 校验后生成计划期间进程已发布_不能用旧结果覆盖新版本()
+    {
+        if (await TestProcess.Fork(this)) return;
+        var initial = Assemblies.FromFiles([]);
+        ProcessAssemblies.Register(initial);
+        var node = new NodeAssemblies(initial, []);
+        node.Start();
+        var winner = ProcessAssemblies.Active.Prepare([]);
+        IEnumerable<string> Entries()
+        {
+            Assert.True(winner.TryPublish());
+            yield break;
+        }
+
+        Assert.False(node.TryPublish([], Entries()));
+        Assert.Same(winner.Assemblies, Assemblies.Current);
+        Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
+    }
+
+    [Fact]
+    public async Task 进程单独发布新集合后不能再使用旧节点计划()
+    {
+        if (await TestProcess.Fork(this)) return;
+        var (node, original) = PublishWithoutUpdatingNode();
+        Assert.Throws<NodeNotReadyException>(() => NodeAssemblies.Current);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(original.IsAlive);
+        Assert.False(node.TryPublish([], []));
+
+        // 退出此方法后再检查回收，避免测试自身通过 Active 的临时引用保留旧集合。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (NodeAssemblies, WeakReference) PublishWithoutUpdatingNode()
+        {
+            var assemblies = Assemblies.FromFiles([]);
+            ProcessAssemblies.Register(assemblies);
+            var node = new NodeAssemblies(assemblies, []);
+            node.Start();
+            Assert.True(ProcessAssemblies.Active.Prepare([]).TryPublish());
+            return (node, new WeakReference(assemblies));
+        }
     }
 
     [Fact]
@@ -61,10 +111,14 @@ public sealed class NodeAssembliesTests
     {
         // 测试进程已在默认上下文加载 Aix.Hosting，另加载一份才能区分节点实际使用的实例。
         var hosting = typeof(NodeAssemblies).Assembly;
-        var references = hosting.GetReferencedAssemblies().Select(Assembly.Load).Select(AssemblySource.FromDefault).ToArray();
+        // 不显式共享装载器，验证节点仍会解析到默认环境中的同一份 Aix.Alc。
+        var references = hosting.GetReferencedAssemblies().Where(name => name.Name != "Aix.Alc")
+            .Select(Assembly.Load).Select(AssemblySource.FromDefault).ToArray();
         var plan = AssemblyPlan.FromFiles([hosting.Location], references);
         using var context = plan.CreateContext("server");
         var entry = context.RequireFile(hosting.Location);
+        var alc = typeof(Assemblies).Assembly;
+        Assert.Same(alc, context.LoadContext.LoadFromAssemblyName(alc.GetName()));
         var id = context.Id;
         Assert.NotSame(AssemblyLoadContext.Default, AssemblyLoadContext.GetLoadContext(entry));
 

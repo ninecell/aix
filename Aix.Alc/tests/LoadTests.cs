@@ -171,9 +171,11 @@ public class LoadTests
         try
         {
             var problems = Assert.Throws<AlcException>(() => Assemblies.Scan([root])).Problems;
-            Assert.Contains(problems, p => p.Contains("assembly 'SampleB' is deployed more than once"));
-            foreach (var file in new[] { a, b, renamed, bad, ping })
-                Assert.Contains(problems, p => p.Contains(file));
+            Assert.Equal(3, problems.Count);
+            var conflict = Assert.Single(problems, p => p.Contains("assembly 'SampleB' is deployed more than once"));
+            foreach (var file in new[] { a, b, renamed }) Assert.Contains(file, conflict);
+            Assert.Contains(problems, p => p.Contains(bad));
+            Assert.Contains(problems, p => p.Contains(ping));
             Assert.Contains(problems, p => p.Contains("provided by aix or .NET itself"));
             Assert.DoesNotContain(problems, p => p.Contains("SampleC.dll"));
         }
@@ -181,6 +183,24 @@ public class LoadTests
         {
             Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void 扫描_不同文件名和版本按声明名忽略大小写分组_每个重名只报告一次()
+    {
+        var dir = Directory.CreateTempSubdirectory("assembly-conflicts-");
+        try
+        {
+            var files = Enumerable.Range(1, 5).Select(i => Path.Combine(dir.FullName, $"{i}.dll")).ToArray();
+            string[] names = ["First", "Second", "SECOND", "first", "FIRST"];
+            for (var i = 0; i < files.Length; i++) Fake(files[i], names[i], new Version(i + 1, 0, 0, 0));
+
+            var problems = Assert.Throws<AlcException>(() => Assemblies.Scan([dir.FullName])).Problems;
+            Assert.Equal(2, problems.Count);
+            Assert.Contains($"assembly 'First' is deployed more than once: '{files[0]}', '{files[3]}', '{files[4]}'", problems);
+            Assert.Contains($"assembly 'Second' is deployed more than once: '{files[1]}', '{files[2]}'", problems);
+        }
+        finally { dir.Delete(true); }
     }
 
     [Fact]
@@ -203,6 +223,26 @@ public class LoadTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    [Fact]
+    public void 扫描_框架原件与副本同时存在时只报告副本_与目录顺序无关()
+    {
+        var original = typeof(Assemblies).Assembly.Location;
+        var dir = Directory.CreateTempSubdirectory("framework-order-");
+        try
+        {
+            var copy = Path.Combine(dir.FullName, "Renamed.dll");
+            File.Copy(original, copy);
+            var dirs = new[] { AppContext.BaseDirectory, dir.FullName };
+            var error = Assert.Single(Assert.Throws<AlcException>(() => Assemblies.Scan(dirs)).Problems);
+            Assert.Contains(copy, error);
+            Assert.Contains(original, error, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("provided by aix or .NET itself", error);
+            Array.Reverse(dirs);
+            Assert.Equal(error, Assert.Single(Assert.Throws<AlcException>(() => Assemblies.Scan(dirs)).Problems));
+        }
+        finally { dir.Delete(true); }
     }
 
     [Fact]

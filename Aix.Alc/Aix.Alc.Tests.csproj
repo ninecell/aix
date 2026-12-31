@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- 需要全新进程的测试由 TestProcess 启动，使用测试程序集自己的入口。 -->
+    <GenerateProgramFile>false</GenerateProgramFile>
     <!-- 工程文件放在包目录，本工程的文件都在 tests/ 下：默认通配把兄弟工程的源码目录排除掉；
          tests/samples/ 下的样例各自单独生成 DLL，也不属于本工程 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);src\**;tests\samples\**</DefaultItemExcludes>
@@ -10,6 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\TestSupport\TestProcess.cs" Link="tests\TestProcess.cs"/>
     <PackageReference Include="Microsoft.NET.Test.Sdk"/>
     <PackageReference Include="xunit"/>
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all"/>

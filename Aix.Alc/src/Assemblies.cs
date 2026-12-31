@@ -26,10 +26,16 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 注意：发布新集合不会改变已创建环境的装载计划。
     public static Assemblies Current => ProcessAssemblies.Current;
 
-    // 用已有的程序集信息创建集合，并建立名称和路径索引。
+    // 用已有的程序集信息创建集合，按程序集简单名建立索引。
     internal Assemblies(IEnumerable<Metadata> entries)
+        : this(entries.ToDictionary(m => m.Identity.Name, NameComparer))
     {
-        _nameMapping = entries.ToFrozenDictionary(m => m.Identity.Name, NameComparer);
+    }
+
+    // 冻结已有的名称索引，并为同一批程序集建立路径索引。
+    private Assemblies(Dictionary<string, Metadata> entries)
+    {
+        _nameMapping = entries.ToFrozenDictionary(NameComparer);
         _fileMapping = _nameMapping.Values.ToFrozenDictionary(m => m.Dll, PathsComparer);
     }
 
@@ -126,12 +132,12 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);
         foreach (var name in removed ?? [])
             if (!entries.Remove(name))
-                throw new FileLoadException($"Unknown assembly: {name}");
+                throw new FileLoadException($"Error while update assemblies: unknown assembly: {name} to remove");
 
         foreach (var meta in ReadFiles(files))
             entries[meta.Identity.Name] = ReuseIfUnchanged(meta);
 
-        return new Assemblies(entries.Values);
+        return new Assemblies(entries);
     }
 
     // 逐个读取指定文件的元数据，拒绝程序集名相同的不同文件。

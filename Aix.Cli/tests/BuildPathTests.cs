@@ -81,21 +81,9 @@ public class BuildPathTests
     // 用指定的搜索路径运行构建命令，核对退出码和错误输出。
     private static async Task AssertBuild(string? path, int exitCode, string? diagnostic = null)
     {
-        var previousPath = Environment.GetEnvironmentVariable("PATH");
-        var previousError = Console.Error;
-        using var error = new StringWriter();
-        try
-        {
-            Environment.SetEnvironmentVariable("PATH", path);
-            Console.SetError(error);
-            Assert.Equal(exitCode, await Aix.Main(["build"]));
-            Assert.Equal(diagnostic is null ? "" : diagnostic + Environment.NewLine, error.ToString());
-        }
-        finally
-        {
-            Console.SetError(previousError);
-            Environment.SetEnvironmentVariable("PATH", previousPath);
-        }
+        var result = await AixTests.Launch(Environment.CurrentDirectory, ["build"], start => start.Environment["PATH"] = path);
+        Assert.Equal(exitCode, result.ExitCode);
+        Assert.Equal(diagnostic is null ? "" : diagnostic + Environment.NewLine, result.Stderr);
     }
 
     // 在独立的临时目录中运行测试，结束后恢复工作目录。

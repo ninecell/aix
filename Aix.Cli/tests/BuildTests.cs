@@ -105,33 +105,25 @@ public class BuildTests
         }
     }
 
-    private static Task<int> Run(params string[] args)
-    {
-        return Aix.Main(args).WaitAsync(TimeSpan.FromSeconds(30));
-    }
+    private static Task<(int ExitCode, string Stdout, string Stderr)> Run(params string[] args) =>
+        AixTests.Launch(Environment.CurrentDirectory, args);
 
     [Fact]
     public Task 运行_build返回真实构建的退出码()
     {
         return InProject(async () =>
         {
-            var previous = Environment.GetEnvironmentVariable("BuildNumber");
-            try
-            {
-                Environment.SetEnvironmentVariable("BuildNumber", null);
-                Assert.Equal(0, await Run("BuIlD", "--noRestore"));
-                Assert.InRange(int.Parse(File.ReadAllLines(Output)[0]), 0, 23 + 59 + 59);
+            var first = await AixTests.Launch(Environment.CurrentDirectory, ["BuIlD", "--noRestore"],
+                start => start.Environment.Remove("BuildNumber"));
+            Assert.Equal(0, first.ExitCode);
+            Assert.InRange(int.Parse(File.ReadAllLines(Output)[0]), 0, 23 + 59 + 59);
 
-                Environment.SetEnvironmentVariable("BuildNumber", "from-env");
-                Assert.Equal(1, await Run("build", "--target=" + Project, "--configuration=Release Candidate",
-                    "--noRestore=true",
-                    "--property=BuildNumber=from-cli", "--property=Note=a=b c", "--property=FailBuild=true"));
-                Assert.Equal(new[] { "from-cli", "Release Candidate", "Note=a=b c" }, File.ReadAllLines(Output));
-            }
-            finally
-            {
-                Environment.SetEnvironmentVariable("BuildNumber", previous);
-            }
+            var second = await AixTests.Launch(Environment.CurrentDirectory,
+                ["build", "--target=" + Project, "--configuration=Release Candidate", "--noRestore=true",
+                    "--property=BuildNumber=from-cli", "--property=Note=a=b c", "--property=FailBuild=true"],
+                start => start.Environment["BuildNumber"] = "from-env");
+            Assert.Equal(1, second.ExitCode);
+            Assert.Equal(new[] { "from-cli", "Release Candidate", "Note=a=b c" }, File.ReadAllLines(Output));
         });
     }
 
@@ -141,7 +133,7 @@ public class BuildTests
         return InProject(async () =>
         {
             const string note = "value;FailBuild=true,second=%3B\"end";
-            Assert.Equal(Command.Ok, await Run("build", "--noRestore", "--property=Note=" + note));
+            Assert.Equal(Command.Ok, (await Run("build", "--noRestore", "--property=Note=" + note)).ExitCode);
             Assert.Equal("Note=" + note, File.ReadAllLines(Output)[^1]);
         });
     }
@@ -153,7 +145,7 @@ public class BuildTests
         {
             var dir = Directory.CreateDirectory("selected project");
             File.Copy(Project, Path.Combine(dir.FullName, Project));
-            Assert.Equal(Command.Ok, await Run("build", "--target=" + dir.FullName, "--noRestore"));
+            Assert.Equal(Command.Ok, (await Run("build", "--target=" + dir.FullName, "--noRestore")).ExitCode);
             Assert.True(File.Exists(Path.Combine(dir.FullName, Output)));
             Assert.False(File.Exists(Output));
         });
@@ -168,24 +160,11 @@ public class BuildTests
         {
             var bad = Path.GetFullPath("bad.dll");
             File.WriteAllText(bad, "not a managed dll");
-            var (oldOut, oldErr) = (Console.Out, Console.Error);
-            using var stdout = new StringWriter();
-            using var stderr = new StringWriter();
-            try
-            {
-                Console.SetOut(stdout);
-                Console.SetError(stderr);
-                var code = await Run(command, command == "build" ? "--target=" + Project : "build");
-                Assert.Equal(Command.Error, code);
-                Assert.Empty(stdout.ToString());
-                Assert.Equal($"aix: invalid assembly '{bad}' (bad dll format){Environment.NewLine}", stderr.ToString());
-                Assert.False(File.Exists(Output));
-            }
-            finally
-            {
-                Console.SetOut(oldOut);
-                Console.SetError(oldErr);
-            }
+            var (code, stdout, stderr) = await Run(command, command == "build" ? "--target=" + Project : "build");
+            Assert.Equal(Command.Error, code);
+            Assert.Empty(stdout);
+            Assert.Equal($"aix: invalid assembly '{bad}' (bad dll format){Environment.NewLine}", stderr);
+            Assert.False(File.Exists(Output));
         });
     }
 
@@ -218,24 +197,13 @@ public class BuildTests
     {
         return InProject(async () =>
         {
-            var previousPath = Environment.GetEnvironmentVariable("PATH");
-            var previousError = Console.Error;
-            using var error = new StringWriter();
-            try
-            {
-                Environment.SetEnvironmentVariable("PATH",
-                    ""); // 清空搜索路径，若误启动构建就会报告找不到 dotnet。
-                Console.SetError(error);
-                Assert.Equal(Command.Invalid, await Run("build", arg));
-                Assert.Contains("try 'aix help build'", error.ToString());
-                Assert.EndsWith(BuildHelp, error.ToString());
-                Assert.False(File.Exists(Output));
-            }
-            finally
-            {
-                Console.SetError(previousError);
-                Environment.SetEnvironmentVariable("PATH", previousPath);
-            }
+            // 清空搜索路径，若误启动构建就会报告找不到 dotnet。
+            var result = await AixTests.Launch(Environment.CurrentDirectory, ["build", arg],
+                start => start.Environment["PATH"] = "");
+            Assert.Equal(Command.Invalid, result.ExitCode);
+            Assert.Contains("try 'aix help build'", result.Stderr);
+            Assert.EndsWith(BuildHelp, result.Stderr);
+            Assert.False(File.Exists(Output));
         });
     }
 
@@ -247,20 +215,11 @@ public class BuildTests
     {
         return InProject(async () =>
         {
-            var previousError = Console.Error;
-            using var error = new StringWriter();
-            try
-            {
-                Console.SetError(error);
-                Assert.Equal(Command.Invalid, await Run(["build", .. args]));
-                Assert.StartsWith($"aix: {message}, try 'aix help build'{Environment.NewLine}", error.ToString());
-                Assert.EndsWith(BuildHelp, error.ToString());
-                Assert.False(File.Exists(Output));
-            }
-            finally
-            {
-                Console.SetError(previousError);
-            }
+            var result = await Run(["build", .. args]);
+            Assert.Equal(Command.Invalid, result.ExitCode);
+            Assert.StartsWith($"aix: {message}, try 'aix help build'{Environment.NewLine}", result.Stderr);
+            Assert.EndsWith(BuildHelp, result.Stderr);
+            Assert.False(File.Exists(Output));
         });
     }
 
@@ -269,28 +228,18 @@ public class BuildTests
     {
         return InProject(async () =>
         {
-            var previous = Console.Out;
-            using var stdout = new StringWriter();
-            try
-            {
-                Console.SetOut(stdout);
-                Assert.Equal(0, await Run("HELP", "BUILD"));
-                var page = stdout.ToString();
-                Assert.Equal(BuildHelp, page);
-                stdout.GetStringBuilder().Clear();
-                Assert.Equal(0, await Run("help", "--commands=build"));
-                Assert.Equal(page, stdout.ToString());
-                Assert.False(File.Exists(Output));
+            var first = await Run("HELP", "BUILD");
+            Assert.Equal(0, first.ExitCode);
+            Assert.Equal(BuildHelp, first.Stdout);
+            var second = await Run("help", "--commands=build");
+            Assert.Equal(0, second.ExitCode);
+            Assert.Equal(first.Stdout, second.Stdout);
+            Assert.False(File.Exists(Output));
 
-                // 根命令列表只需包含 build，断言不依赖列宽或说明文字。
-                stdout.GetStringBuilder().Clear();
-                Assert.Equal(0, await Run("help"));
-                Assert.Matches(@"(?m)^  build(?:\s|$)", stdout.ToString());
-            }
-            finally
-            {
-                Console.SetOut(previous);
-            }
+            // 根命令列表只需包含 build，断言不依赖列宽或说明文字。
+            var root = await Run("help");
+            Assert.Equal(0, root.ExitCode);
+            Assert.Matches(@"(?m)^  build(?:\s|$)", root.Stdout);
         });
     }
 }

@@ -14,8 +14,9 @@ public partial class AixTests
     [Fact]
     public async Task 命令声明固定_入口被换成不含原命令类型的版本时仍释放环境()
     {
+        if (await TestProcess.Fork(this)) return;
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
-        using var registration = ProcessAssemblies.Register(assemblies);
+        ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
         var before = ContextIds();
         var dir = Directory.CreateTempSubdirectory("aix-changed-command-");
@@ -26,7 +27,7 @@ public partial class AixTests
             assembly.DefineDynamicModule(name);
             var file = Path.Combine(dir.FullName, name + ".dll");
             assembly.Save(file);
-            Assert.True(ProcessAssemblies.Prepare([file]).TryPublish());
+            Assert.True(ProcessAssemblies.Active.Prepare([file]).TryPublish());
             var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));
             Assert.Contains("command class 'SampleHot.Hot' not found", error.Message);
             Assert.True(ExecutedContext(before, name).IsCollectible);
@@ -39,6 +40,7 @@ public partial class AixTests
     [InlineData(true)]
     public async Task 外部命令不按动作名决定装载位置_成功失败均释放临时环境(bool fail)
     {
+        if (await TestProcess.Fork(this, fail.ToString())) return;
         var before = ContextIds();
         var (code, _, error) = await RunHot("hot-demo", "launch", $"--fail={fail}");
         Assert.Equal(fail ? Command.Error : Command.Ok, code);
@@ -54,6 +56,7 @@ public partial class AixTests
     [InlineData("version")]
     public async Task 已在默认环境的命令_不另建执行环境(string name)
     {
+        if (await TestProcess.Fork(this, name)) return;
         var before = ContextIds();
         var (code, _, error) = await Run(name);
         Assert.Equal(Command.Ok, code);
@@ -76,12 +79,13 @@ public partial class AixTests
     [Fact]
     public async Task 切换进程集合后继续使用同一棵命令树()
     {
+        if (await TestProcess.Fork(this)) return;
         var first = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var registration = ProcessAssemblies.Register(first);
+        ProcessAssemblies.Register(first);
         using var tree = Commands.Scan(first);
         var command = Commands.GetInfo("BARE");
         Assert.NotNull(command);
-        Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
+        Assert.True(ProcessAssemblies.Active.Prepare([]).TryPublish());
         Assert.Same(command, Commands.GetInfo("bare"));
         Assert.Equal(Command.Ok, await tree.Execute(new CommandContext(["bare"])));
     }
@@ -89,15 +93,18 @@ public partial class AixTests
     [Fact]
     public async Task 切换进程版本后_命令还在运行也能回收旧程序集集合()
     {
+        if (await TestProcess.Fork(this)) return;
         var stop = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         WeakReference? old = null;
+        Assemblies? published = null;
         Fixtures.Startup.Start = ctx =>
         {
             var first = Assemblies.Current;
             var command = Commands.GetInfo(ctx.Args[0]);
             Assert.NotNull(command);
             old = new WeakReference(first);
-            Assert.True(ProcessAssemblies.Prepare([]).TryPublish());
+            Assert.True(ProcessAssemblies.Active.Prepare([]).TryPublish());
+            published = Assemblies.Current;
             Assert.Same(command, Commands.GetInfo(ctx.Args[0]));
             return stop.Task;
         };
@@ -122,16 +129,18 @@ public partial class AixTests
         }
 
         Assert.Equal(Command.Ok, code);
-        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
+        Assert.Same(published, Assemblies.Current);
+        Assert.Throws<InvalidOperationException>(() => Commands.GetInfo("startup"));
     }
 
     [Fact]
-    public async Task 命令失败也清理当前版本_不能覆盖其他运行的版本()
+    public async Task 命令失败不清空当前版本_再次启动不能覆盖已有版本()
     {
+        if (await TestProcess.Fork(this)) return;
         Assert.Equal(Command.Error, (await Run("ctor-boom", "Run")).ExitCode);
-        Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
-        var first = Assemblies.FromFiles([]);
-        using var registration = ProcessAssemblies.Register(first);
+        var first = Assemblies.Current;
+        Assert.NotEmpty(first);
+        Assert.Throws<InvalidOperationException>(() => Commands.GetInfo("help"));
         var result = await Run("help");
         Assert.Equal(Command.Error, result.ExitCode);
         Assert.Contains("already initialized", result.Stderr);

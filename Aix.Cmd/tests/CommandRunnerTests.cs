@@ -60,13 +60,13 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 有可变参数重载时仍选择普通命令构造函数()
     {
-        using var registration = ProcessAssemblies.Register(Source);
         Assert.Equal(Command.Ok, await Commands.Get("admin").Execute(new CommandContext(["player", "ctor"])));
     }
 
     // 测试命令与测试代码位于同一程序集，扫描测试输出目录即可发现这些命令。
-    private static readonly Assemblies Source = Assemblies.Scan([AppContext.BaseDirectory]);
-    private readonly CommandTree _root = Commands.Scan(Source);
+    static CommandRunnerTests() => ProcessAssemblies.Register(Assemblies.Scan([AppContext.BaseDirectory]));
+
+    private readonly CommandTree _root = Commands.Scan(Assemblies.Current);
 
     public void Dispose() => _root.Dispose();
 
@@ -92,7 +92,6 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 本地只执行父命令动作_其余参数原样转交()
     {
-        using var registration = ProcessAssemblies.Register(Source);
 
         using var output = new StringWriter();
         Assert.Equal(0, await _root.Execute(new CommandContext(["admin", "list"]) { Output = output }));
@@ -123,7 +122,6 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 并发执行_参数输出错误和退出码各自独立()
     {
-        using var registration = ProcessAssemblies.Register(Source);
         var tree = Commands.Get("ADMIN");
         await Task.WhenAll(Enumerable.Range(1, 20).Select(async n =>
         {
@@ -153,7 +151,6 @@ public class CommandRunnerTests : IDisposable
     [Fact]
     public async Task 从不同层级的子树出发_一次执行即可选择深层动作()
     {
-        using var registration = ProcessAssemblies.Register(Source);
         var admin = Commands.Get("admin");
         var player = Assert.IsType<CommandInfo>(admin.Get("player"));
         var ctx = new CommandContext(["Player", "ITEM", "add", "--count=7"]);

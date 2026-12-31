@@ -117,7 +117,6 @@ public class RegistryCommandTests
     public async Task 管理命令已登记但节点未就绪_有效命令返回503_错误用法仍返回400()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var registration = ProcessAssemblies.Register(assemblies);
         using var commands = Cmd.Commands.Scan(assemblies);
         var admin = new AdminConsole();
 

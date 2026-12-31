@@ -72,8 +72,7 @@ public sealed class NodeCommandsTests(BootNode node)
     {
         NodeAssemblies Publish()
         {
-            var next = ProcessAssemblies.Prepare([]);
-            Assert.True(NodeAssemblies.TryPublish(next, ["SampleBoot"]));
+            Assert.True(NodeAssemblies.Current.TryPublish([], ["SampleBoot"]));
             return NodeAssemblies.Current;
         }
 
@@ -104,21 +103,16 @@ public sealed class NodeCommandsTests(BootNode node)
         var file = node.Assemblies.Get("SampleBoot")!.Dll;
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);
-        var next = ProcessAssemblies.Prepare([], ["SampleBoot"]);
+        Assert.True(NodeAssemblies.Current.TryPublish([], [], ["SampleBoot"]));
         try
         {
-            Assert.True(NodeAssemblies.TryPublish(next, []));
             Assert.Same(probe, Cmd.Commands.Get("ADMIN").Get("PROBE"));
             var error = await Assert.ThrowsAsync<FileLoadException>(() => _commands.Execute(Input("probe")));
             Assert.Equal("Assembly not selected for node: SampleBoot", error.Message);
         }
         finally
         {
-            if (Assemblies.Current == next.Assemblies)
-            {
-                var restored = ProcessAssemblies.Prepare([file]);
-                Assert.True(NodeAssemblies.TryPublish(restored, ["SampleBoot"]));
-            }
+            Assert.True(NodeAssemblies.Current.TryPublish([file], ["SampleBoot"]));
         }
 
         using var output = new StringWriter();

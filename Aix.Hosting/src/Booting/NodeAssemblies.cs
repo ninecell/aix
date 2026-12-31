@@ -24,7 +24,7 @@ internal sealed class NodeAssemblies
         {
             lock (Gate)
             {
-                if (_current is null || _current._assemblies != Assemblies.Current)
+                if (_current is null || !_current.Matches(Assemblies.Current))
                     throw new NodeNotReadyException();
                 return _current;
             }
@@ -44,30 +44,49 @@ internal sealed class NodeAssemblies
     // 内置服务共用的装载计划。
     private readonly AssemblyPlan _builtin;
 
-    // 生成本版装载计划所用的完整程序集集合。
-    private readonly Assemblies _assemblies;
+    // 只用原集合核对版本。计划已保留各入口所需的内容，不应让失效的计划留住整个集合。
+    private readonly WeakReference<Assemblies> _source;
+
+    // 检查计划是否按给定的程序集集合生成。
+    private bool Matches(Assemblies assemblies) => _source.TryGetTarget(out var source) && source == assemblies;
+
+    // 已经启用过的计划不能再次启动，否则停服前的更新可能在重启后生效。
+    private bool _started;
 
     // 将初始节点计划关联到当前进程版本。
     internal void Start()
     {
         lock (Gate)
         {
-            if (_current is not null) throw new InvalidOperationException("Node already started");
-            if (_assemblies != Assemblies.Current)
+            if (_started || _current is not null) throw new InvalidOperationException("Node already started");
+            if (!Matches(Assemblies.Current))
                 throw new InvalidOperationException("Node assemblies are out of date");
+            _started = true;
             _current = this;
         }
     }
 
-    // 尝试同时更新进程的程序集集合和节点装载计划，成功时返回 true。
-    // 说明：节点未启动或更新已过期时返回 false；装载计划或程序集校验失败会抛出异常。
-    internal static bool TryPublish(ProcessAssemblies.Pending pending, IEnumerable<string> entries)
+    // 根据文件变化和新入口更新进程集合与节点计划，成功时返回 true。
+    // 注意：只允许从当前计划发布。准备期间节点停止或版本改变时返回 false。
+    internal bool TryPublish(IEnumerable<string> files, IEnumerable<string> entries,
+        IEnumerable<string>? removed = null)
     {
+        ProcessAssemblies.Publication active;
+        lock (Gate)
+        {
+            if (_current != this) return false;
+            active = ProcessAssemblies.Active;
+            if (!Matches(active.Assemblies)) return false;
+        }
+
+        // 读取文件、检查依赖和生成计划都可能耗时，不能阻塞其他请求查询当前计划。
+        var pending = active.Prepare(files, removed);
+        if (!pending.TryValidate()) return false;
         var next = new NodeAssemblies(pending.Assemblies, entries);
         lock (Gate)
         {
-            if (_current is null || _current._assemblies != Assemblies.Current || !pending.TryPublish())
-                return false;
+            if (_current != this || !pending.TryPublish()) return false;
+            next._started = true;
             _current = next;
             return true;
         }
@@ -86,7 +105,7 @@ internal sealed class NodeAssemblies
     // 注意：仅被其他程序集引用的依赖库不会自动获得独立的入口计划。
     internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
-        _assemblies = assemblies;
+        _source = new WeakReference<Assemblies>(assemblies);
         _builtin = AssemblyPlan.FromFiles([], AssemblySource.FromLoaded(Hosting));
         var names = entries.Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase));

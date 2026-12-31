@@ -1,69 +1,50 @@
 namespace Aix.Alc;
 
-// 管理进程当前使用的程序集集合，负责初始化、更新和清理。
+// 登记进程的初始程序集集合，并发布后续版本。
 internal static class ProcessAssemblies
 {
-    // 保护当前集合的登记、替换和清除，防止并发发布覆盖彼此的结果。
+    // 串行执行首次登记和版本切换，防止并发发布覆盖彼此的结果。
     private static readonly Lock Gate = new();
 
-    // 获取进程当前使用的程序集集合。尚未登记或登记已结束时抛出异常。
+    // 获取进程当前使用的程序集集合。尚未登记时抛出异常。
     internal static Assemblies Current => Active.Assemblies;
 
-    // 当前的登记记录，包含生效的集合、登记凭证和发布标记。未登记时为 null。
-    private static RegistrationState? State
+    // 当前生效的版本。仅在首次登记前为 null。
+    private static Publication? State
     {
         get => Volatile.Read(ref field);
         set => Volatile.Write(ref field, value);
     }
 
-    // 取得有效的登记记录，未登记时拒绝读取或准备更新。
-    private static RegistrationState Active =>
+    // 取得当前生效的版本，未登记时拒绝读取或准备更新。
+    internal static Publication Active =>
         State ?? throw new Exception("Process assemblies are not initialized");
 
-    // 登记初始程序集集合，返回用于结束本次登记的凭证。
-    // 注意：释放凭证前不能重复登记，即使中途更新了集合也一样。
-    internal static IDisposable Register(Assemblies initial)
+    // 登记进程的初始程序集集合。
+    // 注意：每个进程只能成功登记一次，之后只能通过发布更新来切换版本。
+    internal static void Register(Assemblies initial)
     {
         ArgumentNullException.ThrowIfNull(initial);
         lock (Gate)
         {
             if (State is not null) throw new Exception("Process assemblies already initialized");
-            var owner = new Registration();
-            State = new RegistrationState(owner, initial);
-            return owner;
+            State = new Publication(initial);
         }
     }
 
-    // 根据新增、替换的文件和要移除的程序集名生成待发布的集合。
-    // 说明：只有 TryPublish 成功后，Current 才会返回新集合。
-    internal static Pending Prepare(IEnumerable<string> files, IEnumerable<string>? removed = null)
+    // 将生效的程序集集合和发布标记作为一个整体切换，保证读取时二者一致。
+    internal sealed class Publication(Assemblies assemblies)
     {
-        return new Pending(files, removed);
-    }
-
-    // 记录当前生效的程序集集合、登记凭证和发布标记。
-    private sealed class RegistrationState(Registration owner, Assemblies assemblies)
-    {
-        // 本次运行的登记凭证。发布新集合时沿用同一份凭证。
-        internal Registration Owner { get; } = owner;
-
-        // 当前生效的程序集集合。
         internal Assemblies Assemblies { get; } = assemblies;
 
-        // 区分每次登记和发布，防止旧的更新覆盖后来重新登记的同一份集合。
+        // 标识本次发布。即使文件内容完全相同，每次发布也使用不同的标记。
         internal object Stamp { get; } = new();
-    }
 
-    // Register 返回的登记凭证，用于在本次运行结束时解除登记。
-    // 说明：释放凭证会清除本次运行最后生效的集合，不影响之后的登记。
-    private sealed class Registration : IDisposable
-    {
-        public void Dispose()
+        // 以本版本为基准，根据新增、替换的文件和要移除的程序集名生成待发布的集合。
+        // 说明：只有 TryPublish 成功后，Current 才会返回新集合。
+        internal Pending Prepare(IEnumerable<string> files, IEnumerable<string>? removed = null)
         {
-            lock (Gate)
-            {
-                if (State?.Owner == this) State = null;
-            }
+            return new Pending(this, files, removed);
         }
     }
 
@@ -72,32 +53,43 @@ internal static class ProcessAssemblies
     internal sealed class Pending
     {
         // 记录准备更新时的发布标记，供 TryPublish 判断本次更新是否已过期。
-        // 说明：Prepare 在读取文件前保存当前的 Stamp，之后 _stamp 不再改变。
-        // 每次 Register 或 TryPublish 成功都会生成新的 Stamp，之前准备的更新便不能再发布。
+        // 说明：Prepare 在读取文件前保存基准版本的 Stamp，之后 _stamp 不再改变。
+        // 首次登记生成初始标记，每次发布成功都会换用新标记，使基于旧标记的更新失效。
         private readonly object _stamp;
 
-        internal Pending(IEnumerable<string> files, IEnumerable<string>? removed)
+        // 候选集合及其基准不会改变，可在进入发布锁前完成校验。
+        private volatile bool _validated;
+
+        internal Pending(Publication active, IEnumerable<string> files, IEnumerable<string>? removed)
         {
-            // 文件读取期间可能有其他发布，必须在开始读取前确定基准。
-            var active = Active;
             _stamp = active.Stamp;
+            // update 会创建新的 assemblies 实例，不会修改已有实例
             Assemblies = active.Assemblies.Update(files, removed);
         }
 
         // 准备发布的新程序集集合，可在发布前用它检查依赖和创建装载计划。
         internal Assemblies Assemblies { get; }
 
-        // 校验并发布新集合，成功时返回 true。
-        // 说明：准备期间若已有其他发布或本次登记已结束，返回 false；依赖或程序集冲突会抛出异常。
+        // 校验待发布的集合。基准已过期时返回 false，依赖缺失或程序集冲突时抛出异常。
+        internal bool TryValidate()
+        {
+            var active = Active;
+            // 严格控制
+            if (active.Stamp != _stamp) return false;
+            if (_validated) return true;
+            Validate(active.Assemblies);
+            _validated = true;
+            return true;
+        }
+
+        // 校验并发布新集合。准备或校验期间已有其他版本发布时返回 false。
         internal bool TryPublish()
         {
-            var active = State;
-            if (active is null || active.Stamp != _stamp) return false;
-            Validate(active.Assemblies);
+            if (!TryValidate()) return false;
             lock (Gate)
             {
-                if (State != active) return false;
-                State = new RegistrationState(active.Owner, Assemblies);
+                if (Active.Stamp != _stamp) return false;
+                State = new Publication(Assemblies);
                 return true;
             }
         }

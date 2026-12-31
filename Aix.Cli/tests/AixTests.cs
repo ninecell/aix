@@ -41,9 +41,26 @@ public partial class AixTests
         return RunIn(AppContext.BaseDirectory, args);
     }
 
-    // 在指定工作目录中运行命令并捕获输出，结束后恢复工作目录和控制台输出流。
+    // 在测试进程中运行单个测试，或直接调用命令行入口。显式用 UTF-8 写入管道，不改 Windows 控制台代码页。
+    private static async Task<int> Main(string[] args)
+    {
+        if (args is not ["cli", .. var command]) return await TestProcess.Main(args);
+        await using var stdout = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+        await using var stderr = new StreamWriter(Console.OpenStandardError()) { AutoFlush = true };
+        Console.SetOut(stdout);
+        Console.SetError(stderr);
+        return await Aix.Main(command);
+    }
+
+    // 以测试程序集为入口，保证测试命令和依赖仍由默认环境加载。
+    internal static Task<(int ExitCode, string Stdout, string Stderr)> Launch(string dir, string[] args,
+        Action<System.Diagnostics.ProcessStartInfo>? configure = null) =>
+        TestProcess.Run(dir, [typeof(AixTests).Assembly.Location, "cli", .. args], configure);
+
+    // 需要观察装载记录或静态回调时，整个测试已在独立进程中，直接执行入口。
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunIn(string dir, params string[] args)
     {
+        if (!TestProcess.IsChild) return await Launch(dir, args);
         var oldDir = Directory.GetCurrentDirectory();
         var (oldOut, oldErr) = (Console.Out, Console.Error);
         var stdout = new StringWriter();
@@ -136,6 +153,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_默认动作用参数默认值()
     {
+        if (await TestProcess.Fork(this)) return;
         // 测试命令已在默认加载上下文中，不应再加载一份测试程序集。
         var before = ContextIds();
         var (exitCode, stdout, stderr) = await Run("start-demo");
@@ -337,8 +355,9 @@ public partial class AixTests
     [Fact]
     public async Task 运行_实参是派生上下文也只调用契约规定的构造函数()
     {
+        if (await TestProcess.Fork(this)) return;
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var registration = ProcessAssemblies.Register(assemblies);
+        ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
         var ctx = new Fixtures.DerivedCommandContext(["ctor-boom", "Run"]);
         var e = await Assert.ThrowsAsync<InvalidOperationException>(() => tree.Execute(ctx));
@@ -368,18 +387,11 @@ public partial class AixTests
     [Fact]
     public async Task 运行_AIX_DEBUG时动作异常带堆栈()
     {
-        Environment.SetEnvironmentVariable("AIX_DEBUG", "1");
-        try
-        {
-            var (exitCode, _, stderr) = await Run("start-demo", "boom");
-            Assert.Equal((int)Command.Error, exitCode);
-            Assert.Contains("boom", stderr);
-            Assert.Contains("   at ", stderr);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("AIX_DEBUG", null);
-        }
+        var (exitCode, _, stderr) = await Launch(AppContext.BaseDirectory, ["start-demo", "boom"],
+            start => start.Environment["AIX_DEBUG"] = "1");
+        Assert.Equal((int)Command.Error, exitCode);
+        Assert.Contains("boom", stderr);
+        Assert.Contains("   at ", stderr);
     }
 
     [Fact]
@@ -989,6 +1001,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_业务命令dll按需装载不进Default_异步动作结束释放临时环境()
     {
+        if (await TestProcess.Fork(this)) return;
         var before = ContextIds();
         var (exitCode, stdout, stderr) = await RunHot("hot-demo");
         Assert.Empty(stderr);
@@ -1004,6 +1017,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_选不到业务动作不创建环境()
     {
+        if (await TestProcess.Fork(this)) return;
         var before = ContextIds();
         var (code, _, error) = await RunHot("hot-demo", "missing");
         Assert.Equal(Command.Invalid, code);
@@ -1014,6 +1028,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_业务动作抛异常也释放临时环境()
     {
+        if (await TestProcess.Fork(this)) return;
         var before = ContextIds();
         var (code, _, error) = await RunHot("hot-demo", "inspect", "--names=missing");
         Assert.Equal(Command.Invalid, code);
@@ -1025,11 +1040,12 @@ public partial class AixTests
     [Fact]
     public async Task 运行_未登记的命令程序集不创建环境()
     {
+        if (await TestProcess.Fork(this)) return;
         var before = ContextIds();
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([HotDll]);
-        using var registration = ProcessAssemblies.Register(assemblies);
+        ProcessAssemblies.Register(assemblies);
         using var tree = Commands.Scan(assemblies);
-        Assert.True(ProcessAssemblies.Prepare([], ["SampleHot"]).TryPublish());
+        Assert.True(ProcessAssemblies.Active.Prepare([], ["SampleHot"]).TryPublish());
         var error = await Assert.ThrowsAsync<Exception>(() => tree.Execute(new CommandContext(["hot-demo"])));
         Assert.Contains("assembly 'SampleHot' is not registered", error.Message);
         AssertNoNewContext(before);
@@ -1069,6 +1085,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_help零装载()
     {
+        if (await TestProcess.Fork(this)) return;
         // 帮助页只需读取元数据，不应为显示外部命令而加载其程序集执行代码。
         var before = ContextIds();
         var dir = HotDeployDir();
@@ -1093,6 +1110,7 @@ public partial class AixTests
     [Fact]
     public async Task 运行_部署目录里有坏文件_问题一次报全不启动()
     {
+        if (await TestProcess.Fork(this)) return;
         // 即使请求的是内置 version 命令，遇到无效程序集文件也应终止启动并返回 1。
         var dir = Path.Combine(Path.GetTempPath(), "aix-baddll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -1114,6 +1132,8 @@ public partial class AixTests
             // 扫描问题逐行带有程序名前缀，不附加异常类型名。
             Assert.All(lines, l => Assert.StartsWith("aix: ", l));
             Assert.DoesNotContain(lines, l => l.Contains("Exception"));
+            Assert.Contains("not initialized", Assert.ThrowsAny<Exception>(() => Assemblies.Current).Message);
+            Assert.Equal(Command.Ok, (await Run("version")).ExitCode);
         }
         finally
         {
@@ -1216,16 +1236,15 @@ public partial class AixTests
     public async Task 运行_只扫描工作目录和exe旁目录_忽略BASEDIR()
     {
         var root = Directory.CreateTempSubdirectory("aix-scan-");
-        var oldBasedir = Environment.GetEnvironmentVariable("BASEDIR");
         try
         {
             var cwd = root.CreateSubdirectory("work");
             var server = root.CreateSubdirectory("server");
             File.WriteAllText(Path.Combine(server.FullName, "bad.dll"), "not a managed dll");
-            Environment.SetEnvironmentVariable("BASEDIR", server.FullName);
 
             File.Copy(HotDll, Path.Combine(cwd.FullName, "SampleHot.dll"));
-            var (exitCode, stdout, stderr) = await RunIn(cwd.FullName, "help");
+            var (exitCode, stdout, stderr) = await Launch(cwd.FullName, ["help"],
+                start => start.Environment["BASEDIR"] = server.FullName);
             Assert.Equal(0, exitCode);
             Assert.Empty(stderr);
             Assert.Contains("hot-demo", stdout);
@@ -1233,7 +1252,6 @@ public partial class AixTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("BASEDIR", oldBasedir);
             root.Delete(true);
         }
     }

@@ -12,7 +12,6 @@ public sealed partial class Assemblies
         var problems = new List<string>();
         var files = FindFiles(dirs, problems);
         var entries = ReadAssemblies(files, problems);
-        CheckConflicts(entries, problems);
         return problems.Count > 0
             ? throw new AlcException(problems)
             : new Assemblies(entries);
@@ -40,47 +39,69 @@ public sealed partial class Assemblies
         return files;
     }
 
-    // 读取托管程序集的元数据，收集损坏或无法读取的文件信息。
-    private static List<Metadata> ReadAssemblies(List<string> files, List<string> problems)
+    // 按程序集声明的简单名建立索引，收集重复部署和与默认环境重名的问题。
+    private static Dictionary<string, Metadata> ReadAssemblies(List<string> files, List<string> problems)
     {
-        var entries = new List<Metadata>();
+        var entries = new Dictionary<string, Metadata>(files.Count, NameComparer);
+        Dictionary<string, List<string>>? duplicates = null;
         foreach (var file in files)
-            try
+        {
+            var meta = ReadAssembly(file, problems);
+            if (meta is null) continue;
+
+            var name = meta.Identity.Name;
+            // 默认环境的原件可以扫描，其他位置的每份副本都要单独报告。
+            if (Defaults.FrameworkFile(name) is { } provided && !PathsComparer.Equals(meta.Dll, provided))
             {
-                entries.Add(Metadata.Read(file));
-            }
-            catch (Exception e) when (e is NoMetadataException or SatelliteAssemblyException)
-            {
+                problems.Add(Provided(meta, provided));
                 continue;
             }
-            catch (BadImageFormatException e)
+
+            if (entries.TryAdd(name, meta)) continue;
+
+            // 同名文件合并为一条错误。只保留副本路径，不必保留它们的文件内容。
+            duplicates ??= new Dictionary<string, List<string>>(NameComparer);
+            if (!duplicates.TryGetValue(name, out var paths))
             {
-                problems.Add($"{e.Message} (bad dll format)");
+                var first = entries[name];
+                paths = [first.Dll];
+                duplicates.Add(first.Identity.Name, paths);
             }
-            catch (Exception e)
-            {
-                problems.Add($"cannot read assembly '{file}': {(e.InnerException ?? e).Message}");
-            }
+
+            paths.Add(meta.Dll);
+        }
+
+        if (duplicates is null) return entries;
+        foreach (var (name, paths) in duplicates)
+        {
+            var locations = string.Join(", ", paths.Select(path => $"'{path}'"));
+            problems.Add($"assembly '{name}' is deployed more than once: {locations}");
+        }
 
         return entries;
     }
 
-    // 检查是否有多个文件声明同一程序集名，或有文件与 .NET 启动器指定的程序集重名。
-    private static void CheckConflicts(List<Metadata> entries, List<string> problems)
+    // 读取单个托管程序集。跳过原生库和卫星资源程序集，其他读取错误记入问题清单。
+    private static Metadata? ReadAssembly(string file, List<string> problems)
     {
-        foreach (var group in entries.GroupBy(m => m.Identity.Name, NameComparer))
-            if (Defaults.FrameworkFile(group.Key) is { } provided)
-            {
-                // 默认环境的文件本身可以被扫描，但不能在别处再部署同名文件。
-                problems.AddRange(from copy in @group
-                    where !PathsComparer.Equals(copy.Dll, provided)
-                    select Provided(copy, provided));
-            }
-            else if (group.Count() > 1)
-            {
-                var paths = string.Join(", ", group.Select(m => $"'{m.Dll}'"));
-                problems.Add($"assembly '{group.Key}' is deployed more than once: {paths}");
-            }
+        try
+        {
+            return Metadata.Read(file);
+        }
+        catch (Exception e) when (e is NoMetadataException or SatelliteAssemblyException)
+        {
+            return null;
+        }
+        catch (BadImageFormatException e)
+        {
+            problems.Add($"{e.Message} (bad dll format)");
+        }
+        catch (Exception e)
+        {
+            problems.Add($"cannot read assembly '{file}': {(e.InnerException ?? e).Message}");
+        }
+
+        return null;
     }
 
     // 生成与默认程序集重名的错误信息，列出两个文件的路径和版本。

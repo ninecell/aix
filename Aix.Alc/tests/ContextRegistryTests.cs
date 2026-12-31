@@ -71,8 +71,9 @@ public sealed class ContextRegistryTests
     }
 
     [Fact]
-    public void 只查已装载程序集会漏掉旧计划里尚未首次调用的依赖()
+    public async Task 只查已装载程序集会漏掉旧计划里尚未首次调用的依赖()
     {
+        if (await TestProcess.Fork(this)) return;
         var dir = Directory.CreateTempSubdirectory("aix-late-");
         try
         {
@@ -81,7 +82,7 @@ public sealed class ContextRegistryTests
             WriteCaller(root);
             File.Copy(Samples.C, dependency);
             var registry = Assemblies.FromFiles([root, dependency]);
-            using var registration = ProcessAssemblies.Register(registry);
+            ProcessAssemblies.Register(registry);
             var plan = AssemblyPlan.FromSnapshot(registry, [root]);
             using var old = plan.CreateContext("login");
             var caller = old.Require("Caller");
@@ -89,7 +90,7 @@ public sealed class ContextRegistryTests
             File.Copy(Samples.Cv2, dependency, true);
             Assert.Null(old.Get("SampleC"));
             Assert.True(plan.IsPrivate("SampleC"));
-            var pending = ProcessAssemblies.Prepare([dependency]);
+            var pending = ProcessAssemblies.Active.Prepare([dependency]);
             var candidate = pending.Assemblies;
             Assert.Same(registry.Get("Caller"), candidate.Get("Caller"));
             Assert.NotSame(registry.Get("SampleC"), candidate.Get("SampleC"));

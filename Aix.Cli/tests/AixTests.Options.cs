@@ -18,6 +18,7 @@ public partial class AixTests
     [Fact]
     public async Task 选项帮助_只读热侧构造参数_不装载也不构造()
     {
+        if (await TestProcess.Fork(this)) return;
         var before = ContextIds();
         var (code, page, error) = await RunHot("help", "option-probe", "Show");
         Assert.Empty(error);

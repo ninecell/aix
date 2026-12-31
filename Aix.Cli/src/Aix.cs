@@ -24,7 +24,7 @@ internal static class Aix
 
         try
         {
-            using var registration = Initialize();
+            Initialize();
             using var commands = Commands.Scan(Assemblies.Current);
             return await commands.Execute(new CommandContext(args));
         }
@@ -58,11 +58,10 @@ internal static class Aix
     }
 
     // 递归扫描程序目录和当前工作目录，登记进程的初始程序集集合。
-    // 注意：释放返回的对象会结束本次登记，即使期间已切换到新的程序集集合。
     // 说明：同步完成扫描，避免 Main 等待命令结束时仍持有已被替换的集合。
-    private static IDisposable Initialize()
+    private static void Initialize()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, Directory.GetCurrentDirectory()]);
-        return ProcessAssemblies.Register(assemblies);
+        ProcessAssemblies.Register(assemblies);
     }
 }
