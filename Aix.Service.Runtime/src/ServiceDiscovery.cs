@@ -6,7 +6,7 @@ using Aix.Conf;
 namespace Aix.Service.Runtime;
 
 // 从扫描结果中按名称查找服务，汇总选中程序集里的服务描述。
-// 注意：索引中的类型依赖扫描结果。释放 TypeSnapshot 后只能使用已取得的服务描述。
+// 注意：索引中的类型依赖检查器。释放检查器后只能使用已取得的服务描述。
 internal sealed class ServiceDiscovery
 {
     private readonly Type _section;
@@ -18,11 +18,11 @@ internal sealed class ServiceDiscovery
     private readonly Dictionary<string, ServiceDescriptor> _selected = new(StringComparer.Ordinal);
 
     // 从元数据建立服务名称和程序集的索引，不执行服务代码。
-    internal ServiceDiscovery(TypeSnapshot types)
+    internal ServiceDiscovery(TypeInspector inspector)
     {
-        _section = types.Resolve<Section>();
-        _service = types.Resolve<Service>();
-        foreach (var (type, attr) in types.TypesWithAttribute<ServiceDescriptorAttribute>())
+        _section = inspector.Resolve<Section>();
+        _service = inspector.Resolve<Service>();
+        foreach (var (type, attr) in inspector.TypesWithAttribute<ServiceDescriptorAttribute>())
         {
             var name = type.Assembly.GetName().Name ?? throw new Exception("Missing service assembly name");
             if (!_byAssembly.TryGetValue(name, out var declarations)) _byAssembly.Add(name, declarations = []);
@@ -68,9 +68,9 @@ internal sealed class ServiceDiscovery
     }
 
     // 校验扫描结果中的全部服务，返回按服务种类索引的描述表。
-    internal static IDictionary<string, ServiceDescriptor> Discover(TypeSnapshot types)
+    internal static IDictionary<string, ServiceDescriptor> Discover(TypeInspector inspector)
     {
-        var discovery = new ServiceDiscovery(types);
+        var discovery = new ServiceDiscovery(inspector);
         foreach (var name in discovery._byAssembly.Keys.ToArray()) discovery.Include(name);
         return discovery.Selected;
     }

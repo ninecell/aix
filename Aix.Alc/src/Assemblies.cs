@@ -73,26 +73,27 @@ public sealed partial class Assemblies : IReadOnlyCollection<AssemblyImage>
         return new Assemblies(ReadFiles(files));
     }
 
-    // 打开一次按需查询，供多种声明查找共用同一份程序集内容和类型身份。
-    // 注意：用完后释放查询结果。读取全部类型时仍会扫描整个集合。
-    internal TypeSnapshot InspectTypes()
+    /// <summary>创建类型检查器，按需读取集合中所有程序集的类型声明，不执行程序集中的代码。</summary>
+    /// <remarks>用完后释放检查器。需要立即读取全部类型时调用 <see cref="TypeInspector.Scan"/>。</remarks>
+    public TypeInspector CreateTypeInspector()
     {
-        return new TypeSnapshot(this);
+        return new TypeInspector(this);
     }
 
-    // 扫描集合中的所有程序集，返回它们声明的类型。
-    // 说明：使用 MetadataLoadContext 读取元数据，不执行程序集中的代码。
-    // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
-    public TypeSnapshot ScanTypes()
+    /// <summary>创建只检查指定程序集的类型检查器，集合中的其他程序集仍可用于解析依赖。</summary>
+    /// <param name="assemblyNames">程序集简单名，忽略大小写，按首次出现的顺序去重。空列表不检查任何类型。</param>
+    /// <remarks>名称不存在时抛出异常。用完后释放检查器。</remarks>
+    public TypeInspector CreateTypeInspector(IEnumerable<string> assemblyNames)
     {
-        return ScanTypes(null);
-    }
-
-    // 扫描集合中指定文件的类型声明。files 为 null 时扫描全部程序集，传空列表时不扫描。
-    // 说明：传入 problems 后，遇到读取错误会记录原因并继续扫描。
-    internal TypeSnapshot ScanTypes(IEnumerable<string>? files, List<string>? problems = null)
-    {
-        return TypeSnapshot.Scan(this, files, problems);
+        ArgumentNullException.ThrowIfNull(assemblyNames);
+        var targets = new List<AssemblyImage>();
+        var seen = new HashSet<string>(NameComparer);
+        foreach (var name in assemblyNames)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            if (seen.Add(name)) targets.Add(Find(name));
+        }
+        return new TypeInspector(this, targets);
     }
 
     /// <summary>为入口程序集和它的依赖创建独立的装载环境。用完后请释放该环境。</summary>

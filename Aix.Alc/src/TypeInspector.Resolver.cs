@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace Aix.Alc;
 
-public sealed partial class TypeSnapshot
+public sealed partial class TypeInspector
 {
     // 在本次查询中按名称或映像解析程序集，记录对应的原始文件路径。
     private sealed class Resolver : MetadataAssemblyResolver, IDisposable
@@ -24,7 +24,7 @@ public sealed partial class TypeSnapshot
         // 优先使用指定集合的映像，只有运行时和装载器的基础依赖才允许从默认路径解析。
         public override Assembly? Resolve(MetadataLoadContext context, AssemblyName assemblyName)
         {
-            var assemblies = _assemblies ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+            var assemblies = _assemblies ?? throw new ObjectDisposedException(nameof(TypeInspector));
             if (assemblyName.Name is { } name && assemblies.Get(name) is { } image)
                 return Load(context, image);
 
@@ -53,7 +53,7 @@ public sealed partial class TypeSnapshot
             }
         }
 
-        // 查找本次查询实际解析过的程序集。其他快照中的同名程序集不匹配。
+        // 查找本次查询实际解析过的程序集。其他检查器中的同名程序集不匹配。
         internal string? SourceFile(Assembly assembly)
         {
             lock (_loaded)

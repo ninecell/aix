@@ -25,8 +25,8 @@ public sealed class NodeServicesTests : IDisposable
         var store = Module("Store", [("store", [])]);
         var other = Module("Login", [("login", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.InspectTypes();
-        var services = new ServiceDiscovery(types);
+        using var inspector = assemblies.CreateTypeInspector();
+        var services = new ServiceDiscovery(inspector);
         var list = new ServiceList();
         list.Add("player");
         var order = StartupOrder.Expand(list.Entries, services.Resolve);
@@ -47,8 +47,8 @@ public sealed class NodeServicesTests : IDisposable
         var first = Module("Player", [("player", ["missing"])]);
         var other = Module("Other", [("other", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.InspectTypes();
-        var services = new ServiceDiscovery(types);
+        using var inspector = assemblies.CreateTypeInspector();
+        var services = new ServiceDiscovery(inspector);
         var order = StartupOrder.Expand([new ServiceEntry("player") { Depends = [] }], services.Resolve);
         // 展开后的 Depends 一定有值，空数组表示没有依赖。
         Assert.Empty(Assert.Single(order).Depends!);
@@ -65,8 +65,8 @@ public sealed class NodeServicesTests : IDisposable
         var right = Module("Right", [("duplicate", [])]);
         Module("Game", [("game", [])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.InspectTypes();
-        var services = new ServiceDiscovery(types);
+        using var inspector = assemblies.CreateTypeInspector();
+        var services = new ServiceDiscovery(inspector);
         Assert.NotNull(services.Resolve("game"));
         var error = Assert.Throws<Exception>(() => services.Resolve("duplicate"));
         Assert.Contains(left, error.Message);
@@ -80,8 +80,8 @@ public sealed class NodeServicesTests : IDisposable
         // 第二个声明的依赖名无效。校验失败时，第一个服务也不能进入已选清单。
         var name = Module("Broken", [("one", []), ("two", ["bad dependency"])]);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory, _dir.FullName]);
-        using var types = assemblies.InspectTypes();
-        var services = new ServiceDiscovery(types);
+        using var inspector = assemblies.CreateTypeInspector();
+        var services = new ServiceDiscovery(inspector);
         var first = Assert.Throws<Exception>(() => services.Include(name));
         Assert.Contains("Invalid service dependency", first.Message);
         Assert.Empty(services.Selected);

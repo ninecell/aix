@@ -111,8 +111,9 @@ internal sealed class NodeAssemblies
         {
             var entry = previous.AssemblyName;
             var plan = Next.ForService(entry);
-            using var types = Assemblies.ScanTypes([Assemblies.Find(entry).Dll]);
-            if (!ServiceDiscovery.Discover(types).TryGetValue(previous.Kind, out var descriptor))
+            using var inspector = Assemblies.CreateTypeInspector([entry]);
+            inspector.Scan();
+            if (!ServiceDiscovery.Discover(inspector).TryGetValue(previous.Kind, out var descriptor))
                 throw new InvalidOperationException($"Service missing from reload candidate: {previous.Kind}");
             return new ServiceDefinition(descriptor, plan);
         }

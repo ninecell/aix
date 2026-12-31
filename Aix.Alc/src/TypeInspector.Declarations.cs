@@ -3,7 +3,7 @@ using System.Reflection.Metadata;
 
 namespace Aix.Alc;
 
-public sealed partial class TypeSnapshot
+public sealed partial class TypeInspector
 {
     // 查找可能带有指定特性的类型，供需要逐类型核对特性并汇总错误的查询使用。
     // 注意：不提前解析特性类型，缺少特性依赖时仍能定位到每个受影响的声明。

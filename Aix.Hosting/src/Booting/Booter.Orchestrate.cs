@@ -16,9 +16,9 @@ internal partial class Booter
     private List<ServiceEntry> Orchestrate()
     {
         var assemblies = Assemblies.Current;
-        using var types = assemblies.InspectTypes();
+        using var inspector = assemblies.CreateTypeInspector();
         var nodeConf = Node.Current;
-        var (assemblyName, methodToken) = FindOrchestrator(types, nodeConf.Type);
+        var (assemblyName, methodToken) = FindOrchestrator(inspector, nodeConf.Type);
         var orchestration = InvokeOrchestrator(assemblies, assemblyName, methodToken);
 
         foreach (var file in orchestration.ConfigFiles)
@@ -26,7 +26,7 @@ internal partial class Booter
         nodeConf.CheckUnchanged(Node.Current);
 
         // 同一部署目录可包含多个节点，只校验本节点选中的程序集中的服务。
-        var services = new ServiceDiscovery(types);
+        var services = new ServiceDiscovery(inspector);
         services.Include(NodeAssemblies.HostingName);
         services.Include(assemblyName);
         var order = StartupOrder.Expand(orchestration.ServiceEntries.Entries, services.Resolve);
@@ -40,17 +40,17 @@ internal partial class Booter
     }
 
     // 从元数据中查找节点唯一的编排入口，返回程序集名和方法标识。
-    private static (string AssemblyName, int MethodToken) FindOrchestrator(TypeSnapshot types, string nodeType)
+    private static (string AssemblyName, int MethodToken) FindOrchestrator(TypeInspector inspector, string nodeType)
     {
         const StringComparison noCase = StringComparison.OrdinalIgnoreCase;
         MethodInfo? entry = null;
-        foreach (var (method, attr) in types.MethodsWithAttribute<OrchestratorAttribute>())
+        foreach (var (method, attr) in inspector.MethodsWithAttribute<OrchestratorAttribute>())
         {
             var key = attr.ConstructorArguments[0].Value as string;
             if (string.IsNullOrWhiteSpace(key))
                 throw new Exception($"Empty orchestrator node type: {Describe(method)}");
             if (!string.Equals(key, nodeType, noCase)) continue;
-            ValidateOrchestrator(types, method);
+            ValidateOrchestrator(inspector, method);
             if (entry is not null)
                 throw new Exception($"Duplicate orchestrators for node type '{nodeType}': " +
                                     $"{Describe(entry)} and {Describe(method)}");
@@ -82,13 +82,13 @@ internal partial class Booter
     }
 
     // 检查编排方法的签名，拒绝可能在清单填写完成前就返回的 async void 方法。
-    private static void ValidateOrchestrator(TypeSnapshot types, MethodInfo method)
+    private static void ValidateOrchestrator(TypeInspector inspector, MethodInfo method)
     {
-        var asyncMarker = types.Resolve<AsyncStateMachineAttribute>();
+        var asyncMarker = inspector.Resolve<AsyncStateMachineAttribute>();
         if (!method.IsPublic || !method.IsStatic || method.IsAbstract || method.ContainsGenericParameters ||
             method.CallingConvention.HasFlag(CallingConventions.VarArgs) ||
-            method.ReturnType != types.Resolve(typeof(void)) ||
-            method.GetParameters() is not [{ ParameterType: var input }] || input != types.Resolve<Orchestration>() ||
+            method.ReturnType != inspector.Resolve(typeof(void)) ||
+            method.GetParameters() is not [{ ParameterType: var input }] || input != inspector.Resolve<Orchestration>() ||
             method.CustomAttributes.Any(a => a.AttributeType == asyncMarker))
             throw new Exception(
                 $"Invalid orchestrator {Describe(method)}: expected synchronous public static void method(Orchestration)");

@@ -33,10 +33,10 @@ public sealed class AssemblyUpdateTests
             Assert.Contains(next.Find("Agent"), next.Dependents(["BaseApi"], true));
             Assert.Contains(next.Find("BaseApi"), next.Dependencies(["Agent"], true));
             Assert.Same(initial.Find("ServerApi"), Assert.Single(next.Dependencies("Agent")));
-            using var types = next.ScanTypes([agentFile]);
-            var derived = Assert.Single(Assert.Single(types).GetInterfaces(), t => t.Name == "IServer");
+            using var inspector = next.CreateTypeInspector(["Agent"]);
+            var derived = Assert.Single(Assert.Single(inspector.Types).GetInterfaces(), t => t.Name == "IServer");
             var contract = Assert.Single(derived.GetInterfaces(), t => t.Name == "IBase");
-            Assert.Equal(baseFile, types.SourceFile(contract));
+            Assert.Equal(baseFile, inspector.SourceFile(contract));
 
             var plan = next.Plan("Agent", owner.Export("ServerApi"));
             Assert.False(plan.IsPrivate("BaseApi"));

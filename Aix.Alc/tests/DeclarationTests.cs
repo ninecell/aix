@@ -43,8 +43,8 @@ public sealed class DeclarationTests : IDisposable
     [Fact]
     public void 允许重复的特性逐条返回()
     {
-        using var types = Assemblies.Scan([AppContext.BaseDirectory]).InspectTypes();
-        var labels = types.MethodsWithAttribute<LabelAttribute>();
+        using var inspector = Assemblies.Scan([AppContext.BaseDirectory]).CreateTypeInspector();
+        var labels = inspector.MethodsWithAttribute<LabelAttribute>();
         Assert.Equal(["one", "two"], labels.Select(m => (string?)m.Attribute.ConstructorArguments[0].Value).Order());
     }
 
@@ -53,40 +53,41 @@ public sealed class DeclarationTests : IDisposable
     {
         var path = typeof(DeclarationTests).Assembly.Location;
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
-        using var types = assemblies.InspectTypes();
-        var methods = types.MethodsWithAttribute<ProbeAttribute>();
+        using var inspector = assemblies.CreateTypeInspector();
+        var methods = inspector.MethodsWithAttribute<ProbeAttribute>();
         Assert.Equal(["First", "Second"], methods.Select(m => m.Method.Name).Order());
-        var (type, attribute) = Assert.Single(types.TypesWithAttribute<ProbeAttribute>());
-        Assert.Same(types.Resolve<Source>(), type);
-        Assert.Same(types.Resolve<ProbeAttribute>(), attribute.AttributeType);
+        var (type, attribute) = Assert.Single(inspector.TypesWithAttribute<ProbeAttribute>());
+        Assert.Same(inspector.Resolve<Source>(), type);
+        Assert.Same(inspector.Resolve<ProbeAttribute>(), attribute.AttributeType);
         Assert.All(methods, m => Assert.Same(type, m.Method.DeclaringType));
-        Assert.Equal(path, types.SourceFile(type));
-        using var all = assemblies.ScanTypes();
-        Assert.Equal(all.Select(t => t.AssemblyQualifiedName), types.Select(t => t.AssemblyQualifiedName));
-        Assert.Same(type, Assert.Single(types.TypesWithAttribute<ProbeAttribute>()).Type);
+        Assert.Equal(path, inspector.SourceFile(type));
+        using var all = assemblies.CreateTypeInspector();
+        all.Scan();
+        Assert.Equal(all.Types.Select(t => t.AssemblyQualifiedName), inspector.Types.Select(t => t.AssemblyQualifiedName));
+        Assert.Same(type, Assert.Single(inspector.TypesWithAttribute<ProbeAttribute>()).Type);
     }
 
     [Fact]
     public async Task 并发查找声明和读取全量列表时类型身份一致()
     {
-        using var types = Assemblies.Scan([AppContext.BaseDirectory]).InspectTypes();
+        using var inspector = Assemblies.Scan([AppContext.BaseDirectory]).CreateTypeInspector();
         var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() => (i % 3) switch
         {
-            0 => types.Single(t => t.FullName == typeof(Source).FullName),
-            1 => types.TypesWithAttribute<ProbeAttribute>().Single().Type,
-            _ => types.MethodsWithAttribute<ProbeAttribute>().First().Method.DeclaringType
+            0 => inspector.Types.Single(t => t.FullName == typeof(Source).FullName),
+            1 => inspector.TypesWithAttribute<ProbeAttribute>().Single().Type,
+            _ => inspector.MethodsWithAttribute<ProbeAttribute>().First().Method.DeclaringType
         })));
-        Assert.All(results, type => Assert.Same(types.Resolve<Source>(), type));
+        Assert.All(results, type => Assert.Same(inspector.Resolve<Source>(), type));
     }
 
     [Fact]
     public void 查询只检查指定目标_不把为解析特性加载的依赖当成目标()
     {
         var assemblies = Assemblies.FromFiles([Samples.A, typeof(ProbeAttribute).Assembly.Location]);
-        using var types = assemblies.ScanTypes([Samples.A]);
-        Assert.Empty(types.MethodsWithAttribute<ProbeAttribute>());
-        Assert.Empty(types.TypesWithAttribute<ProbeAttribute>());
-        Assert.Single(types);
+        using var inspector = assemblies.CreateTypeInspector(["SampleA"]);
+        Assert.Empty(inspector.MethodsWithAttribute<ProbeAttribute>());
+        Assert.Empty(inspector.TypesWithAttribute<ProbeAttribute>());
+        Assert.Single(inspector.Types);
     }
 
     [Fact]
@@ -95,7 +96,7 @@ public sealed class DeclarationTests : IDisposable
         var file = Path.Combine(_dir.FullName, "Plugin.dll");
         WritePlugin(file, markFirst: true);
         var first = Assemblies.FromFiles([file]);
-        using var old = first.InspectTypes();
+        using var old = first.CreateTypeInspector();
         var unchanged = first.Update([file]);
         Assert.Same(first.Get("Plugin"), unchanged.Get("Plugin"));
         File.Delete(file);
@@ -105,7 +106,7 @@ public sealed class DeclarationTests : IDisposable
         File.Delete(file);
 
         // 两个文件的类型标识相同，只有各自文件内的标识与特性对应关系有效。
-        using var current = next.InspectTypes();
+        using var current = next.CreateTypeInspector();
         var after = Assert.Single(current.TypesWithAttribute<ObsoleteAttribute>()).Type;
         var before = Assert.Single(old.TypesWithAttribute<ObsoleteAttribute>()).Type;
         Assert.Equal("After", after.Name);
@@ -131,16 +132,16 @@ public sealed class DeclarationTests : IDisposable
     }
 
     [Fact]
-    public void 删除文件后仍从快照中的原始内容查询()
+    public void 删除文件后仍从集合中的原始内容查询()
     {
         var file = Path.Combine(_dir.FullName, "copy.dll");
         File.Copy(typeof(DeclarationTests).Assembly.Location, file);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]);
         var original = assemblies.Update([file]);
         File.Delete(file);
-        using var types = original.InspectTypes();
-        Assert.Equal(file, types.SourceFile(Assert.Single(types.TypesWithAttribute<ProbeAttribute>()).Type));
-        Assert.Equal(2, types.MethodsWithAttribute<ProbeAttribute>().Count);
+        using var inspector = original.CreateTypeInspector();
+        Assert.Equal(file, inspector.SourceFile(Assert.Single(inspector.TypesWithAttribute<ProbeAttribute>()).Type));
+        Assert.Equal(2, inspector.MethodsWithAttribute<ProbeAttribute>().Count);
     }
 
     [Fact]
@@ -160,9 +161,9 @@ public sealed class DeclarationTests : IDisposable
         target.CreateType();
         builder.Save(file);
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([file]);
-        using var types = assemblies.InspectTypes();
-        Assert.Equal(typeof(Source).FullName, Assert.Single(types.TypesWithAttribute<ProbeAttribute>()).Type.FullName);
-        var other = Assert.Single(types, t => t.Name == "Other");
+        using var inspector = assemblies.CreateTypeInspector();
+        Assert.Equal(typeof(Source).FullName, Assert.Single(inspector.TypesWithAttribute<ProbeAttribute>()).Type.FullName);
+        var other = Assert.Single(inspector.Types, t => t.Name == "Other");
         Assert.Equal(typeof(ProbeAttribute).FullName, Assert.Single(other.CustomAttributes).AttributeType.FullName);
     }
 
@@ -184,8 +185,8 @@ public sealed class DeclarationTests : IDisposable
     private static (object, WeakReference) HoldQuery()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([Samples.C]);
-        using var types = assemblies.InspectTypes();
-        var query = types.MethodsWithAttribute<ProbeAttribute>().GetEnumerator();
+        using var inspector = assemblies.CreateTypeInspector();
+        var query = inspector.MethodsWithAttribute<ProbeAttribute>().GetEnumerator();
         Assert.True(query.MoveNext());
         return (query, new WeakReference(assemblies.Get("SampleC")));
     }
@@ -193,10 +194,10 @@ public sealed class DeclarationTests : IDisposable
     [Fact]
     public void 释放后保留查询对象不影响无关文件回收()
     {
-        var (types, unused) = Query();
-        Assert.Throws<ObjectDisposedException>(() => types.MethodsWithAttribute<ProbeAttribute>());
-        Assert.Throws<ObjectDisposedException>(() => types.TypesWithAttribute<ProbeAttribute>());
-        Assert.Throws<ObjectDisposedException>(() => types.Count);
+        var (inspector, unused) = Query();
+        Assert.Throws<ObjectDisposedException>(() => inspector.MethodsWithAttribute<ProbeAttribute>());
+        Assert.Throws<ObjectDisposedException>(() => inspector.TypesWithAttribute<ProbeAttribute>());
+        Assert.Throws<ObjectDisposedException>(() => inspector.Types.Count);
         for (var i = 0; i < 10 && unused.IsAlive; i++)
         {
             GC.Collect();
@@ -204,15 +205,15 @@ public sealed class DeclarationTests : IDisposable
             GC.Collect();
         }
         Assert.False(unused.IsAlive);
-        GC.KeepAlive(types);
+        GC.KeepAlive(inspector);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (TypeSnapshot, WeakReference) Query()
+    private static (TypeInspector, WeakReference) Query()
     {
         var assemblies = Assemblies.Scan([AppContext.BaseDirectory]).Update([Samples.C]);
-        using var types = assemblies.InspectTypes();
-        Assert.Single(types.TypesWithAttribute<ProbeAttribute>());
-        return (types, new WeakReference(assemblies.Get("SampleC")));
+        using var inspector = assemblies.CreateTypeInspector();
+        Assert.Single(inspector.TypesWithAttribute<ProbeAttribute>());
+        return (inspector, new WeakReference(assemblies.Get("SampleC")));
     }
 }

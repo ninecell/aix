@@ -3,7 +3,7 @@
 namespace Aix.Cmd.Runtime;
 
 // 保存从单个类型读出的命令和动作，供扫描结束后按父子关系构建命令树。
-// 说明：只保留程序集名和类全名，释放扫描快照后仍能核对父子关系。
+// 说明：只保留程序集名和类全名，释放检查器后仍能核对父子关系。
 internal sealed record CommandDeclaration(string Name, string Classname, string Desc, IReadOnlyList<ActionInfo> Actions)
 {
     // 父命令的类全名和所在程序集，防止同名的非命令类型指向其他程序集的命令。
@@ -27,10 +27,10 @@ internal static partial class CommandDiscover
     {
         var problems = new List<string>();
         var declarations = new Dictionary<string, CommandDeclaration>();
-        using (var types = assemblies.InspectTypes())
+        using (var inspector = assemblies.CreateTypeInspector())
         {
-            var candidates = types.CandidateTypes<CommandAttribute>(problems);
-            Collect(candidates, declarations, problems, new CommandTypes(types.Resolve));
+            var candidates = inspector.CandidateTypes<CommandAttribute>(problems);
+            Collect(candidates, declarations, problems, new CommandTypes(inspector.Resolve));
         }
 
         if (problems.Count > 0) throw new AlcException(problems);

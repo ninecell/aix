@@ -74,8 +74,9 @@ public sealed class AssembliesTests : IDisposable
         var contract = typeof(IPlugin).Assembly;
         var source = Assemblies.FromFiles([file, contract.Location]);
         var assemblies = source.Update([], [contract.GetName().Name!]);
-        using var types = assemblies.ScanTypes();
-        Assert.Throws<FileNotFoundException>(() => Assert.Single(types).GetInterfaces());
+        using var inspector = assemblies.CreateTypeInspector();
+        inspector.Scan();
+        Assert.Throws<FileNotFoundException>(() => Assert.Single(inspector.Types).GetInterfaces());
         Assert.Throws<FileLoadException>(() => assemblies.CreateContext("missing", "Plugin"));
         using var context = assemblies.CreateContext("plugin", "Plugin", AssemblyExport.FromDefault(contract));
         var plugin = context.Require("Plugin").GetType("Plugin", true)!;

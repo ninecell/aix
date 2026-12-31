@@ -65,7 +65,7 @@ public sealed class BooterOrchestrationTests : IDisposable
 
     // 测试通过此委托按节点类型查找编排入口，无需启动节点。
     // 说明：返回入口所在的程序集名和方法标识。
-    private delegate (string AssemblyName, int MethodToken) Lookup(TypeSnapshot types, string nodeType);
+    private delegate (string AssemblyName, int MethodToken) Lookup(TypeInspector inspector, string nodeType);
 
     // 绑定 Booter 的私有查找方法，确保测试和节点启动使用相同的匹配规则。
     private static readonly Lookup FindOrchestrator = typeof(Booter)
@@ -76,8 +76,8 @@ public sealed class BooterOrchestrationTests : IDisposable
     private static (string AssemblyName, int MethodToken) Find(string nodeType, params string[] files)
     {
         var assemblies = Assemblies.FromFiles([.. files, typeof(OrchestratorAttribute).Assembly.Location]);
-        using var types = assemblies.InspectTypes();
-        return FindOrchestrator(types, nodeType);
+        using var inspector = assemblies.CreateTypeInspector();
+        return FindOrchestrator(inspector, nodeType);
     }
 
     [Fact]
@@ -85,12 +85,13 @@ public sealed class BooterOrchestrationTests : IDisposable
     {
         var file = Sample("Game.Boot", ("Start", "game", Shape.Valid), ("Login", "login", Shape.Valid));
         var assemblies = Assemblies.FromFiles([file, typeof(OrchestratorAttribute).Assembly.Location]);
-        using var types = assemblies.ScanTypes([file, file]);
-        var game = FindOrchestrator(types, "GAME");
-        var login = FindOrchestrator(types, "Login");
+        var name = Assert.IsType<AssemblyImage>(assemblies.GetByFile(file)).Identity.Name;
+        using var inspector = assemblies.CreateTypeInspector([name, name]);
+        var game = FindOrchestrator(inspector, "GAME");
+        var login = FindOrchestrator(inspector, "Login");
         Assert.Equal(Path.GetFileNameWithoutExtension(file), game.AssemblyName);
         Assert.NotEqual(game.MethodToken, login.MethodToken);
-        Assert.Equal(game, FindOrchestrator(types, "game"));
+        Assert.Equal(game, FindOrchestrator(inspector, "game"));
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == game.AssemblyName);
     }
 
@@ -103,9 +104,11 @@ public sealed class BooterOrchestrationTests : IDisposable
         var assemblies = Assemblies.FromFiles([file, other, hosting.Location]);
         File.Delete(file);
         File.Delete(other);
-        using var types = assemblies.ScanTypes([file, other]);
-        var first = FindOrchestrator(types, "game");
-        var second = FindOrchestrator(types, "login");
+        var firstName = Assert.IsType<AssemblyImage>(assemblies.GetByFile(file)).Identity.Name;
+        var secondName = Assert.IsType<AssemblyImage>(assemblies.GetByFile(other)).Identity.Name;
+        using var inspector = assemblies.CreateTypeInspector([firstName, secondName]);
+        var first = FindOrchestrator(inspector, "game");
+        var second = FindOrchestrator(inspector, "login");
         Assert.NotEqual(first.AssemblyName, second.AssemblyName);
         using var context = assemblies.CreateContext("test", first.AssemblyName, AssemblyExport.FromDefault(hosting));
         var assembly = context.Require(first.AssemblyName);
@@ -135,11 +138,11 @@ public sealed class BooterOrchestrationTests : IDisposable
         type.CreateType();
         builder.Save(other);
         var assemblies = Assemblies.FromFiles([entry, other, typeof(OrchestratorAttribute).Assembly.Location]);
-        using var types = assemblies.InspectTypes();
+        using var inspector = assemblies.CreateTypeInspector();
         var expected = Path.GetFileNameWithoutExtension(entry);
-        Assert.Equal(expected, FindOrchestrator(types, "game").AssemblyName);
-        Assert.NotEmpty(types);
-        Assert.Equal(expected, FindOrchestrator(types, "game").AssemblyName);
+        Assert.Equal(expected, FindOrchestrator(inspector, "game").AssemblyName);
+        Assert.NotEmpty(inspector.Types);
+        Assert.Equal(expected, FindOrchestrator(inspector, "game").AssemblyName);
     }
 
     [Fact]
@@ -155,11 +158,11 @@ public sealed class BooterOrchestrationTests : IDisposable
         type.CreateType();
         builder.Save(path);
         var assemblies = Assemblies.FromFiles([path, typeof(OrchestratorAttribute).Assembly.Location]);
-        using var types = assemblies.InspectTypes();
-        var entry = FindOrchestrator(types, "game");
+        using var inspector = assemblies.CreateTypeInspector();
+        var entry = FindOrchestrator(inspector, "game");
         Assert.Equal("Mixed", entry.AssemblyName);
-        Assert.NotEmpty(types);
-        Assert.Equal(entry, FindOrchestrator(types, "game"));
+        Assert.NotEmpty(inspector.Types);
+        Assert.Equal(entry, FindOrchestrator(inspector, "game"));
     }
 
     [Fact]

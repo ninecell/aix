@@ -9,11 +9,11 @@ using Xunit;
 namespace Aix.Alc.Tests;
 
 // 验证类型扫描的范围、依赖版本和扫描结果的有效期。
-public class TypeSnapshotTests : IDisposable
+public class TypeInspectorTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-types-");
 
-    public TypeSnapshotTests()
+    public TypeInspectorTests()
     {
         Samples.RequireAll();
     }
@@ -36,22 +36,19 @@ public class TypeSnapshotTests : IDisposable
     }
 
     [Fact]
-    public void 打开时不预读类型_立即扫描报告错误_汇总错误时只返回成功的目标()
+    public void 创建不预读类型_显式扫描和首次获取列表都会报告错误()
     {
         var file = WritePartial();
         var assemblies = Assemblies.FromFiles([file, Samples.B]);
-        using var lazy = assemblies.InspectTypes();
-        Assert.Throws<FileNotFoundException>(() => lazy.Count);
-        Assert.Throws<FileNotFoundException>(() => assemblies.ScanTypes());
-        var problems = new List<string>();
-        using var partial = assemblies.ScanTypes([file, Samples.B], problems);
-        Assert.Contains(file, Assert.Single(problems));
-        Assert.Contains("Absent.netmodule", problems[0]);
-        Assert.Equal("SampleB.Beta", Assert.Single(partial).FullName);
-        problems.Clear();
-        using var all = assemblies.ScanTypes(null, problems);
-        Assert.Single(problems);
-        Assert.Equal("SampleB.Beta", Assert.Single(all).FullName);
+        using var all = assemblies.CreateTypeInspector();
+        var error = Assert.Throws<FileNotFoundException>(all.Scan);
+        Assert.Contains("Absent.netmodule", error.Message);
+        Assert.Throws<FileNotFoundException>(() => all.Types);
+        using var partial = assemblies.CreateTypeInspector(["Partial"]);
+        Assert.Throws<FileNotFoundException>(() => partial.Types);
+        using var valid = assemblies.CreateTypeInspector(["SampleB"]);
+        valid.Scan();
+        Assert.Equal("SampleB.Beta", Assert.Single(valid.Types).FullName);
     }
 
     [Fact]
@@ -59,12 +56,13 @@ public class TypeSnapshotTests : IDisposable
     {
         var file = WritePartial();
         var assemblies = Assemblies.FromFiles([file, typeof(DeclarationTests).Assembly.Location]);
-        using var types = assemblies.InspectTypes();
+        using var inspector = assemblies.CreateTypeInspector(["Partial", "Aix.Alc.Tests"]);
         var problems = new List<string>();
-        var candidates = types.CandidateTypes<DeclarationTests.ProbeAttribute>(problems);
+        var candidates = inspector.CandidateTypes<DeclarationTests.ProbeAttribute>(problems);
         Assert.Contains("Absent.netmodule", Assert.Single(problems));
+        Assert.Contains(file, problems[0]);
         Assert.Contains(candidates, type => type.Name == "Source");
-        Assert.Throws<FileNotFoundException>(() => types.Count);
+        Assert.Throws<FileNotFoundException>(() => inspector.Types.Count);
     }
 
     [Fact]
@@ -72,123 +70,130 @@ public class TypeSnapshotTests : IDisposable
     {
         var file = typeof(DeclarationTests).Assembly.Location;
         var assemblies = Assemblies.FromFiles([Samples.A, file, Samples.B]);
-        using var snapshot = assemblies.InspectTypes();
-        var expected = snapshot.Resolve<DeclarationTests.ProbeAttribute>();
-        var before = Assert.Single(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
+        using var inspector = assemblies.CreateTypeInspector();
+        var expected = inspector.Resolve<DeclarationTests.ProbeAttribute>();
+        var before = Assert.Single(inspector.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
         Assert.Same(expected, before.Attribute.AttributeType);
-        Assert.Same(expected, Assert.Single(snapshot, type => type.FullName == expected.FullName));
-        Assert.Same(before.Type, Assert.Single(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>()).Type);
-        Assert.Equal(file, snapshot.SourceFile(expected));
+        Assert.Same(expected, Assert.Single(inspector.Types, type => type.FullName == expected.FullName));
+        Assert.Same(before.Type, Assert.Single(inspector.TypesWithAttribute<DeclarationTests.ProbeAttribute>()).Type);
+        Assert.Equal(file, inspector.SourceFile(expected));
     }
 
     [Fact]
     public void 指定空目标仍可按名称解析_解析不会扩大类型查询范围()
     {
         var assemblies = Assemblies.FromFiles([typeof(DeclarationTests).Assembly.Location]);
-        using var snapshot = assemblies.ScanTypes([]);
-        var attribute = snapshot.Resolve<DeclarationTests.ProbeAttribute>();
-        Assert.Equal(typeof(DeclarationTests).Assembly.Location, snapshot.SourceFile(attribute));
-        Assert.Empty(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
-        Assert.Empty(snapshot);
+        using var inspector = assemblies.CreateTypeInspector([]);
+        var attribute = inspector.Resolve<DeclarationTests.ProbeAttribute>();
+        Assert.Equal(typeof(DeclarationTests).Assembly.Location, inspector.SourceFile(attribute));
+        Assert.Empty(inspector.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
+        Assert.Empty(inspector.Types);
     }
 
     [Fact]
-    public void 省略文件时扫描整个集合_空集合不表示全量()
+    public void 省略名称时扫描整个集合_空集合不表示全量()
     {
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
-        using var all = assemblies.ScanTypes();
-        using var empty = assemblies.ScanTypes([]);
-        Assert.Empty(empty);
-        Assert.Equal(["SampleA.Alpha", "SampleB.Beta"], all.Select(t => t.FullName).Order());
+        using var all = assemblies.CreateTypeInspector();
+        using var empty = assemblies.CreateTypeInspector([]);
+        Assert.Empty(empty.Types);
+        Assert.Equal(["SampleA.Alpha", "SampleB.Beta"], all.Types.Select(t => t.FullName).Order());
     }
 
     [Fact]
-    public void 同一快照可重复筛选_修改结果不影响后续查询()
+    public void 同一检查器可重复筛选_修改结果不影响后续查询()
     {
-        string[] targets = [Samples.B, Samples.A];
-        using var types = Assemblies.FromFiles(targets).ScanTypes(targets);
-        var found = types.FindAll(t => t.Name == "Beta");
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
+        string[] targets = ["sampleb", "SampleA", "SampleB"];
+        using var inspector = assemblies.CreateTypeInspector(targets);
+        targets[0] = "SampleA";
+        inspector.Scan();
+        var found = inspector.FindAll(t => t.Name == "Beta");
         var beta = Assert.Single(found);
-        Assert.Equal(["Beta", "Alpha"], types.Select(t => t.Name));
-        found[0] = types[1];
-        Assert.Same(beta, Assert.Single(types.FindAll(t => t.Name == "Beta")));
-        Assert.Empty(types.FindAll(_ => false));
+        Assert.Equal(["Beta", "Alpha"], inspector.Types.Select(t => t.Name));
+        found[0] = inspector.Types[1];
+        Assert.Same(beta, Assert.Single(inspector.FindAll(t => t.Name == "Beta")));
+        Assert.Empty(inspector.FindAll(_ => false));
     }
 
     [Fact]
-    public void 筛选异常不计入文件错误_失败后可继续查询()
+    public void 筛选异常直接抛出_失败后可继续查询()
     {
-        var problems = new List<string>();
-        using var types = Assemblies.FromFiles([Samples.B]).ScanTypes([Samples.B], problems);
-        Assert.Throws<ArgumentNullException>(() => types.FindAll(null!));
-        Assert.Throws<InvalidOperationException>(() => types.FindAll(_ => throw new InvalidOperationException()));
-        Assert.Empty(problems);
-        Assert.Single(types);
+        using var inspector = Assemblies.FromFiles([Samples.B]).CreateTypeInspector(["SampleB"]);
+        Assert.Throws<ArgumentNullException>(() => inspector.FindAll(null!));
+        Assert.Throws<InvalidOperationException>(() => inspector.FindAll(_ => throw new InvalidOperationException()));
+        Assert.Single(inspector.FindAll(_ => true));
     }
 
     [Fact]
-    public void 同一快照内类型一致_不同快照之间独立()
+    public void 同一检查器内类型一致_不同检查器之间独立()
     {
         var file = typeof(AssemblyImage).Assembly.Location;
         var assemblies = Assemblies.FromFiles([file]);
-        using var first = assemblies.ScanTypes([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
-        using var second = assemblies.ScanTypes();
+        using var first = assemblies.CreateTypeInspector(["Aix.Alc", "aix.alc"]);
+        using var second = assemblies.CreateTypeInspector();
         var type = first.Resolve<AssemblyImage>();
         Assert.NotSame(typeof(AssemblyImage), type);
         Assert.Same(type, first.Resolve(typeof(AssemblyImage)));
-        Assert.Single(first, t => t == type);
+        Assert.Single(first.Types, t => t == type);
         Assert.NotEqual(type, second.Resolve<AssemblyImage>());
         Assert.Equal(file, first.SourceFile(type));
         Assert.Throws<ArgumentException>(() => second.SourceFile(type));
-        Assert.False(first.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
-        Assert.True(second.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
+        Assert.False(first.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeInspector>()));
+        Assert.True(second.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeInspector>()));
         first.Dispose();
         Assert.Throws<ObjectDisposedException>(() => first.Resolve<AssemblyImage>());
         Assert.Throws<ObjectDisposedException>(() => first.SourceFile(type));
-        Assert.Throws<ObjectDisposedException>(() => first.Count);
-        Assert.Throws<ObjectDisposedException>(() => first[0]);
+        Assert.Throws<ObjectDisposedException>(() => first.Types.Count);
+        Assert.Throws<ObjectDisposedException>(() => first.Types[0]);
         Assert.Throws<ObjectDisposedException>(() => first.FindAll(_ => true));
-        Assert.Contains(second.Resolve<AssemblyImage>(), second);
+        Assert.Contains(second.Resolve<AssemblyImage>(), second.Types);
     }
 
     [Fact]
-    public void 快照释放后_已经取得的枚举器也不能再返回类型()
+    public void 检查器释放后_已经取得的枚举器也不能再返回类型()
     {
-        using var types = Assemblies.FromFiles([typeof(AssemblyImage).Assembly.Location]).ScanTypes();
-        using var enumerator = types.GetEnumerator();
+        using var inspector = Assemblies.FromFiles([typeof(AssemblyImage).Assembly.Location]).CreateTypeInspector();
+        var list = inspector.Types;
+        Assert.Same(list, inspector.Types);
+        using var enumerator = list.GetEnumerator();
         Assert.True(enumerator.MoveNext());
-        types.Dispose();
+        inspector.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => list.Count);
+        Assert.Throws<ObjectDisposedException>(() => list[0]);
+        Assert.Throws<ObjectDisposedException>(() => list.GetEnumerator());
+        Assert.Throws<ObjectDisposedException>(inspector.Scan);
         Assert.Throws<ObjectDisposedException>(() => enumerator.Current);
         Assert.Throws<ObjectDisposedException>(() => enumerator.MoveNext());
     }
 
     [Fact]
-    public void 扫描中途发现未登记目标时立即失败_原文件可独占打开()
+    public void 指定未登记的名称时创建立即失败_原文件可独占打开()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
         var missing = Path.Combine(_dir.FullName, "missing.dll");
         var assemblies = Assemblies.FromFiles([file]);
-        Assert.Throws<FileLoadException>(() => assemblies.ScanTypes([file, missing]));
+        Assert.Throws<FileLoadException>(() => assemblies.CreateTypeInspector(["SampleB", "Missing"]));
         Assert.Throws<FileNotFoundException>(() => Assemblies.FromFiles([file, missing]));
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     [Fact]
-    public void 提前结束遍历_退出作用域后快照失效且文件可独占打开()
+    public void 提前结束遍历_退出作用域后检查器失效且文件可独占打开()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
-        var types = Assemblies.FromFiles([file]).ScanTypes();
-        using (types)
+        var inspector = Assemblies.FromFiles([file]).CreateTypeInspector();
+        using (inspector)
         {
-            foreach (var type in types)
+            foreach (var type in inspector.Types)
             {
                 Assert.Equal("SampleB.Beta", type.FullName);
                 break;
             }
         }
-        Assert.Throws<ObjectDisposedException>(() => types.Count);
+        Assert.Throws<ObjectDisposedException>(() => inspector.Types.Count);
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
@@ -198,8 +203,8 @@ public class TypeSnapshotTests : IDisposable
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         // 其他测试留下的环境可能尚未回收，因此只检查这次扫描新增的程序集。
         var before = AppDomain.CurrentDomain.GetAssemblies();
-        using var types = assemblies.ScanTypes([Samples.A]);
-        var names = types.Select(type => type.FullName).ToArray();
+        using var inspector = assemblies.CreateTypeInspector(["SampleA"]);
+        var names = inspector.Types.Select(type => type.FullName).ToArray();
         Assert.Contains("SampleA.Alpha", names);
         Assert.DoesNotContain("SampleB.Beta", names);
         Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies().Except(before),
@@ -222,17 +227,17 @@ public class TypeSnapshotTests : IDisposable
         File.Delete(file);
         if (replace) WriteBase(file, "Replacement");
 
-        using var types = registry.ScanTypes([target]);
+        using var inspector = registry.CreateTypeInspector(["Derived"]);
         if (replace)
         {
-            using var updated = registry.Update([file]).ScanTypes([file]);
-            Assert.Equal("Replacement", Assert.Single(updated).FullName);
+            using var updated = registry.Update([file]).CreateTypeInspector(["BaseLibrary"]);
+            Assert.Equal("Replacement", Assert.Single(updated.Types).FullName);
         }
-        var child = Assert.Single(types);
+        var child = Assert.Single(inspector.Types);
         var baseType = Assert.IsAssignableFrom<Type>(child.BaseType);
         Assert.Equal("Parent", baseType.FullName);
-        Assert.Equal(file, types.SourceFile(baseType));
-        Assert.Equal(target, types.SourceFile(child));
+        Assert.Equal(file, inspector.SourceFile(baseType));
+        Assert.Equal(target, inspector.SourceFile(child));
     }
 
     // 生成含有指定基类的程序集，返回基类以便构造派生类型。
@@ -247,18 +252,16 @@ public class TypeSnapshotTests : IDisposable
     }
 
     [Fact]
-    public void 汇总未登记目标后继续读取_缺失或损坏的文件在创建集合时拒绝()
+    public void 检查范围只接受已登记的简单名_文件错误由集合读取时报告()
     {
         var missing = Path.Combine(_dir.FullName, "missing.dll");
         var broken = Path.Combine(_dir.FullName, "bad.dll");
         File.WriteAllText(broken, "invalid");
-        var problems = new List<string>();
         var assemblies = Assemblies.FromFiles([Samples.B]);
-        using var types = assemblies.ScanTypes([missing, broken, Samples.B], problems);
-        Assert.Contains("SampleB.Beta", types.Select(t => t.FullName));
-        Assert.Single(types.FindAll(t => t.Name == "Beta"));
-        Assert.Collection(problems, p => Assert.Contains(missing, p), p => Assert.Contains(broken, p));
-        Assert.Throws<FileLoadException>(() => assemblies.ScanTypes([missing]));
+        Assert.Throws<ArgumentNullException>(() => assemblies.CreateTypeInspector(null!));
+        Assert.Throws<ArgumentException>(() => assemblies.CreateTypeInspector([" "]));
+        Assert.Throws<FileLoadException>(() => assemblies.CreateTypeInspector([Samples.B]));
+        Assert.Throws<FileLoadException>(() => assemblies.CreateTypeInspector(["SampleB.dll"]));
         Assert.Throws<FileNotFoundException>(() => Assemblies.FromFiles([missing]));
         Assert.Throws<BadImageFormatException>(() => Assemblies.FromFiles([broken]));
     }
@@ -268,16 +271,18 @@ public class TypeSnapshotTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
-        var types = Assemblies.FromFiles([file]).ScanTypes();
+        var inspector = Assemblies.FromFiles([file]).CreateTypeInspector();
         void Read()
         {
-            using var snapshot = types;
-            Assert.NotEmpty(types);
-            throw new InvalidOperationException("consumer failed");
+            using (inspector)
+            {
+                Assert.NotEmpty(inspector.Types);
+                throw new InvalidOperationException("consumer failed");
+            }
         }
 
         Assert.Throws<InvalidOperationException>(Read);
-        Assert.Throws<ObjectDisposedException>(() => types.Count);
+        Assert.Throws<ObjectDisposedException>(() => inspector.Types.Count);
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
@@ -291,30 +296,30 @@ public class TypeSnapshotTests : IDisposable
         var assemblies = Assemblies.Scan([_dir.FullName]);
         var original = Assert.Single(assemblies);
         File.Copy(renamed ? Samples.B : Samples.Cv2, file, true);
-        using var types = assemblies.ScanTypes([file]);
-        Assert.NotEmpty(types);
-        Assert.All(types, type =>
+        using var inspector = assemblies.CreateTypeInspector(["SampleC"]);
+        Assert.NotEmpty(inspector.Types);
+        Assert.All(inspector.Types, type =>
         {
             Assert.Equal(original.Mvid, type.Module.ModuleVersionId);
-            Assert.Equal(file, types.SourceFile(type));
+            Assert.Equal(file, inspector.SourceFile(type));
         });
     }
 
     [Fact]
-    public void 指定快照不从磁盘补回已删除的入口_重新读取文件建立新集合仍可扫描()
+    public void 检查器不从磁盘补回已删除的入口_重新读取文件建立新集合仍可扫描()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
         var next = Assemblies.FromFiles([file]).Update([], ["SampleB"]);
-        Assert.Throws<FileLoadException>(() => next.ScanTypes([file]));
-        using var types = Assemblies.FromFiles([file]).ScanTypes();
-        Assert.Equal("SampleB.Beta", Assert.Single(types).FullName);
+        Assert.Throws<FileLoadException>(() => next.CreateTypeInspector(["SampleB"]));
+        using var inspector = Assemblies.FromFiles([file]).CreateTypeInspector();
+        Assert.Equal("SampleB.Beta", Assert.Single(inspector.Types).FullName);
     }
 
     [Fact]
-    public void 保留已释放的快照也能回收已读取的映像和类型()
+    public void 释放后保留列表和枚举器也能回收已读取的映像和类型()
     {
-        var (snapshot, image, type) = ReadAndDispose();
+        var (list, enumerator, image, type) = ReadAndDispose();
         for (var i = 0; i < 10 && (image.IsAlive || type.IsAlive); i++)
         {
             GC.Collect();
@@ -323,22 +328,25 @@ public class TypeSnapshotTests : IDisposable
         }
         Assert.False(image.IsAlive);
         Assert.False(type.IsAlive);
-        GC.KeepAlive(snapshot);
+        GC.KeepAlive(list);
+        GC.KeepAlive(enumerator);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (TypeSnapshot, WeakReference, WeakReference) ReadAndDispose()
+    private static (IReadOnlyList<Type>, IEnumerator<Type>, WeakReference, WeakReference) ReadAndDispose()
     {
         var assemblies = Assemblies.FromFiles([Samples.B]);
-        using var snapshot = assemblies.InspectTypes();
-        var type = Assert.Single(snapshot);
-        return (snapshot, new WeakReference(assemblies.Find("SampleB")), new WeakReference(type));
+        using var inspector = assemblies.CreateTypeInspector();
+        var list = inspector.Types;
+        var enumerator = list.GetEnumerator();
+        Assert.True(enumerator.MoveNext());
+        return (list, enumerator, new WeakReference(assemblies.Find("SampleB")), new WeakReference(enumerator.Current));
     }
 
     [Fact]
-    public void 释放快照后保留扫描结果不会留住无关的文件内容()
+    public void 释放检查器后保留扫描结果不会留住无关的文件内容()
     {
-        var (types, unused) = Inspect();
+        var (found, unused) = Inspect();
         for (var i = 0; i < 10 && unused.IsAlive; i++)
         {
             GC.Collect();
@@ -346,7 +354,7 @@ public class TypeSnapshotTests : IDisposable
             GC.Collect();
         }
         Assert.False(unused.IsAlive);
-        GC.KeepAlive(types);
+        GC.KeepAlive(found);
     }
 
     // 释放扫描结果后保留类型数组，用弱引用检查无关的程序集内容能否回收。
@@ -354,8 +362,8 @@ public class TypeSnapshotTests : IDisposable
     private static (Type[], WeakReference) Inspect()
     {
         var registry = Assemblies.FromFiles([Samples.B, Samples.C]);
-        using var snapshot = registry.ScanTypes([Samples.B]);
-        return (snapshot.FindAll(_ => true), new WeakReference(registry.Get("SampleC")));
+        using var inspector = registry.CreateTypeInspector(["SampleB"]);
+        return (inspector.FindAll(_ => true), new WeakReference(registry.Get("SampleC")));
     }
 
     [Fact]
@@ -365,9 +373,9 @@ public class TypeSnapshotTests : IDisposable
         File.Copy(Samples.B, file);
         var registry = Assemblies.FromFiles([file]);
         File.Delete(file);
-        using var types = registry.ScanTypes();
-        var beta = Assert.Single(types);
+        using var inspector = registry.CreateTypeInspector();
+        var beta = Assert.Single(inspector.Types);
         Assert.Equal("SampleB.Beta", beta.FullName);
-        Assert.Equal(file, types.SourceFile(beta));
+        Assert.Equal(file, inspector.SourceFile(beta));
     }
 }

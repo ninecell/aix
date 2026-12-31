@@ -19,8 +19,10 @@ public sealed class ServiceRegistryTests : IDisposable
     {
         var assemblies = Aix.Alc.Assemblies.FromFiles([.. files, typeof(Service).Assembly.Location,
             typeof(IService).Assembly.Location, typeof(Section).Assembly.Location, typeof(Config).Assembly.Location]);
-        using var types = assemblies.ScanTypes(files);
-        return ServiceDiscovery.Discover(types);
+        var names = files.Select(file => Assert.IsType<Aix.Alc.AssemblyImage>(assemblies.GetByFile(file)).Identity.Name);
+        using var inspector = assemblies.CreateTypeInspector(names);
+        inspector.Scan();
+        return ServiceDiscovery.Discover(inspector);
     }
 
     // 生成只包含一个服务声明的程序集文件，不将样例加载到测试进程。

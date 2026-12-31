@@ -127,7 +127,8 @@ var assemblies = Assemblies.Scan(dirs);
 var player = assemblies.Get("Game.Player");
 var dependencies = assemblies.Dependencies("Game.Player");
 var affected = assemblies.Dependents("Game.Inventory", recursive: true);
-using var types = assemblies.ScanTypes();
+using var inspector = assemblies.CreateTypeInspector(["Game.Player"]);
+var types = inspector.Types;
 using var context = assemblies.CreateContext("Agent:1", "Game.Player");
 var entry = context.Require("Game.Player");
 
