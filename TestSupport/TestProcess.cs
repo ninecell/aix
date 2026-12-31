@@ -13,14 +13,16 @@ internal static class TestProcess
 
     // 在新进程中执行当前测试并检查结果。父进程返回 true，子进程返回 false 并继续执行正文。
     // 注意：只用于无夹具、无构造参数的测试类，测试方法须返回 Task。
-    internal static async Task<bool> Fork(object test, string? argument = null, [CallerMemberName] string method = "")
+    internal static async Task<bool> Fork(object test, string? argument = null, int timeoutSeconds = 30,
+        [CallerMemberName] string method = "")
     {
         if (IsChild) return false;
         var type = test.GetType();
         var args = new List<string> { type.Assembly.Location, type.FullName ?? type.Name, method };
         if (argument is not null) args.Add(argument);
-        var result = await Run(AppContext.BaseDirectory, args);
+        var result = await Run(AppContext.BaseDirectory, args, timeoutSeconds: timeoutSeconds);
         Assert.True(result.ExitCode == 0, $"{method} exited with {result.ExitCode}: {result.Stderr}{result.Stdout}");
+        if (result.Stdout.Length > 0) Console.Write(result.Stdout);
         return true;
     }
 
@@ -49,7 +51,7 @@ internal static class TestProcess
 
     // 用当前运行时所在的 dotnet 启动程序并分别收集两种输出。测试可能已清空 PATH。
     internal static async Task<(int ExitCode, string Stdout, string Stderr)> Run(
-        string directory, IEnumerable<string> args, Action<ProcessStartInfo>? configure = null)
+        string directory, IEnumerable<string> args, Action<ProcessStartInfo>? configure = null, int timeoutSeconds = 30)
     {
         var executable = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
         var dotnet = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", executable));
@@ -71,7 +73,7 @@ internal static class TestProcess
         var stderr = error.ReadToEndAsync(stop.Token);
         try
         {
-            await Task.WhenAll(process.WaitForExitAsync(), stdout, stderr).WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.WhenAll(process.WaitForExitAsync(), stdout, stderr).WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
             return (process.ExitCode, await stdout, await stderr);
         }
         catch (TimeoutException)
