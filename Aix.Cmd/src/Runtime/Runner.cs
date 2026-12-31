@@ -33,16 +33,16 @@ internal static partial class CommandRunner
     {
         context = null;
         var assemblies = Assemblies.Current;
-        var meta = assemblies.Get(cmd.AsmName)
+        var image = assemblies.Get(cmd.AsmName)
                    ?? throw new Exception($"assembly '{cmd.AsmName}' is not registered");
-        if (Defaults.TryLoad(meta.Dll) is { } existing)
+        if (Defaults.TryLoad(image.Dll) is { } existing)
         {
-            if (existing.ManifestModule.ModuleVersionId != meta.Guid)
-                throw new FileLoadException($"Default assembly mismatch: {meta.Dll}");
+            if (existing.ManifestModule.ModuleVersionId != image.Mvid)
+                throw new FileLoadException($"Default assembly mismatch: {image.Dll}");
             return existing;
         }
 
-        context = assemblies.CreateContext(cmd.Path, cmd.AsmName, AssemblySource.FromDefault(typeof(Command).Assembly));
+        context = assemblies.CreateContext(cmd.Path, cmd.AsmName, AssemblyExport.FromDefault(typeof(Command).Assembly));
         return context.Require(cmd.AsmName);
     }
 

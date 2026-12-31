@@ -215,7 +215,7 @@ public sealed class RetirementTests
         Assert.Equal(ContextState.Active, Info(other.Id).State);
         Assert.Equal(other.Id, Info(next.Id).SharedId);
         Assert.Same(other.Require("SampleC"), next.Require("SampleC"));
-        Assert.Equal(Metadata.Read(Samples.C).Guid, borrower.Require("SampleC").ManifestModule.ModuleVersionId);
+        Assert.Equal(AssemblyImage.Read(Samples.C).Mvid, borrower.Require("SampleC").ManifestModule.ModuleVersionId);
         Assert.Contains(Info(borrower.Id).Assemblies, a => a.Name == "SampleC" && a.SourceId == source.Id);
         borrower.Dispose();
         Assert.Equal(ContextState.Retiring, Info(source.Id).State);

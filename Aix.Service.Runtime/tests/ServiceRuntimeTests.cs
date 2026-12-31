@@ -24,7 +24,7 @@ public sealed class ServiceRuntimeTests
     // 为版本切换测试创建服务定义，让各版本共用同一个 Probe 类型。
     private static ServiceDefinition Definition()
     {
-        var plan = AssemblyPlan.FromFiles([], AssemblySource.FromDefault(typeof(Probe).Assembly));
+        var plan = AssemblyPlan.FromFiles([], AssemblyExport.FromDefault(typeof(Probe).Assembly));
         return new ServiceDefinition(ServiceDescriptor.Resolve<Probe>(), plan);
     }
 
@@ -97,12 +97,12 @@ public sealed class ServiceRuntimeTests
         var assembly = next.Require("Aix.Core");
         Assert.Same(assembly, next.Get("Aix.Core"));
         Assert.Throws<FileLoadException>(() => next.Export("Aix.Core"));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromLoaded(assembly));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromLoaded(assembly));
         Assert.Throws<FileLoadException>(() => ContextRegistry.Acquire(next.Id));
         Assert.Equal(0, next.Snapshot().ActiveAccesses);
 
         ServiceRegistry.Replace(original, next);
-        Assert.Equal(next.Id, AssemblySource.FromLoaded(assembly).Id);
+        Assert.Equal(next.Id, AssemblyExport.FromLoaded(assembly).ContextId);
         using var borrower = AssemblyPlan.FromFiles([], next.Export("Aix.Core")).CreateContext("borrower");
         Assert.Same(assembly, borrower.Require("Aix.Core"));
     }
@@ -170,8 +170,8 @@ public sealed class ServiceRuntimeTests
             type.SetCustomAttribute(new CustomAttributeBuilder(ctor, ["test.agent"]));
             type.CreateType();
             builder.Save(file);
-            var plan = AssemblyPlan.FromFiles([file], AssemblySource.FromDefault(typeof(Service).Assembly),
-                AssemblySource.FromDefault(typeof(IService).Assembly));
+            var plan = AssemblyPlan.FromFiles([file], AssemblyExport.FromDefault(typeof(Service).Assembly),
+                AssemblyExport.FromDefault(typeof(IService).Assembly));
             var descriptor = new ServiceDescriptor { Kind = "test.agent", AssemblyName = name, ClassName = "Game.Agent" };
             var definition = new ServiceDefinition(descriptor, plan);
             var context = new Context();

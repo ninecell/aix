@@ -18,7 +18,7 @@ internal static class TypeScanner
     internal static TypeSnapshot Open(Assemblies assemblies)
     {
         var resolver = new AssemblyResolver(assemblies, null);
-        var sources = assemblies.Select(file => new TypeSnapshot.Source(file)).ToArray();
+        var sources = assemblies.Select(image => new TypeSnapshot.Source(image)).ToArray();
         return new TypeSnapshot(new MetadataLoadContext(resolver), resolver, sources);
     }
 
@@ -29,7 +29,7 @@ internal static class TypeScanner
         ArgumentNullException.ThrowIfNull(assemblies);
         var comparer = Assemblies.PathsComparer;
         var targets = files is null
-            ? assemblies.Select(m => m.Dll).ToArray()
+            ? assemblies.Select(image => image.Dll).ToArray()
             : files.Select(Path.GetFullPath).Distinct(comparer).ToArray();
         var resolver = new AssemblyResolver(assemblies, allowUnregistered ? targets : null);
         var context = new MetadataLoadContext(resolver);
@@ -38,9 +38,9 @@ internal static class TypeScanner
             var sources = new List<TypeSnapshot.Source>(targets.Length);
             foreach (var file in targets)
             {
-                var meta = assemblies.GetByFile(file);
-                var types = resolver.ReadTypes(context, meta, file, problems);
-                if (types is { Length: > 0 }) sources.Add(new TypeSnapshot.Source(meta, types));
+                var image = assemblies.GetByFile(file);
+                var types = resolver.ReadTypes(context, image, file, problems);
+                if (types is { Length: > 0 }) sources.Add(new TypeSnapshot.Source(image, types));
             }
             return new TypeSnapshot(context, resolver, sources.ToArray());
         }
@@ -68,7 +68,7 @@ internal static class TypeScanner
         // 独立文件扫描还可使用本次指定的文件，路径索引不能与其他扫描共用。
         private readonly PathAssemblyResolver _fallback;
         // 缓存已读取的程序集，避免按名称和路径分别读取同一份内容。
-        private readonly Dictionary<Metadata, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<AssemblyImage, Assembly> _loaded = new(ReferenceEqualityComparer.Instance);
         // 记录每个程序集对应的原始文件路径。
         internal ConcurrentDictionary<Assembly, string> Sources { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -85,8 +85,8 @@ internal static class TypeScanner
         // 按程序集名解析依赖，优先使用当前集合中的文件内容。
         public override Assembly? Resolve(MetadataLoadContext context, AssemblyName assemblyName)
         {
-            if (assemblyName.Name is { } name && Snapshot.Get(name) is { } meta)
-                return Load(context, meta);
+            if (assemblyName.Name is { } name && Snapshot.Get(name) is { } image)
+                return Load(context, image);
 
             var assembly = _fallback.Resolve(context, assemblyName);
             if (assembly is null) return null;
@@ -100,11 +100,11 @@ internal static class TypeScanner
 
         // 读取目标文件声明的类型。按集合扫描时只认已登记的内容，不回读磁盘上的新版本。
         // 说明：提供 problems 时记录读取错误并返回 null，避免将失败误认为文件不含类型。
-        internal Type[]? ReadTypes(MetadataLoadContext context, Metadata? metadata, string path, List<string>? problems)
+        internal Type[]? ReadTypes(MetadataLoadContext context, AssemblyImage? image, string path, List<string>? problems)
         {
             try
             {
-                if (metadata is not null) return Load(context, metadata).GetTypes();
+                if (image is not null) return Load(context, image).GetTypes();
                 if (!_allowUnregistered) throw new FileLoadException($"Assembly not registered: {path}");
                 var assembly = context.LoadFromAssemblyPath(path);
                 Sources.TryAdd(assembly, path);
@@ -133,17 +133,17 @@ internal static class TypeScanner
         }
 
         // 从指定的文件内容读取程序集，已读过时返回原实例。
-        private Assembly Load(MetadataLoadContext context, Metadata meta)
+        private Assembly Load(MetadataLoadContext context, AssemblyImage image)
         {
             // 按路径直接加载不一定会填充按名称解析的缓存，两种方式需要共用同一份结果。
             lock (_loaded)
             {
                 ObjectDisposedException.ThrowIf(_assemblies is null, this);
-                if (_loaded.TryGetValue(meta, out var assembly)) return assembly;
+                if (_loaded.TryGetValue(image, out var assembly)) return assembly;
                 // 元数据上下文会接管流，后面解析类型时还要读取，不能在这里关闭。
-                assembly = context.LoadFromStream(meta.OpenStream());
-                Sources.TryAdd(assembly, meta.Dll);
-                _loaded.Add(meta, assembly);
+                assembly = context.LoadFromStream(image.OpenStream());
+                Sources.TryAdd(assembly, image.Dll);
+                _loaded.Add(image, assembly);
                 return assembly;
             }
         }

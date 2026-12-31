@@ -4,14 +4,14 @@ public sealed partial class Assemblies
 {
     // 查询指定程序集在本集合中直接依赖的程序集。
     // 说明：recursive 为 true 时也返回间接依赖。
-    public IReadOnlyList<Metadata> Dependencies(string name, bool recursive = false)
+    public IReadOnlyList<AssemblyImage> Dependencies(string name, bool recursive = false)
     {
         return Traverse(Find(name), DirectDependencies, recursive);
     }
 
     // 查询本集合中直接依赖指定程序集的其他程序集。
     // 说明：recursive 为 true 时也返回间接依赖它的程序集。
-    public IReadOnlyList<Metadata> Dependents(string name, bool recursive = false)
+    public IReadOnlyList<AssemblyImage> Dependents(string name, bool recursive = false)
     {
         var root = Find(name);
         var users = this.SelectMany(source => source.Refs, (source, reference) => (Source: source, reference.Name))
@@ -20,7 +20,7 @@ public sealed partial class Assemblies
     }
 
     // 列出 source 直接引用且能在本集合中找到的程序集。
-    private IEnumerable<Metadata> DirectDependencies(Metadata source)
+    private IEnumerable<AssemblyImage> DirectDependencies(AssemblyImage source)
     {
         foreach (var reference in source.Refs)
             if (Get(reference.Name) is { } target)
@@ -29,12 +29,12 @@ public sealed partial class Assemblies
 
     // 沿指定方向查找依赖关系，返回去重后的程序集列表。
     // 说明：即使有循环引用，结果也不包含起点。
-    private static List<Metadata> Traverse(Metadata root, Func<Metadata, IEnumerable<Metadata>> neighbors,
+    private static List<AssemblyImage> Traverse(AssemblyImage root, Func<AssemblyImage, IEnumerable<AssemblyImage>> neighbors,
         bool recursive)
     {
-        var seen = new HashSet<Metadata>(ReferenceEqualityComparer.Instance) { root };
-        var pending = new Queue<Metadata>([root]);
-        var result = new List<Metadata>();
+        var seen = new HashSet<AssemblyImage>(ReferenceEqualityComparer.Instance) { root };
+        var pending = new Queue<AssemblyImage>([root]);
+        var result = new List<AssemblyImage>();
         while (pending.TryDequeue(out var item))
             foreach (var neighbor in neighbors(item))
             {

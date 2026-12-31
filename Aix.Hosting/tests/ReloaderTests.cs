@@ -121,10 +121,10 @@ public sealed class ReloaderTests(BootNode node) : IDisposable
         string[] files = [Entry, Prices, Rates];
         try
         {
-            var id = Metadata.Read(Entry).Guid;
+            var mvid = AssemblyImage.Read(Entry).Mvid;
             // 原版本不包含价格库和汇率库，首次引入它们时不能只提供服务程序集。
             Assert.Throws<FileLoadException>(() => Reloader.Prepare(Kind, [Entry]));
-            return (Reloader.Prepare(Kind, files), id);
+            return (Reloader.Prepare(Kind, files), mvid);
         }
         finally { foreach (var file in files) File.Delete(file); }
     }

@@ -4,9 +4,9 @@ using Aix.Utils;
 
 namespace Aix.Alc;
 
-// 保存一组程序集的元数据和文件内容，供类型扫描和装载使用。
+// 保存一组程序集映像，供类型扫描和装载使用。
 // 说明：后续扫描和装载使用读取时的内容，不受磁盘文件被替换的影响。
-public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
+public sealed partial class Assemblies : IReadOnlyCollection<AssemblyImage>
 {
     // 按程序集名查找时忽略大小写。
     private static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
@@ -16,34 +16,34 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
-    // 按程序集简单名查找元数据。
-    private readonly FrozenDictionary<string, Metadata> _nameMapping;
+    // 按程序集简单名查找程序集映像。
+    private readonly FrozenDictionary<string, AssemblyImage> _nameMapping;
 
-    // 按文件绝对路径查找同一份元数据。
-    private readonly FrozenDictionary<string, Metadata> _fileMapping;
+    // 按文件绝对路径查找同一份程序集映像。
+    private readonly FrozenDictionary<string, AssemblyImage> _fileMapping;
 
     // 获取当前进程登记的程序集集合。未登记时抛出异常。
     // 注意：发布新集合不会改变已创建环境的装载计划。
     public static Assemblies Current => ProcessAssemblies.Current;
 
     // 用已有的程序集信息创建集合，按程序集简单名建立索引。
-    internal Assemblies(IEnumerable<Metadata> entries)
-        : this(entries.ToDictionary(m => m.Identity.Name, NameComparer))
+    internal Assemblies(IEnumerable<AssemblyImage> entries)
+        : this(entries.ToDictionary(image => image.Identity.Name, NameComparer))
     {
     }
 
     // 冻结已有的名称索引，并为同一批程序集建立路径索引。
-    private Assemblies(Dictionary<string, Metadata> entries)
+    private Assemblies(Dictionary<string, AssemblyImage> entries)
     {
         _nameMapping = entries.ToFrozenDictionary(NameComparer);
-        _fileMapping = _nameMapping.Values.ToFrozenDictionary(m => m.Dll, PathsComparer);
+        _fileMapping = _nameMapping.Values.ToFrozenDictionary(image => image.Dll, PathsComparer);
     }
 
     // 集合中的程序集数量。
     public int Count => _nameMapping.Count;
 
-    // 遍历集合中每个程序集的元数据。
-    public IEnumerator<Metadata> GetEnumerator()
+    // 遍历集合中的程序集映像。
+    public IEnumerator<AssemblyImage> GetEnumerator()
     {
         return _nameMapping.Values.AsEnumerable().GetEnumerator();
     }
@@ -53,15 +53,15 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return GetEnumerator();
     }
 
-    // 按程序集简单名查找元数据，例如 Game.Player。找不到时返回 null。
-    public Metadata? Get(string name)
+    // 按程序集简单名查找程序集映像，例如 Game.Player。找不到时返回 null。
+    public AssemblyImage? Get(string name)
     {
         return _nameMapping.GetValueOrDefault(name);
     }
 
-    // 按文件的绝对路径查找元数据，找不到时返回 null。
+    // 按文件的绝对路径查找程序集映像，找不到时返回 null。
     // 说明：查找时不再读取磁盘。
-    public Metadata? GetByFile(string file)
+    public AssemblyImage? GetByFile(string file)
     {
         return _fileMapping.GetValueOrDefault(Paths.Absolute(file));
     }
@@ -100,16 +100,16 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     /// <param name="assemblyName">入口程序集的简单名，例如 Game.Agent，不带目录和 .dll 后缀。</param>
     /// <param name="shared">允许复用的程序集来源，只借用入口及其私有依赖实际引用的项。</param>
     /// <example><code>using var context = assemblies.CreateContext("Agent:1001", "Game.Agent");</code></example>
-    public AssemblyContext CreateContext(string contextName, string assemblyName, params AssemblySource[] shared)
+    public AssemblyContext CreateContext(string contextName, string assemblyName, params AssemblyExport[] shared)
     {
         return Plan(assemblyName, shared).CreateContext(contextName);
     }
 
     /// <summary>为指定入口生成可重复创建独立环境的装载计划。</summary>
     /// <param name="assemblyName">要独立装载的入口程序集简单名，不带目录和 .dll 后缀。</param>
-    /// <param name="shared">由 AssemblySource.FromDefault 或 AssemblyContext.Export 取得的共享来源。</param>
+    /// <param name="shared">由 AssemblyExport.FromDefault 或 AssemblyContext.Export 取得的程序集导出描述。</param>
     /// <remarks>入口必须由新环境独立装载。生成计划时不借用共享来源，创建环境时所需来源仍须可用。</remarks>
-    public AssemblyPlan Plan(string assemblyName, params AssemblySource[] shared)
+    public AssemblyPlan Plan(string assemblyName, params AssemblyExport[] shared)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
         var plan = AssemblyPlan.FromSnapshot(this, [Find(assemblyName).Dll], shared);
@@ -118,8 +118,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
         return plan;
     }
 
-    // 按简单名获取程序集的元数据。找不到时抛出异常。
-    internal Metadata Find(string name)
+    // 按简单名获取程序集映像。找不到时抛出异常。
+    internal AssemblyImage Find(string name)
     {
         return Get(name) ?? throw new FileLoadException($"Unknown assembly: {name}");
     }
@@ -129,36 +129,36 @@ public sealed partial class Assemblies : IReadOnlyCollection<Metadata>
     // 注意：此方法不改变进程的当前集合。
     public Assemblies Update(IEnumerable<string> files, IEnumerable<string>? removed = null)
     {
-        var entries = new Dictionary<string, Metadata>(_nameMapping, NameComparer);
+        var entries = new Dictionary<string, AssemblyImage>(_nameMapping, NameComparer);
         foreach (var name in removed ?? [])
             if (!entries.Remove(name))
                 throw new FileLoadException($"Error while update assemblies: unknown assembly: {name} to remove");
 
-        foreach (var meta in ReadFiles(files))
-            entries[meta.Identity.Name] = ReuseIfUnchanged(meta);
+        foreach (var image in ReadFiles(files))
+            entries[image.Identity.Name] = ReuseIfUnchanged(image);
 
         return new Assemblies(entries);
     }
 
-    // 逐个读取指定文件的元数据，拒绝程序集名相同的不同文件。
-    private static IEnumerable<Metadata> ReadFiles(IEnumerable<string> files)
+    // 逐个读取指定文件的程序集映像，拒绝程序集名相同的不同文件。
+    private static IEnumerable<AssemblyImage> ReadFiles(IEnumerable<string> files)
     {
         var names = new HashSet<string>(NameComparer);
         foreach (var path in files.Select(Paths.Absolute).Distinct(PathsComparer))
         {
-            var meta = Metadata.Read(path);
-            if (!names.Add(meta.Identity.Name))
-                throw new FileLoadException($"Duplicate assembly: {meta.Identity.Name}");
-            yield return meta;
+            var image = AssemblyImage.Read(path);
+            if (!names.Add(image.Identity.Name))
+                throw new FileLoadException($"Duplicate assembly: {image.Identity.Name}");
+            yield return image;
         }
     }
 
     // 路径和内容都没变时返回原记录，否则返回新记录。
     // 说明：编译后再修改文件，模块编号可能不变，不能只比较编号。
-    private Metadata ReuseIfUnchanged(Metadata meta)
+    private AssemblyImage ReuseIfUnchanged(AssemblyImage image)
     {
-        var previous = Get(meta.Identity.Name);
-        if (previous is null || !PathsComparer.Equals(previous.Dll, meta.Dll)) return meta;
-        return previous.SameContent(meta) ? previous : meta;
+        var previous = Get(image.Identity.Name);
+        if (previous is null || !PathsComparer.Equals(previous.Dll, image.Dll)) return image;
+        return previous.SameContent(image) ? previous : image;
     }
 }

@@ -106,7 +106,7 @@ internal sealed class NodeAssemblies
     internal NodeAssemblies(Assemblies assemblies, IEnumerable<string> entries)
     {
         _source = new WeakReference<Assemblies>(assemblies);
-        _builtin = AssemblyPlan.FromFiles([], AssemblySource.FromLoaded(Hosting));
+        _builtin = AssemblyPlan.FromFiles([], AssemblyExport.FromLoaded(Hosting));
         var names = entries.Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase));
         _entries = names.ToDictionary(name => name, name => Plan(assemblies, name), StringComparer.OrdinalIgnoreCase);
@@ -121,18 +121,18 @@ internal sealed class NodeAssemblies
 
     // 各加载上下文引用框架类型时必须共用的程序集。
     // 注意：不要共享仅供内部实现使用的库，否则不同服务会共用这些库的静态状态。
-    private static readonly AssemblySource[] Contracts =
+    private static readonly AssemblyExport[] Contracts =
     [
         // TODO: 干掉这里这种手写列表的方式
-        AssemblySource.FromLoaded(Hosting),
-        AssemblySource.FromLoaded(typeof(Command).Assembly),
-        AssemblySource.FromLoaded(typeof(Conf.Section).Assembly),
-        AssemblySource.FromLoaded(typeof(Core.IService).Assembly),
-        AssemblySource.FromLoaded(typeof(Http.HttpRequest).Assembly),
-        AssemblySource.FromLoaded(typeof(Service.Service).Assembly),
+        AssemblyExport.FromLoaded(Hosting),
+        AssemblyExport.FromLoaded(typeof(Command).Assembly),
+        AssemblyExport.FromLoaded(typeof(Conf.Section).Assembly),
+        AssemblyExport.FromLoaded(typeof(Core.IService).Assembly),
+        AssemblyExport.FromLoaded(typeof(Http.HttpRequest).Assembly),
+        AssemblyExport.FromLoaded(typeof(Service.Service).Assembly),
         // 要让业务日志沿用节点的输出位置和级别，日志工厂和接口都必须共享。
-        AssemblySource.FromLoaded(typeof(Logging.LoggerFactory).Assembly),
-        AssemblySource.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
+        AssemblyExport.FromLoaded(typeof(Logging.LoggerFactory).Assembly),
+        AssemblyExport.FromLoaded(typeof(Microsoft.Extensions.Logging.ILogger).Assembly)
     ];
 
     // 按程序集名返回非内置入口的装载计划，未选中该入口时抛出异常。

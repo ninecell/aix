@@ -85,7 +85,7 @@ public class LoadTests
         Assert.Throws<FileLoadException>(() => assemblies.CreateContext(nameof(LoadTests), "SampleB"));
         using var context = assemblies.CreateContext(nameof(LoadTests), "SampleC");
         Assert.Throws<FileLoadException>(() => context.RequireFile(Samples.C));
-        Assert.Equal(Metadata.Read(Samples.Cv2).Guid, context.Require("SampleC").ManifestModule.ModuleVersionId);
+        Assert.Equal(AssemblyImage.Read(Samples.Cv2).Mvid, context.Require("SampleC").ManifestModule.ModuleVersionId);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class LoadTests
             var fake = Path.Combine(dir.FullName, $"{name}.dll");
             File.Copy(tpa, copy);
             // 使用没有其他依赖的空程序集，确保失败原因是名称被占用。
-            Fake(contract, "Aix.Alc", typeof(Metadata).Assembly.GetName().Version!);
+            Fake(contract, "Aix.Alc", typeof(AssemblyImage).Assembly.GetName().Version!);
             Fake(fake, name, AssemblyName.GetAssemblyName(tpa).Version!);
             foreach (var file in new[] { copy, contract, fake })
             {
@@ -314,8 +314,8 @@ public class LoadTests
         // 同一目录可以有多种路径写法，不能把同一个文件算成多份。
         var full = Path.GetFullPath(DirC);
         string[] dirs = OperatingSystem.IsWindows() ? [DirC, full, full.ToUpperInvariant()] : [DirC, full];
-        var meta = Assert.Single(Assemblies.Scan(dirs));
-        Assert.Equal(Path.GetFullPath(Samples.C), meta.Dll, true);
+        var image = Assert.Single(Assemblies.Scan(dirs));
+        Assert.Equal(Path.GetFullPath(Samples.C), image.Dll, true);
     }
 
     [Fact]
@@ -351,8 +351,8 @@ public class LoadTests
             using var candidate = next.CreateContext(nameof(LoadTests));
             File.Delete(file);
 
-            Assert.Equal(original.Guid, current.RequireFile(file).ManifestModule.ModuleVersionId);
-            Assert.Equal(Metadata.Read(Samples.Cv2).Guid, candidate.RequireFile(file).ManifestModule.ModuleVersionId);
+            Assert.Equal(original.Mvid, current.RequireFile(file).ManifestModule.ModuleVersionId);
+            Assert.Equal(AssemblyImage.Read(Samples.Cv2).Mvid, candidate.RequireFile(file).ManifestModule.ModuleVersionId);
         }
         finally
         {

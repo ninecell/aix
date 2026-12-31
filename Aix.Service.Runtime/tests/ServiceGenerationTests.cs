@@ -27,8 +27,8 @@ public sealed class ServiceGenerationTests
         var config = new DirectoryInfo(AppContext.BaseDirectory).Name;
         var file = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", project, config, AssemblyName + ".dll"));
         var assemblies = Assemblies.FromFiles([file]);
-        return assemblies.Plan(AssemblyName, AssemblySource.FromDefault(typeof(IService).Assembly),
-            AssemblySource.FromDefault(typeof(Service).Assembly));
+        return assemblies.Plan(AssemblyName, AssemblyExport.FromDefault(typeof(IService).Assembly),
+            AssemblyExport.FromDefault(typeof(Service).Assembly));
     }
 
     // 查询加载上下文对应的服务版本，不保留运行中的服务对象。

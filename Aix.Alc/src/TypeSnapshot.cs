@@ -20,10 +20,10 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 首次需要按下标访问或遍历全部类型时才合并，按特性查询不需要这份数组。
     private Type[]? _items;
 
-    // 一个扫描目标及其类型范围。独立路径扫描没有预先读取的文件元数据。
-    internal sealed class Source(Metadata? file, Type[]? types = null)
+    // 一个扫描目标及其类型范围。独立路径扫描没有预先读取的程序集映像。
+    internal sealed class Source(AssemblyImage? image, Type[]? types = null)
     {
-        internal Metadata? File { get; } = file;
+        internal AssemblyImage? Image { get; } = image;
         internal ArraySegment<Type> Types { get; set; } = types is null ? default : new ArraySegment<Type>(types);
     }
 
@@ -75,8 +75,8 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     {
         if (source.Types.Array is not null) return source.Types;
         // 独立路径扫描已在打开快照时读取类型，只有登记过文件内容的来源才支持延迟读取。
-        var file = source.File!;
-        var loaded = _resolver.ReadTypes(Context, file, file.Dll, problems);
+        var image = source.Image!;
+        var loaded = _resolver.ReadTypes(Context, image, image.Dll, problems);
         if (loaded is null) return ArraySegment<Type>.Empty;
         source.Types = new ArraySegment<Type>(loaded);
         return source.Types;

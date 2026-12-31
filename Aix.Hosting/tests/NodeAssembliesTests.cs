@@ -113,7 +113,7 @@ public sealed class NodeAssembliesTests
         var hosting = typeof(NodeAssemblies).Assembly;
         // 不显式共享装载器，验证节点仍会解析到默认环境中的同一份 Aix.Alc。
         var references = hosting.GetReferencedAssemblies().Where(name => name.Name != "Aix.Alc")
-            .Select(Assembly.Load).Select(AssemblySource.FromDefault).ToArray();
+            .Select(Assembly.Load).Select(AssemblyExport.FromDefault).ToArray();
         var plan = AssemblyPlan.FromFiles([hosting.Location], references);
         using var context = plan.CreateContext("server");
         var entry = context.RequireFile(hosting.Location);

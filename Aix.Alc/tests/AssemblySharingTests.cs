@@ -17,7 +17,7 @@ public sealed class AssemblySharingTests
         Assert.NotEqual(first.Id, second.Id);
         var dependency = first.Require("SampleB");
         Assert.NotSame(dependency, second.Require("SampleB"));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(dependency));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromDefault(dependency));
         Assert.Throws<ArgumentException>(() => assemblies.CreateContext(" ", "SampleA"));
     }
 
@@ -34,7 +34,7 @@ public sealed class AssemblySharingTests
         using var child = AssemblyPlan.FromFiles([], first.Export("SampleB")).CreateContext("child");
         Assert.Same(contract, child.Require("SampleB"));
         Assert.Throws<FileLoadException>(() => child.Require("SampleC"));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(other));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromDefault(other));
         Assert.Equal(first.Id, child.Info.SharedId);
     }
 
@@ -45,17 +45,17 @@ public sealed class AssemblySharingTests
         try
         {
             var foreign = external.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
-            Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(foreign));
+            Assert.Throws<FileLoadException>(() => AssemblyExport.FromDefault(foreign));
         }
         finally { external.Unload(); }
 
         using var source = AssemblyPlan.FromFiles([Samples.B]).CreateContext("source");
         var injected = source.LoadContext.LoadFromAssemblyPath(Path.GetFullPath(Samples.C));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromLoaded(injected));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromLoaded(injected));
 
         // 即使文件完全相同，绕过计划预先装入的实例也不能作为契约来源。
         var bypass = source.LoadContext.LoadFromAssemblyPath(Path.GetFullPath(Samples.B));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromLoaded(bypass));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromLoaded(bypass));
     }
 
     [Fact]

@@ -136,7 +136,7 @@ using var updated = next.CreateContext("Agent:2", "Game.Player");
 ```
 
 - `CreateContext(contextName: "Agent:1", assemblyName: "Game.Player")` 的第一个参数是诊断名称，允许重名，用 `context.Id` 区分。第二个是入口程序集的简单名，不是文件路径。创建时选定下行依赖，`Require` 才实际加载。入口必须私有。
-- 默认契约用 `AssemblySource.FromDefault(typeof(IPlugin).Assembly)`；自建环境用 `source.Export("Game.Contracts")`。可以将多个来源交给 `assemblies.Plan("Game.Plugin", ...)`，再由 `plan.CreateContext("plugin")` 创建环境。只借用入口需要的来源，释放后自动归还。见[公开接口示例](程序集装载与共享.md#external-host)。
+- 默认契约用 `AssemblyExport.FromDefault(typeof(IPlugin).Assembly)`；自建环境用 `source.Export("Game.Contracts")`。可以将多个导出项交给 `assemblies.Plan("Game.Plugin", ...)`，再由 `plan.CreateContext("plugin")` 创建环境。只借用入口需要的来源，释放后自动归还。见[公开接口示例](程序集装载与共享.md#external-host)。
 - [依赖查询](../Aix.Alc/src/Assemblies.Dependencies.cs)只返回集合里的程序集，默认查直接引用，递归查询会去重并排除起点。它回答的是文件声明了什么，不是运行时已经加载了什么。生成装载计划时检查入口能否找到完整依赖。`context.Get` 只查本环境已加载的程序集，`Require` 按需装载。
 - [Assemblies.Current](../Aix.Alc/src/Assemblies.cs) 是进程已生效的完整集合，不是磁盘上的最新文件，也不是已加载的程序集列表。`Scan`、`FromFiles`、`Update` 都不依赖进程登记。`Update` 只读取新增或更新的绝对路径，删除用 `removed` 指定简单名。启动时由命令行入口调用 [ProcessAssemblies.Register](../Aix.Alc/src/ProcessAssemblies.cs) 登记一次。登记前不可读，成功后一直有效。`ProcessAssemblies.Active.Prepare(...)` 以取得的发布版本为基准准备新集合，`TryPublish()` 校验依赖并拒绝过期更新。旧装载环境仍按自己的计划解析依赖，进程不保存历史版本列表。
 - [NodeAssemblies](../Aix.Hosting/src/Booting/NodeAssemblies.cs) 从当前节点计划发起更新，在节点锁外读取文件、校验依赖和生成计划，提交时复核原节点计划与进程版本。停止节点只清除节点计划，不清除进程集合。单独发布进程集合不会更新旧节点计划，二者不匹配时拒绝查询。

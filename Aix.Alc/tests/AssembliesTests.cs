@@ -49,13 +49,13 @@ public sealed class AssembliesTests : IDisposable
         Assert.Throws<FileLoadException>(() => assemblies.Dependencies("Unknown"));
         Assert.Throws<FileLoadException>(() => assemblies.Dependents("Unknown"));
 
-        static string[] Names(IEnumerable<Metadata> items) => [.. items.Select(m => m.Identity.Name).Order()];
+        static string[] Names(IEnumerable<AssemblyImage> items) => [.. items.Select(image => image.Identity.Name).Order()];
     }
 
     [Fact]
     public void 默认环境提供的程序集不能作为私有入口()
     {
-        var assemblies = Assemblies.FromFiles([typeof(Metadata).Assembly.Location]);
+        var assemblies = Assemblies.FromFiles([typeof(AssemblyImage).Assembly.Location]);
         Assert.Throws<FileLoadException>(() => assemblies.CreateContext("demo", "Aix.Alc"));
     }
 
@@ -77,7 +77,7 @@ public sealed class AssembliesTests : IDisposable
         using var types = assemblies.ScanTypes();
         Assert.Throws<FileNotFoundException>(() => Assert.Single(types).GetInterfaces());
         Assert.Throws<FileLoadException>(() => assemblies.CreateContext("missing", "Plugin"));
-        using var context = assemblies.CreateContext("plugin", "Plugin", AssemblySource.FromDefault(contract));
+        using var context = assemblies.CreateContext("plugin", "Plugin", AssemblyExport.FromDefault(contract));
         var plugin = context.Require("Plugin").GetType("Plugin", true)!;
         Assert.IsAssignableFrom<IPlugin>(Activator.CreateInstance(plugin));
     }
@@ -103,15 +103,15 @@ public sealed class AssembliesTests : IDisposable
         var first = Assemblies.Scan([_dir.FullName]);
         Copy(Samples.Cv2);
         var second = Assemblies.Scan([_dir.FullName]);
-        var replacement = Metadata.Read(file);
+        var replacement = AssemblyImage.Read(file);
         File.Delete(file);
 
-        Assert.NotEqual(first.Get("SampleC")?.Guid, replacement.Guid);
-        Assert.Equal(replacement.Guid, second.GetByFile(file)?.Guid);
+        Assert.NotEqual(first.Get("SampleC")?.Mvid, replacement.Mvid);
+        Assert.Equal(replacement.Mvid, second.GetByFile(file)?.Mvid);
         using var old = first.CreateContext("old", "SampleC");
         using var next = second.CreateContext("new", "SampleC");
-        Assert.Equal(first.GetByFile(file)?.Guid, old.Require("SampleC").ManifestModule.ModuleVersionId);
-        Assert.Equal(replacement.Guid, next.Require("samplec").ManifestModule.ModuleVersionId);
+        Assert.Equal(first.GetByFile(file)?.Mvid, old.Require("SampleC").ManifestModule.ModuleVersionId);
+        Assert.Equal(replacement.Mvid, next.Require("samplec").ManifestModule.ModuleVersionId);
     }
 
     [Fact]
@@ -128,8 +128,8 @@ public sealed class AssembliesTests : IDisposable
     {
         var results = await Task.WhenAll(new[] { Samples.C, Samples.Cv2 }.Select(file =>
             Task.Run(() => Assemblies.Scan([Path.GetDirectoryName(file)!]))));
-        Assert.Equal(Metadata.Read(Samples.C).Guid, Assert.Single(results[0]).Guid);
-        Assert.Equal(Metadata.Read(Samples.Cv2).Guid, Assert.Single(results[1]).Guid);
+        Assert.Equal(AssemblyImage.Read(Samples.C).Mvid, Assert.Single(results[0]).Mvid);
+        Assert.Equal(AssemblyImage.Read(Samples.Cv2).Mvid, Assert.Single(results[1]).Mvid);
     }
 
     [Fact]
@@ -192,18 +192,18 @@ public sealed class AssembliesTests : IDisposable
     {
         var file = Copy(Samples.C);
         var first = Assemblies.FromFiles([file]);
-        var meta = first.Get("SampleC")!;
-        meta.Name.Name = "Changed";
-        Assert.Equal("SampleC", meta.Name.Name);
-        using var a = meta.OpenStream();
-        using var b = meta.OpenStream();
+        var image = first.Get("SampleC")!;
+        image.Name.Name = "Changed";
+        Assert.Equal("SampleC", image.Name.Name);
+        using var a = image.OpenStream();
+        using var b = image.OpenStream();
         Assert.False(a.CanWrite);
         Assert.False(Assert.IsType<MemoryStream>(a).TryGetBuffer(out _));
         Assert.Equal(a.ReadByte(), b.ReadByte());
         using (var stream = File.Open(file, FileMode.Append)) stream.WriteByte(1);
         var changed = first.Update([file]).Get("SampleC")!;
-        Assert.Equal(meta, changed);
-        Assert.NotSame(meta, changed);
+        Assert.Equal(image, changed);
+        Assert.NotSame(image, changed);
         using var c = changed.OpenStream();
         Assert.Equal(a.Length + 1, c.Length);
     }

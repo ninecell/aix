@@ -28,7 +28,7 @@ public sealed class ContextRegistryTests
         Assert.Contains(users, x => x.Id == one.Id && x.Name == one.Name);
         Assert.Contains(users, x => x.Id == two.Id && x.Name == two.Name);
         Assert.Throws<FileLoadException>(() => one.LoadFromAssemblyName(new AssemblyName("SampleC")));
-        Assert.Throws<FileLoadException>(() => AssemblySource.FromDefault(Beta(b)));
+        Assert.Throws<FileLoadException>(() => AssemblyExport.FromDefault(Beta(b)));
     }
 
     [Fact]
@@ -240,12 +240,12 @@ public sealed class ContextRegistryTests
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         using var host = AssemblyPlan.FromSnapshot(assemblies, [B]).CreateContext("contracts");
         var shared = host.Require("SampleB");
-        var source = host.Export("SampleB");
-        var plan = assemblies.Plan("SampleA", source);
+        var export = host.Export("SampleB");
+        var plan = assemblies.Plan("SampleA", export);
         using var child = plan.CreateContext("job");
         Assert.Same(shared, Beta(child.Require("SampleA")));
         Assert.Null(child.Get("SampleB"));
-        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleB", source));
+        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleB", export));
     }
 
     [Fact]

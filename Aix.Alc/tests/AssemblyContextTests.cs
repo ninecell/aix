@@ -65,7 +65,7 @@ public class AssemblyContextTests
         var loader = AssemblyLoadContext.GetLoadContext(context.Require("SampleB"))!;
         var other = loader.LoadFromAssemblyPath(Path.GetFullPath(Samples.Cv2));
         Assert.Equal(AssemblyName.GetAssemblyName(Samples.C).FullName, other.FullName);
-        Assert.NotEqual(Metadata.Read(Samples.C).Guid, other.ManifestModule.ModuleVersionId);
+        Assert.NotEqual(AssemblyImage.Read(Samples.C).Mvid, other.ManifestModule.ModuleVersionId);
         Assert.Throws<FileLoadException>(() => context.Require("SampleC"));
         Assert.Throws<FileLoadException>(() => context.RequireFile(Samples.C));
         Assert.Throws<FileLoadException>(() => context.LoadFromAssemblyName(new AssemblyName("SampleC")));

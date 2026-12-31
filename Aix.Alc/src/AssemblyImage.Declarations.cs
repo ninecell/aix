@@ -3,7 +3,7 @@ using System.Reflection.Metadata.Ecma335;
 
 namespace Aix.Alc;
 
-public sealed partial record Metadata
+public sealed partial record AssemblyImage
 {
     // 各特性在本文件中标注的成员。索引随文件内容复用，不保留反射对象或扫描上下文。
     private readonly Dictionary<AttributeKey, List<int>>? _attributes;

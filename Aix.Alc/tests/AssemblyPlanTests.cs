@@ -116,14 +116,14 @@ public sealed class AssemblyPlanTests : IDisposable
         var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
         using var left = assemblies.CreateContext("same", "SampleB");
         using var right = assemblies.CreateContext("same", "SampleB");
-        var source = left.Export("SampleB");
-        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleA", source, right.Export("SampleB")));
+        var export = left.Export("SampleB");
+        Assert.Throws<FileLoadException>(() => assemblies.Plan("SampleA", export, right.Export("SampleB")));
         var copy = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, copy);
         using (var stream = File.Open(copy, FileMode.Append)) stream.WriteByte(1);
         var changed = assemblies.Update([copy]);
         Assert.Equal(assemblies.Get("SampleB"), changed.Get("SampleB"));
-        Assert.Throws<FileLoadException>(() => changed.Plan("SampleA", source));
+        Assert.Throws<FileLoadException>(() => changed.Plan("SampleA", export));
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class AssemblyPlanTests : IDisposable
     {
         var assemblies = Assemblies.FromFiles([Samples.A, Samples.B, Samples.Cv2]);
         using var owner = Assemblies.FromFiles([Samples.C]).CreateContext("source", "SampleC");
-        var source = owner.Export("SampleC");
-        var plan = assemblies.Plan("SampleA", source);
+        var export = owner.Export("SampleC");
+        var plan = assemblies.Plan("SampleA", export);
         using var child = plan.CreateContext("without-c");
         Assert.Empty(child.Info.SharedIds);
         Assert.NotNull(child.Require("SampleB"));
@@ -146,7 +146,7 @@ public sealed class AssemblyPlanTests : IDisposable
         builder.Save(path);
         var error = Assert.Throws<FileLoadException>(() => plan.Update("SampleA", [path]));
         Assert.Contains("Shared assembly file changed", error.Message);
-        Assert.Throws<FileLoadException>(() => assemblies.Update([path]).Plan("SampleA", source));
+        Assert.Throws<FileLoadException>(() => assemblies.Update([path]).Plan("SampleA", export));
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class AssemblyPlanTests : IDisposable
     [Fact]
     public void 保留公开计划和导出描述不阻止旧环境回收()
     {
-        var (plan, source, refs) = ReleasePlugin();
+        var (plan, export, refs) = ReleasePlugin();
         for (var i = 0; i < 15 && refs.Any(r => r.IsAlive); i++)
         {
             GC.Collect();
@@ -241,19 +241,19 @@ public sealed class AssemblyPlanTests : IDisposable
         }
         Assert.All(refs, r => Assert.False(r.IsAlive));
         Assert.Throws<InvalidOperationException>(() => plan.CreateContext("late"));
-        GC.KeepAlive(source);
+        GC.KeepAlive(export);
     }
 
     // 在单独的调用栈中使用并释放插件，避免局部变量干扰回收检查。
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (AssemblyPlan, AssemblySource, WeakReference[]) ReleasePlugin()
+    private static (AssemblyPlan, AssemblyExport, WeakReference[]) ReleasePlugin()
     {
         var assemblies = Assemblies.FromFiles([Samples.A, Samples.B]);
         using var provider = assemblies.CreateContext("source", "SampleB");
-        var source = provider.Export("SampleB");
-        var plan = assemblies.Plan("SampleA", source);
+        var export = provider.Export("SampleB");
+        var plan = assemblies.Plan("SampleA", export);
         using var plugin = plan.CreateContext("plugin");
-        return (plan, source, [new(provider.LoadContext, true), new(plugin.LoadContext, true),
+        return (plan, export, [new(provider.LoadContext, true), new(plugin.LoadContext, true),
             new(plugin.Require("SampleA")), new(plugin.Require("SampleB"))]);
     }
 }

@@ -4,11 +4,11 @@ using Aix.Utils;
 
 namespace Aix.Alc;
 
-public partial record Metadata
+public partial record AssemblyImage
 {
     // 从指定文件读取程序集的元数据和原始字节。
     // 注意：只接受托管程序集的绝对路径，原生库和卫星资源程序集会分别抛出对应异常。
-    internal static Metadata Read(string file)
+    internal static AssemblyImage Read(string file)
     {
         file = Paths.Absolute(file);
         var bytes = File.ReadAllBytes(file);
@@ -25,7 +25,7 @@ public partial record Metadata
             var culture = reader.GetString(def.Culture);
             return culture.Length > 0
                 ? throw new SatelliteAssemblyException(file, culture)
-                : new Metadata(file, bytes, reader, def);
+                : new AssemblyImage(file, bytes, reader, def);
         }
         catch (BadImageFormatException e)
         {

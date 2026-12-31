@@ -94,15 +94,15 @@ public sealed class AssemblyContext : IDisposable
         return access.Get(name);
     }
 
-    /// <summary>为本环境的私有程序集创建共享来源，让其他环境复用同一实例。</summary>
+    /// <summary>导出本环境的私有程序集，供其他环境复用同一实例。</summary>
     /// <param name="name">程序集简单名，不带目录和 .dll 后缀。</param>
-    /// <returns>可传给 Plan 或 CreateContext 的来源信息，不是已加载的程序集。</returns>
+    /// <returns>可传给 Plan 或 CreateContext 的导出描述，不是已加载的程序集。</returns>
     /// <remarks>不触发装载，也不转借从其他环境取得的程序集。</remarks>
-    public AssemblySource Export(string name)
+    public AssemblyExport Export(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         using var access = Acquire(shared: true);
-        return new AssemblySource(Id, _plan!.Owned(name));
+        return new AssemblyExport(Id, _plan!.Owned(name));
     }
 
     // 为已有借用者加载本环境的私有程序集。
@@ -114,12 +114,12 @@ public sealed class AssemblyContext : IDisposable
     }
 
     // 导出已装载的契约，拒绝绕过本环境装载计划的同名副本。
-    internal AssemblySource ExportLoaded(Assembly assembly)
+    internal AssemblyExport ExportLoaded(Assembly assembly)
     {
         var name = assembly.GetName().Name ?? throw new FileLoadException("Missing assembly name");
-        var source = Export(name);
+        var export = Export(name);
         _owned.Check(assembly);
-        return source;
+        return export;
     }
 
     // 本环境专用的可回收加载器，负责将 .NET 的依赖解析请求交给所属环境按计划处理。
@@ -147,9 +147,9 @@ public sealed class AssemblyContext : IDisposable
             // .NET 的按名解析请求包含简单名。
             if (plan.IsPrivate(name.Name!))
             {
-                var file = plan.Owned(name.Name!);
-                AssemblyPlan.CheckIdentity(name, file.Name);
-                return _owned.Load(LoadContext, file);
+                var image = plan.Owned(name.Name!);
+                AssemblyPlan.CheckIdentity(name, image.Name);
+                return _owned.Load(LoadContext, image);
             }
 
             var assembly = plan.LoadShared(name, _sources);

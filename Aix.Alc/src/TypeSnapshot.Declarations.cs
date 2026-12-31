@@ -13,13 +13,13 @@ public sealed partial class TypeSnapshot
     }
 
     // 逐文件选出可能带有目标特性的声明。标识只在所属文件内有效，不能跨版本或跨文件比较。
-    private IEnumerable<(ArraySegment<Type> Types, Metadata.Declarations Declarations)> Candidates(
+    private IEnumerable<(ArraySegment<Type> Types, AssemblyImage.Declarations Declarations)> Candidates(
         Type attribute, HandleKind target, List<string>? problems = null)
     {
         var assemblyName = attribute.Assembly.GetName().Name;
         foreach (var source in Sources)
         {
-            var declarations = source.File?.FindDeclarations(attribute, target, assemblyName) ?? Metadata.Declarations.All;
+            var declarations = source.Image?.FindDeclarations(attribute, target, assemblyName) ?? AssemblyImage.Declarations.All;
             if (declarations.Any) yield return (ReadTypes(source, problems), declarations);
         }
     }

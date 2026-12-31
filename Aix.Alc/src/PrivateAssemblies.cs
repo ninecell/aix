@@ -13,19 +13,19 @@ internal sealed class PrivateAssemblies
     private readonly HashSet<(int Thread, string Name)> _loading = [];
 
     // 按装载计划加载私有程序集，重复请求时复用本环境已装入的实例。
-    internal Assembly Load(AssemblyLoadContext loader, Metadata file)
+    internal Assembly Load(AssemblyLoadContext loader, AssemblyImage image)
     {
-        var key = (Environment.CurrentManagedThreadId, file.Identity.Name);
+        var key = (Environment.CurrentManagedThreadId, image.Identity.Name);
         bool reentered;
         lock (_gate)
         {
-            if (_loaded.TryGetValue(file.Identity.Name, out var existing)) return existing;
+            if (_loaded.TryGetValue(image.Identity.Name, out var existing)) return existing;
             reentered = !_loading.Add(key);
         }
 
         // 其他装载回调可能在 Record 登记前再次请求同一程序集。此时实例已在加载器中，不能等待当前线程自己返回。
-        if (reentered) return loader.Assemblies.Single(a => Matches(a, file));
-        try { return LoadNew(loader, file); }
+        if (reentered) return loader.Assemblies.Single(a => Matches(a, image));
+        try { return LoadNew(loader, image); }
         finally
         {
             lock (_gate) _loading.Remove(key);
@@ -33,15 +33,15 @@ internal sealed class PrivateAssemblies
     }
 
     // 按程序集简单名和模块版本标识判断装入的实例是否与计划一致。
-    private static bool Matches(Assembly assembly, Metadata file)
+    private static bool Matches(Assembly assembly, AssemblyImage image)
     {
-        return !assembly.IsDynamic && assembly.ManifestModule.ModuleVersionId == file.Guid &&
-               string.Equals(assembly.GetName().Name, file.Identity.Name, StringComparison.OrdinalIgnoreCase);
+        return !assembly.IsDynamic && assembly.ManifestModule.ModuleVersionId == image.Mvid &&
+               string.Equals(assembly.GetName().Name, image.Identity.Name, StringComparison.OrdinalIgnoreCase);
     }
 
     // 加载私有程序集，确认返回的实例确实由本环境按计划装入。
     // 说明：LoadFromStream 可能直接返回缓存中的同名实例，只有真正装入时才会触发装载通知。
-    private Assembly LoadNew(AssemblyLoadContext loader, Metadata file)
+    private Assembly LoadNew(AssemblyLoadContext loader, AssemblyImage image)
     {
         var thread = Environment.CurrentManagedThreadId;
         // 只登记本线程在指定环境中装入的目标程序集，排除并发装载和依赖装载的通知。
@@ -49,11 +49,11 @@ internal sealed class PrivateAssemblies
         {
             var assembly = args.LoadedAssembly;
             if (Environment.CurrentManagedThreadId != thread || AssemblyLoadContext.GetLoadContext(assembly) != loader ||
-                !Matches(assembly, file)) return;
-            lock (_gate) _loaded.TryAdd(file.Identity.Name, assembly);
+                !Matches(assembly, image)) return;
+            lock (_gate) _loaded.TryAdd(image.Identity.Name, assembly);
         }
 
-        using var stream = file.OpenStream();
+        using var stream = image.OpenStream();
         AppDomain.CurrentDomain.AssemblyLoad += Record;
         try
         {

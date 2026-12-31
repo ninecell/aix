@@ -53,31 +53,31 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 同一快照内类型一致_不同快照之间独立()
     {
-        var file = typeof(Metadata).Assembly.Location;
+        var file = typeof(AssemblyImage).Assembly.Location;
         using var first = TypeScanner.ScanFiles([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
         using var second = TypeScanner.ScanFiles([file]);
-        var type = first.Resolve<Metadata>();
-        Assert.NotSame(typeof(Metadata), type);
-        Assert.Same(type, first.Resolve(typeof(Metadata)));
+        var type = first.Resolve<AssemblyImage>();
+        Assert.NotSame(typeof(AssemblyImage), type);
+        Assert.Same(type, first.Resolve(typeof(AssemblyImage)));
         Assert.Single(first, t => t == type);
-        Assert.NotEqual(type, second.Resolve<Metadata>());
+        Assert.NotEqual(type, second.Resolve<AssemblyImage>());
         Assert.Equal(file, first.SourceFile(type));
         Assert.Throws<ArgumentException>(() => second.SourceFile(type));
         Assert.False(first.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
         Assert.True(second.Resolve<IDisposable>().IsAssignableFrom(second.Resolve<TypeSnapshot>()));
         first.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => first.Resolve<Metadata>());
+        Assert.Throws<ObjectDisposedException>(() => first.Resolve<AssemblyImage>());
         Assert.Throws<ObjectDisposedException>(() => first.SourceFile(type));
         Assert.Throws<ObjectDisposedException>(() => first.Count);
         Assert.Throws<ObjectDisposedException>(() => first[0]);
         Assert.Throws<ObjectDisposedException>(() => first.FindAll(_ => true));
-        Assert.Contains(second.Resolve<Metadata>(), second);
+        Assert.Contains(second.Resolve<AssemblyImage>(), second);
     }
 
     [Fact]
     public void 快照释放后_已经取得的枚举器也不能再返回类型()
     {
-        using var types = TypeScanner.ScanFiles([typeof(Metadata).Assembly.Location]);
+        using var types = TypeScanner.ScanFiles([typeof(AssemblyImage).Assembly.Location]);
         using var enumerator = types.GetEnumerator();
         Assert.True(enumerator.MoveNext());
         types.Dispose();
@@ -209,7 +209,7 @@ public class TypeScannerTests : IDisposable
         Assert.NotEmpty(types);
         Assert.All(types, type =>
         {
-            Assert.Equal(original.Guid, type.Module.ModuleVersionId);
+            Assert.Equal(original.Mvid, type.Module.ModuleVersionId);
             Assert.Equal(file, types.SourceFile(type));
         });
     }

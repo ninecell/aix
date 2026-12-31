@@ -4,18 +4,18 @@ using System.Reflection.Metadata;
 
 namespace Aix.Alc;
 
-// 保存一个程序集的文件内容、标识和直接依赖。
-public sealed partial record Metadata
+/// <summary>保存读取时的程序集文件内容和元数据，供类型查询和独立装载环境复用。</summary>
+public sealed partial record AssemblyImage
 {
     // 读取文件时保存的原始字节，供类型扫描和实际装载复用。
     private readonly byte[] _bytes;
 
     // 从程序集声明中提取名称、模块版本标识和引用列表。
-    private Metadata(string file, byte[] bytes, MetadataReader reader, AssemblyDefinition definition)
+    private AssemblyImage(string file, byte[] bytes, MetadataReader reader, AssemblyDefinition definition)
     {
         Dll = file;
         _bytes = bytes;
-        Guid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+        Mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         Identity = definition.GetAssemblyNameInfo();
         _attributes = ReadAttributes(reader);
         Refs = [.. reader.AssemblyReferences.Select(h => reader.GetAssemblyReference(h).GetAssemblyNameInfo())];
@@ -25,7 +25,7 @@ public sealed partial record Metadata
     public string Dll { get; }
 
     // 编译器写入的模块版本标识，不是文件内容的校验值。
-    public Guid Guid { get; }
+    public Guid Mvid { get; }
 
     // 程序集声明的名称、版本、语种和公钥等信息。
     // 说明：修改返回的 AssemblyName 不会影响这份元数据。
@@ -39,21 +39,21 @@ public sealed partial record Metadata
     // 打开程序集原始内容的只读流。每次调用返回的流都有独立的读取位置。
     internal Stream OpenStream() => new MemoryStream(_bytes, writable: false);
     // 比较两个程序集文件的字节是否完全相同。
-    internal bool SameContent(Metadata other) => _bytes.AsSpan().SequenceEqual(other._bytes);
+    internal bool SameContent(AssemblyImage other) => _bytes.AsSpan().SequenceEqual(other._bytes);
 
     // 判断程序集全名和模块版本标识是否都相同。
     // 说明：相等不代表文件字节完全相同；逐字节比较使用 SameContent。
-    public bool Equals(Metadata? other)
+    public bool Equals(AssemblyImage? other)
     {
         return other is not null
                && string.Equals(Identity.FullName, other.Identity.FullName, StringComparison.OrdinalIgnoreCase)
-               && Guid == other.Guid;
+               && Mvid == other.Mvid;
     }
 
     // 根据程序集全名和模块版本标识计算哈希值。
     public override int GetHashCode()
     {
-        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Identity.FullName), Guid);
+        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Identity.FullName), Mvid);
     }
 }
 

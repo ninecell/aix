@@ -106,7 +106,7 @@ public sealed class BooterOrchestrationTests : IDisposable
         var first = FindOrchestrator(types, "game");
         var second = FindOrchestrator(types, "login");
         Assert.NotEqual(first.AssemblyName, second.AssemblyName);
-        using var context = assemblies.CreateContext("test", first.AssemblyName, AssemblySource.FromDefault(hosting));
+        using var context = assemblies.CreateContext("test", first.AssemblyName, AssemblyExport.FromDefault(hosting));
         var assembly = context.Require(first.AssemblyName);
         var method = Assert.IsAssignableFrom<MethodInfo>(assembly.ManifestModule.ResolveMethod(first.MethodToken));
         Assert.Equal("Configure", method.Name);
