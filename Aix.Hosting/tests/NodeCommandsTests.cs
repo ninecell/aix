@@ -20,12 +20,14 @@ public sealed class NodeCommandsTests(BootNode node)
 
     private static CommandContext Input(params string[] args) => new(args, LoadCommand);
 
-    private static void PublishUpdate(string[] files, string[] entries, string[]? removed = null)
+    private static void PublishUpdate(string[] files, string[] entries, string[] expected, string[]? removed = null)
     {
         var node = NodeAssemblies.Current;
         var update = ProcessAssemblies.Active.Prepare(files, removed);
         var pending = node.Prepare(update, entries);
-        Assert.True(Assert.IsType<NodeAssemblies.Pending>(pending).TryPublish());
+        Assert.NotNull(pending);
+        Assert.True(pending.ChangedEntries.SetEquals(expected));
+        Assert.True(pending.TryPublish());
     }
 
     [Fact]
@@ -80,7 +82,7 @@ public sealed class NodeCommandsTests(BootNode node)
     {
         NodeAssemblies Publish()
         {
-            PublishUpdate([], ["SampleBoot"]);
+            PublishUpdate([], ["SampleBoot"], []);
             return NodeAssemblies.Current;
         }
 
@@ -111,7 +113,7 @@ public sealed class NodeCommandsTests(BootNode node)
         var file = node.Assemblies.Get("SampleBoot")!.Dll;
         var probe = Cmd.Commands.Get("admin").Get("probe");
         Assert.NotNull(probe);
-        PublishUpdate([], [], ["SampleBoot"]);
+        PublishUpdate([], [], ["SampleBoot"], ["SampleBoot"]);
         try
         {
             Assert.Same(probe, Cmd.Commands.Get("ADMIN").Get("PROBE"));
@@ -120,7 +122,7 @@ public sealed class NodeCommandsTests(BootNode node)
         }
         finally
         {
-            PublishUpdate([file], ["SampleBoot"]);
+            PublishUpdate([file], ["SampleBoot"], ["SampleBoot"]);
         }
 
         using var output = new StringWriter();

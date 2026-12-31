@@ -146,12 +146,14 @@ public sealed class ReloaderTests
         WriteLibrary(Prices, "P2");
         var (prices, first) = Reload(Kind, [Prices]);
         File.Delete(Prices);
+        Assert.Equal("SampleBoot", Assert.Single(prices.ChangedEntries));
         Assert.True(prices.TryPublish());
         await first.Apply();
         Assert.Equal("P2/R1", await Read());
         WriteLibrary(Rates, "R2");
         var (rates, second) = Reload(Kind, [Rates]);
         File.Delete(Rates);
+        Assert.Equal("SampleBoot", Assert.Single(rates.ChangedEntries));
         Assert.True(rates.TryPublish());
         await second.Apply();
         Assert.Equal("P2/R2", await Read());

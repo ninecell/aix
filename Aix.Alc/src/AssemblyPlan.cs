@@ -40,6 +40,21 @@ public sealed partial class AssemblyPlan
     // 判断指定程序集是否由本环境独立加载。
     internal bool IsPrivate(string name) => _private.ContainsKey(name);
 
+    // 判断两份计划能否复用同一运行环境，不比较部署路径或未使用的导出。
+    // 注意：即使文件内容相同，换了共享提供方也可能改变运行时类型身份。
+    internal bool IsEquivalentTo(AssemblyPlan other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (_private.Count != other._private.Count || _shared.Count != other._shared.Count) return false;
+        foreach (var (name, image) in _private)
+            if (!other._private.TryGetValue(name, out var next) ||
+                !ReferenceEquals(image, next) && !image.SameContent(next)) return false;
+        foreach (var (name, export) in _shared)
+            if (!other._shared.TryGetValue(name, out var next) ||
+                export.ContextId != next.ContextId || export.Mvid != next.Mvid) return false;
+        return true;
+    }
+
     // 找出必须由默认环境提供的 Aix.Alc 及其各级依赖的简单名。
     // 说明：.NET 运行时程序集由 RuntimeAssets 单独识别。
     private static HashSet<string> FindInfrastructure()

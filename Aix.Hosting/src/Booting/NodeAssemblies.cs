@@ -88,12 +88,22 @@ internal sealed class NodeAssemblies
         private readonly ProcessAssemblies.Pending _update;
         internal Assemblies Assemblies => _update.Assemblies;
         internal NodeAssemblies Next { get; }
+        // 需要重新选择运行环境的入口，包括共享提供方变化和入口增删。
+        internal IReadOnlySet<string> ChangedEntries { get; }
 
         internal Pending(NodeAssemblies original, ProcessAssemblies.Pending update, IEnumerable<string> entries)
         {
             _original = new WeakReference<NodeAssemblies>(original);
             _update = update;
             Next = new NodeAssemblies(update.Assemblies, entries);
+            // 文件没变时共享提供方仍可能变化，不能只检查文件差异列出的入口。
+            var changed = new HashSet<string>(original._entries.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, plan) in Next._entries)
+            {
+                if (original._entries.TryGetValue(name, out var old) && old.IsEquivalentTo(plan)) changed.Remove(name);
+                else changed.Add(name);
+            }
+            ChangedEntries = changed.AsReadOnly();
         }
 
         // 从本次候选内容读取服务声明，配上同一批创建的入口计划。

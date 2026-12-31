@@ -65,10 +65,14 @@ internal static class ProcessAssemblies
             _stamp = active.Stamp;
             // update 会创建新的 assemblies 实例，不会修改已有实例
             Assemblies = active.Assemblies.Update(files, removed);
+            Changes = new AssemblyChanges(active.Assemblies, Assemblies);
         }
 
         // 准备发布的新程序集集合，可在发布前用它检查依赖和创建装载计划。
         internal Assemblies Assemblies { get; }
+
+        // 根据准备时的基准计算的文件差异和上行依赖范围。
+        internal AssemblyChanges Changes { get; }
 
         // 校验待发布的集合。基准已过期时返回 false，依赖缺失或程序集冲突时抛出异常。
         internal bool TryValidate()

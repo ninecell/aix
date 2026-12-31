@@ -30,6 +30,8 @@ public sealed class AssemblyUpdateTests
             Assert.True(pending.TryValidate());
             var next = pending.Assemblies;
             Assert.Same(initial.Find("BaseApi"), next.Find("BaseApi"));
+            Assert.Contains(next.Find("Agent"), next.Dependents(["BaseApi"], true));
+            Assert.Contains(next.Find("BaseApi"), next.Dependencies(["Agent"], true));
             Assert.Same(initial.Find("ServerApi"), Assert.Single(next.Dependencies("Agent")));
             using var types = next.ScanTypes([agentFile]);
             var derived = Assert.Single(Assert.Single(types).GetInterfaces(), t => t.Name == "IServer");

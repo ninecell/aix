@@ -11,6 +11,24 @@ namespace Aix.Hosting.Tests;
 public sealed class NodeAssembliesTests
 {
     [Fact]
+    public async Task 文件没有变化也要识别节点入口增删()
+    {
+        if (await TestProcess.Fork(this)) return;
+        var files = Assemblies.Scan([AppContext.BaseDirectory]).Update([Path.GetFullPath(Samples.Boot)]);
+        ProcessAssemblies.Register(files);
+        new NodeAssemblies(files, []).Start();
+        foreach (string[] entries in new string[][] { ["SampleBoot"], [] })
+        {
+            var update = ProcessAssemblies.Active.Prepare([]);
+            Assert.Empty(update.Changes.Affected);
+            var pending = NodeAssemblies.Current.Prepare(update, entries);
+            Assert.NotNull(pending);
+            Assert.Equal("SampleBoot", Assert.Single(pending.ChangedEntries));
+            Assert.True(pending.TryPublish());
+        }
+    }
+
+    [Fact]
     public async Task 停服后拒绝发布_进程仍保留最后发布的集合()
     {
         if (await TestProcess.Fork(this)) return;
