@@ -2,19 +2,13 @@
 
 namespace Aix.Cmd.Runtime;
 
-// 识别单个类型上的 [Command]，读取命令声明并检查它是否符合约定。
+// 解析已匹配的 [Command] 声明，检查命令类和动作是否符合约定。
 internal static partial class CommandDiscover
 {
-    // 读取并检查指定类型的命令声明，不是命令时返回 null。
+    // 读取已匹配的命令声明并校验契约。
     // 说明：特性、基类和方法签名均在同一个反射上下文中检查，不能只按类型全名判断。
-    internal static CommandDeclaration? Resolve(Type type, CommandTypes contracts)
+    internal static CommandDeclaration Resolve(Type type, CustomAttributeData cmd, CommandTypes contracts)
     {
-        // 即使程序集不是由 C# 编译器生成，也只接受类上的命令声明。
-        if (!type.IsClass) return null;
-
-        var cmd = contracts.Find<CommandAttribute>(type);
-        if (cmd is null) return null;
-
         // 命令名是必填的构造参数；元数据只记录显式指定的命名参数，其余沿用特性的默认值。
         var name = (string)cmd.ConstructorArguments[0].Value!;
         var desc = "";
@@ -67,8 +61,9 @@ internal static partial class CommandDiscover
         var declaring = type.DeclaringType;
         while (declaring is not null)
         {
-            // 外层命令会单独校验，这里只判断归属，避免每个子命令重复报告父命令的错误。
-            if (declaring.GetCustomAttributesData().Any(a => contracts.Is<CommandAttribute>(a.AttributeType)))
+            // 即使父命令因重复标注被排除，也不能把它的子命令错误归到更外层。
+            if (declaring.IsClass &&
+                declaring.GetCustomAttributesData().Any(a => contracts.Is<CommandAttribute>(a.AttributeType)))
             {
                 if (parented is not null && parented != declaring)
                     throw new ContractException(

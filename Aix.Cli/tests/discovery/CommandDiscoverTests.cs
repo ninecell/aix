@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using Aix.Alc;
 using Aix.Cmd;
 using Aix.Cmd.Runtime;
 using Xunit;
@@ -59,18 +60,23 @@ public class CommandDiscoverTests
     private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) ScanMetadata(
         string? path = null)
     {
-        using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool()));
-        return Collect(mlc.LoadFromAssemblyPath(path ?? TestAsm.Location).GetTypes(), Contracts(mlc));
-    }
-
-    // 收集给定类型中的命令声明和扫描错误。
-    private static (Dictionary<string, CommandDeclaration> Commands, List<string> Problems) Collect(
-        IEnumerable<Type> types, CommandTypes contracts)
-    {
+        var target = path ?? TestAsm.Location;
+        var assemblies = Assemblies.Scan([TestDir]).Update([target]);
+        var name = Assert.IsType<AssemblyImage>(assemblies.GetByFile(target)).Identity.Name;
+        using var inspector = assemblies.CreateTypeInspector([name]);
         var commands = new Dictionary<string, CommandDeclaration>();
         var problems = new List<string>();
-        CommandDiscover.Collect(types, commands, problems, contracts);
+        var matches = inspector.TypesWithAttribute<CommandAttribute>(problems, type => type.IsClass);
+        CommandDiscover.Collect(matches, commands, problems, new CommandTypes(inspector.Resolve));
         return (commands, problems);
+    }
+
+    // 用运行时反射独立取得匹配项，和元数据检查器的结果对照。
+    internal static IEnumerable<(Type Type, CustomAttributeData Attribute)> RuntimeCommands(Assembly assembly)
+    {
+        foreach (var type in assembly.GetTypes().Where(type => type.IsClass))
+        foreach (var attribute in type.GetCustomAttributesData())
+            if (attribute.AttributeType == typeof(CommandAttribute)) yield return (type, attribute);
     }
 
     // 按类型全名查找有效样例对应的命令声明。
@@ -103,15 +109,6 @@ public class CommandDiscoverTests
         lines.Add(
             $"{cmd.Path} | {cmd.Classname} | {cmd.AsmName} | {cmd.Desc} | extensible={cmd.Extensible} | {actions}");
         foreach (var sub in cmd.Children) DumpNode(sub, lines);
-    }
-
-    // 根据运行时类型判断是否直接或间接继承 Command。
-    private static bool InheritsCommand(Type type)
-    {
-        for (var t = type.BaseType; t is not null; t = t.BaseType)
-            if (t == typeof(Command))
-                return true;
-        return false;
     }
 
     [Fact]
@@ -185,7 +182,10 @@ public class CommandDiscoverTests
         Assert.True(build.Default);
         Assert.False(build.Raw);
         Assert.Equal(["configuration", "noRestore", "property", "target"], build.Args.Select(a => a.Name));
-        Assert.Equal(build.Args, Assert.Single(CommandDiscover.Resolve(typeof(Builtin.Build), CommandTypes.Runtime)!.Actions).Args.ToArray());
+        var type = typeof(Builtin.Build);
+        var marker = Assert.IsAssignableFrom<CustomAttributeData>(CommandTypes.Runtime.Find<CommandAttribute>(type));
+        var declaration = CommandDiscover.Resolve(type, marker, CommandTypes.Runtime);
+        Assert.Equal(build.Args, Assert.Single(declaration.Actions).Args.ToArray());
     }
 
     private sealed class VarArgs
@@ -399,7 +399,9 @@ public class CommandDiscoverTests
     // 比较同一程序集的运行时类型与元数据扫描结果，包括错误、命令名称和树中各项说明。
     private static void AssertSameScan(Assembly assembly)
     {
-        var (realCommands, realProblems) = Collect(assembly.GetTypes(), CommandTypes.Runtime);
+        var realCommands = new Dictionary<string, CommandDeclaration>();
+        var realProblems = new List<string>();
+        CommandDiscover.Collect(RuntimeCommands(assembly), realCommands, realProblems, CommandTypes.Runtime);
         var (metaCommands, metaProblems) = ScanMetadata(assembly.Location);
 
         Assert.Equal(metaProblems.OrderBy(p => p, StringComparer.Ordinal),
@@ -418,7 +420,8 @@ public class CommandDiscoverTests
         var commands = new Dictionary<string, CommandDeclaration> { [first.Classname] = first };
         var problems = new List<string>();
 
-        CommandDiscover.Collect([typeof(Fixtures.CmdFull)], commands, problems, CommandTypes.Runtime);
+        var match = Assert.Single(RuntimeCommands(TestAsm), item => item.Type == typeof(Fixtures.CmdFull));
+        CommandDiscover.Collect([match], commands, problems, CommandTypes.Runtime);
 
         var problem = Assert.Single(problems);
         Assert.Equal(
@@ -441,16 +444,15 @@ public class CommandDiscoverTests
         var dependency = assembly.GetReferencedAssemblies().Single(a => a.Name == "Aix.Cmd");
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(Pool("Aix.Cmd.dll")));
         var missing = Assert.Throws<FileNotFoundException>(() => mlc.LoadFromAssemblyName(dependency));
-        var (commands, problems) = Collect(mlc.LoadFromAssemblyPath(assembly.Location).GetTypes(), Contracts(mlc));
-        Assert.Empty(commands);
+        var files = Assemblies.FromFiles([assembly.Location]);
+        var error = Assert.Throws<AlcException>(() => CommandDiscover.Scan(files));
 
-        // 读取特性或基类时都可能需要 Aix.Cmd，包括未标记特性的派生上下文。
+        // 只检查有命令声明的类型，未标记的基类和上下文不应因缺少契约而报错。
         var expected = assembly.GetTypes()
-            .Where(t => t.IsDefined(typeof(CommandAttribute), false) || InheritsCommand(t) ||
-                        t.IsSubclassOf(typeof(CommandContext)))
+            .Where(t => t.IsDefined(typeof(CommandAttribute), false))
             .Select(t => $"cannot read type '{t.FullName}' of '{assembly.GetName().Name}': {missing.Message}");
         Assert.Contains(dependency.Name!, missing.Message);
-        Assert.Equal(expected.Order(StringComparer.Ordinal), problems.Order(StringComparer.Ordinal));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), error.Problems.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -483,7 +485,8 @@ public class CommandDiscoverTests
         foreach (var (name, problem) in BrokenSample.Contracts)
         {
             var type = assembly.GetType(name, true)!;
-            var e = Assert.Throws<ContractException>(() => CommandDiscover.Resolve(type, contracts));
+            var attribute = Assert.IsAssignableFrom<CustomAttributeData>(contracts.Find<CommandAttribute>(type));
+            var e = Assert.Throws<ContractException>(() => CommandDiscover.Resolve(type, attribute, contracts));
             Assert.Equal(problem, e.Message);
         }
     }

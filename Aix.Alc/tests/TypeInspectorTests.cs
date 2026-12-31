@@ -58,10 +58,15 @@ public class TypeInspectorTests : IDisposable
         var assemblies = Assemblies.FromFiles([file, typeof(DeclarationTests).Assembly.Location]);
         using var inspector = assemblies.CreateTypeInspector(["Partial", "Aix.Alc.Tests"]);
         var problems = new List<string>();
-        var candidates = inspector.CandidateTypes<DeclarationTests.ProbeAttribute>(problems);
+        var matches = inspector.TypesWithAttribute<DeclarationTests.ProbeAttribute>(problems);
         Assert.Contains("Absent.netmodule", Assert.Single(problems));
         Assert.Contains(file, problems[0]);
-        Assert.Contains(candidates, type => type.Name == "Source");
+        var (type, attribute) = Assert.Single(matches);
+        Assert.Equal("Source", type.Name);
+        Assert.Same(inspector.Resolve<DeclarationTests.ProbeAttribute>(), attribute.AttributeType);
+        problems.Clear();
+        Assert.Equal(2, inspector.MethodsWithAttribute<DeclarationTests.ProbeAttribute>(problems).Count);
+        Assert.Contains("Absent.netmodule", Assert.Single(problems));
         Assert.Throws<FileNotFoundException>(() => inspector.Types.Count);
     }
 

@@ -1,4 +1,5 @@
-﻿using Aix.Alc;
+﻿using System.Reflection;
+using Aix.Alc;
 
 namespace Aix.Cmd.Runtime;
 
@@ -29,8 +30,8 @@ internal static partial class CommandDiscover
         var declarations = new Dictionary<string, CommandDeclaration>();
         using (var inspector = assemblies.CreateTypeInspector())
         {
-            var candidates = inspector.CandidateTypes<CommandAttribute>(problems);
-            Collect(candidates, declarations, problems, new CommandTypes(inspector.Resolve));
+            var commands = inspector.TypesWithAttribute<CommandAttribute>(problems, type => type.IsClass);
+            Collect(commands, declarations, problems, new CommandTypes(inspector.Resolve));
         }
 
         if (problems.Count > 0) throw new AlcException(problems);
@@ -40,15 +41,15 @@ internal static partial class CommandDiscover
 
     // 按类全名收集命令声明，并记录各类型的扫描错误。
     // 说明：父子命令可能分属不同程序集，须等所有类型检查完毕后再构建命令树。
-    internal static void Collect(IEnumerable<Type> types, Dictionary<string, CommandDeclaration> commands,
-        List<string> problems, CommandTypes contracts)
+    internal static void Collect(IEnumerable<(Type Type, CustomAttributeData Attribute)> commands,
+        Dictionary<string, CommandDeclaration> declarations, List<string> problems, CommandTypes contracts)
     {
-        foreach (var type in types)
+        foreach (var (type, attribute) in commands)
         {
-            CommandDeclaration? found;
+            CommandDeclaration found;
             try
             {
-                found = Resolve(type, contracts);
+                found = Resolve(type, attribute, contracts);
             }
             catch (ContractException e)
             {
@@ -63,12 +64,11 @@ internal static partial class CommandDiscover
                 continue;
             }
 
-            if (found is null) continue;
-            if (commands.TryGetValue(found.Classname, out var old))
+            if (declarations.TryGetValue(found.Classname, out var old))
                 problems.Add(
                     $"command class '{found.Classname}' is declared in both '{old.AsmName}' and '{found.AsmName}'");
             else
-                commands.Add(found.Classname, found);
+                declarations.Add(found.Classname, found);
         }
     }
 }

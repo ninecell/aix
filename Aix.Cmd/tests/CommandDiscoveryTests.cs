@@ -119,6 +119,45 @@ public sealed class CommandDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void 重复标注的中间命令不会让显式指定它的子命令误认祖父()
+    {
+        var file = Sample("Nested", module =>
+        {
+            var root = module.DefineType("Root", TypeAttributes.Public);
+            root.SetCustomAttribute(CommandMarker("root"));
+            var parent = root.DefineNestedType("Parent", TypeAttributes.NestedPublic);
+            parent.SetCustomAttribute(CommandMarker("first"));
+            parent.SetCustomAttribute(CommandMarker("second"));
+            var child = parent.DefineNestedType("Child", TypeAttributes.NestedPublic);
+            child.SetCustomAttribute(new CustomAttributeBuilder(typeof(CommandAttribute).GetConstructor([typeof(string)])!,
+                ["child"], [typeof(CommandAttribute).GetProperty(nameof(CommandAttribute.Parent))!], [parent]));
+            child.CreateType();
+            parent.CreateType();
+            root.CreateType();
+        });
+        var error = Assert.Throws<AlcException>(() => Scan(file));
+        Assert.Equal("Root+Parent: duplicate CommandAttribute", Assert.Single(error.Problems));
+    }
+
+    [Fact]
+    public void 非类上的命令标注不参与命令契约校验()
+    {
+        var file = Sample("InvalidTargets", module =>
+        {
+            var type = module.DefineType("NotAClass", TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            type.SetCustomAttribute(CommandMarker("first"));
+            type.SetCustomAttribute(CommandMarker("second"));
+            var nested = type.DefineNestedType("Nested", TypeAttributes.NestedPublic, typeof(Command));
+            DefineCommand(nested, CommandMarker("nested"), null);
+            DefineAction(nested, "Run");
+            nested.CreateType();
+            type.CreateType();
+        });
+        using var commands = Scan(file);
+        Assert.Equal("nested", Assert.Single(commands).Name);
+    }
+
+    [Fact]
     public void 同一参数重复声明说明特性时报告命令方法和特性名()
     {
         var file = Sample("DuplicateDescriptions", module =>
@@ -355,6 +394,11 @@ public sealed class CommandDiscoveryTests : IDisposable
         Type? context = null)
     {
         var type = module.DefineType(typeName, TypeAttributes.Public, typeof(Command));
+        return DefineCommand(type, marker, context);
+    }
+
+    private static TypeBuilder DefineCommand(TypeBuilder type, CustomAttributeBuilder marker, Type? context)
+    {
         type.SetCustomAttribute(marker);
         var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [context ?? typeof(CommandContext)]);
         var il = ctor.GetILGenerator();
