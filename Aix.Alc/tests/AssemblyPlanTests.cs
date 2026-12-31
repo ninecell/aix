@@ -32,6 +32,34 @@ public sealed class AssemblyPlanTests : IDisposable
     }
 
     [Fact]
+    public void 多个入口只枚举一次导出_失败或成功都不影响下一个计划()
+    {
+        var assemblies = Assemblies.FromFiles([Samples.A, Samples.B, Samples.C]);
+        using var owner = assemblies.CreateContext("provider", "SampleB");
+        var reads = 0;
+        IEnumerable<AssemblyExport> Exports()
+        {
+            reads++;
+            yield return owner.Export("SampleB");
+        }
+
+        var builder = new AssemblyPlan.Builder(assemblies, Exports());
+        Assert.Throws<FileLoadException>(() => builder.Plan("SampleB"));
+        var a = builder.Plan("SampleA");
+        var c = builder.Plan("SampleC");
+        Assert.Equal(1, reads);
+        Assert.Equal(owner.Id, Assert.Single(a.Sources));
+        Assert.Empty(c.Sources);
+        Assert.False(c.IsPrivate("SampleA"));
+        Assert.False(a.IsPrivate("SampleC"));
+        Assert.Equal(0, owner.Snapshot().ActiveAccesses);
+        owner.Dispose();
+        using var child = c.CreateContext("independent");
+        Assert.NotNull(child.Require("SampleC"));
+        Assert.Throws<FileLoadException>(() => child.Require("SampleB"));
+    }
+
+    [Fact]
     public void 多来源计划可复用_提供方释放后已有环境仍能首次加载()
     {
         var plugins = Plugins();

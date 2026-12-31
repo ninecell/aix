@@ -5,7 +5,7 @@ namespace Aix.Alc;
 
 // 指定一个装载环境使用哪些程序集，以及每个程序集从哪里加载。
 // 说明：多个环境可以复用同一份计划，各自加载独立的私有程序集实例。
-public sealed class AssemblyPlan
+public sealed partial class AssemblyPlan
 {
     private static readonly StringComparer NoCase = StringComparer.OrdinalIgnoreCase;
     // 装载器自身及其依赖的程序集名称，由默认环境提供。
@@ -21,28 +21,6 @@ public sealed class AssemblyPlan
     // 允许使用的全部导出及其对应的程序集映像。更新入口时可能首次用到其中某个依赖。
     private readonly IReadOnlyDictionary<string, (AssemblyExport Export, AssemblyImage? Image)> _contracts;
 
-    // 登记可用的导出，并关联集合中对应的程序集映像。
-    // 注意：同名程序集只能指定一个来源，即使文件内容完全相同。
-    private AssemblyPlan(IEnumerable<AssemblyExport> shared, Assemblies? assemblies)
-    {
-        ArgumentNullException.ThrowIfNull(shared);
-        var contracts = new Dictionary<string, (AssemblyExport Export, AssemblyImage? Image)>(NoCase);
-        foreach (var export in shared)
-        {
-            ArgumentNullException.ThrowIfNull(export);
-            var name = export.Name.Name ?? throw new FileLoadException("Missing shared assembly name");
-            if (contracts.TryGetValue(name, out var old))
-            {
-                if (old.Export.ContextId != export.ContextId || old.Export.Mvid != export.Mvid)
-                    throw new FileLoadException($"Conflicting shared assembly: {name}");
-                continue;
-            }
-            contracts.Add(name, (export, assemblies?.Get(name) ?? export.Image));
-        }
-        _contracts = contracts;
-    }
-
-    // 为更新后的入口创建新计划，沿用原计划允许共享的来源，依赖由 SelectDependencies 重新选择。
     private AssemblyPlan(IReadOnlyDictionary<string, (AssemblyExport Export, AssemblyImage? Image)> contracts)
     {
         _contracts = contracts;
@@ -54,91 +32,6 @@ public sealed class AssemblyPlan
     public AssemblyContext CreateContext(string contextName)
     {
         return ContextRegistry.Create(this, ContextRegistry.NewIdentity(contextName), allowSharing: true);
-    }
-
-    // 读取指定文件，创建并校验装载计划。
-    // 注意：必须列出入口所需的全部私有依赖。
-    internal static AssemblyPlan FromFiles(IEnumerable<string> files, params AssemblyExport[] shared)
-    {
-        var plan = new AssemblyPlan(shared, null);
-        // 显式文件清单允许直接以共享程序集为入口，不按单个私有入口裁剪。
-        foreach (var pair in plan._contracts) plan._shared.Add(pair.Key, pair.Value.Export);
-        foreach (var file in files)
-        {
-            var path = Path.GetFullPath(file);
-            if (plan._names.ContainsKey(path)) continue;
-            var image = AssemblyImage.Read(path);
-            var name = image.Identity.Name;
-            if (IsDefault(name) || plan._shared.ContainsKey(name))
-                throw new FileLoadException($"Assembly cannot be private: {name}");
-            plan.Add(image);
-        }
-        plan.Validate();
-        return plan;
-    }
-
-    // 从指定的程序集集合中选取入口及其下行依赖，生成装载计划。
-    // 说明：共享程序集的依赖由提供方负责，不再复制到当前计划中。
-    internal static AssemblyPlan FromSnapshot(Assemblies assemblies, IEnumerable<string> files,
-        params AssemblyExport[] shared)
-    {
-        var plan = new AssemblyPlan(shared, assemblies);
-        plan.SelectDependencies(assemblies, files);
-        return plan;
-    }
-
-    // 沿入口程序集的引用逐层查找依赖，并检查选定的版本是否满足要求。
-    private void SelectDependencies(Assemblies assemblies, IEnumerable<string> files)
-    {
-        var queue = new Queue<AssemblyImage>();
-        foreach (var file in files)
-        {
-            var root = assemblies.GetByFile(Path.GetFullPath(file))
-                       ?? throw new FileLoadException($"assembly metadata not loaded: '{file}'");
-            if (IsPrivateSource(root)) queue.Enqueue(root);
-        }
-        while (queue.TryDequeue(out var image))
-        {
-            if (IsPrivate(image.Identity.Name)) continue;
-            Add(image);
-            foreach (var reference in image.Refs)
-            {
-                var name = reference.Name;
-                var dependency = assemblies.Get(name);
-                if (dependency is not null)
-                {
-                    if (IsPrivateSource(dependency)) queue.Enqueue(dependency);
-                }
-                else if (_contracts.TryGetValue(name, out var contract))
-                    _shared.TryAdd(name, contract.Export);
-                else if (!IsDefault(name))
-                    throw new FileLoadException($"Missing dependency '{name}' of '{image.Identity.Name}'");
-            }
-        }
-        Validate();
-    }
-
-    // 判断入口或依赖是否需要独立装载。使用共享来源或默认环境时，校验来源并返回 false。
-    private bool IsPrivateSource(AssemblyImage root)
-    {
-        var name = root.Identity.Name;
-        if (_contracts.TryGetValue(name, out var contract))
-        {
-            if (_shared.TryAdd(name, contract.Export)) contract.Export.Validate(root);
-            return false;
-        }
-        if (!IsDefault(name)) return true;
-        if (!Defaults.Taken(root.Dll) || LoadDefault(root.Name).ManifestModule.ModuleVersionId != root.Mvid)
-            throw new FileLoadException($"Default assembly mismatch: {root.Dll}");
-        return false;
-    }
-
-    // 把私有程序集加入计划，并记录文件路径和程序集名的对应关系。
-    private void Add(AssemblyImage image)
-    {
-        var name = image.Identity.Name;
-        if (!_private.TryAdd(name, image)) throw new FileLoadException($"Duplicate private assembly: {name}");
-        _names.Add(image.Dll, name);
     }
 
     // 按简单名取得计划中的私有程序集映像，名称不存在或属于共享来源时抛出异常。
@@ -168,9 +61,7 @@ public sealed class AssemblyPlan
 
         var contracts = _contracts.Values.Select(contract => contract.Image).OfType<AssemblyImage>();
         var combined = new Assemblies(next.Concat(contracts));
-        var root = next.Find(entry);
-        var plan = new AssemblyPlan(_contracts);
-        plan.SelectDependencies(combined, [root.Dll]);
+        var plan = new Builder(combined, _contracts.Values.Select(contract => contract.Export)).Plan(entry);
         // 不能把入口用不到的文件当作更新成功，否则下一次更新时会找不到它。
         foreach (var file in changes)
             if (!plan._names.ContainsKey(Path.GetFullPath(file)))

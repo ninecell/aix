@@ -112,10 +112,8 @@ public sealed partial class Assemblies : IReadOnlyCollection<AssemblyImage>
     public AssemblyPlan Plan(string assemblyName, params AssemblyExport[] shared)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
-        var plan = AssemblyPlan.FromSnapshot(this, [Find(assemblyName).Dll], shared);
-        if (!plan.IsPrivate(assemblyName))
-            throw new FileLoadException($"Entry must be a private assembly: {assemblyName}");
-        return plan;
+        var root = Find(assemblyName);
+        return new AssemblyPlan.Builder(this, shared).Plan(root);
     }
 
     // 按简单名获取程序集映像。找不到时抛出异常。

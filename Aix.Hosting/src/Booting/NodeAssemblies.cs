@@ -109,7 +109,8 @@ internal sealed class NodeAssemblies
         _builtin = AssemblyPlan.FromFiles([], AssemblyExport.FromLoaded(Hosting));
         var names = entries.Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(name => !string.Equals(name, HostingName, StringComparison.OrdinalIgnoreCase));
-        _entries = names.ToDictionary(name => name, name => Plan(assemblies, name), StringComparer.OrdinalIgnoreCase);
+        var builder = new AssemblyPlan.Builder(assemblies, Contracts);
+        _entries = names.ToDictionary(name => name, builder.Plan, StringComparer.OrdinalIgnoreCase);
     }
 
     // 为指定入口生成装载计划，确定哪些依赖要独立加载、哪些与节点共享。
