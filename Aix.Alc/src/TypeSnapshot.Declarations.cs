@@ -17,10 +17,10 @@ public sealed partial class TypeSnapshot
         Type attribute, HandleKind target, List<string>? problems = null)
     {
         var assemblyName = attribute.Assembly.GetName().Name;
-        foreach (var source in Sources)
+        foreach (var image in Targets)
         {
-            var declarations = source.Image.FindDeclarations(attribute, target, assemblyName);
-            if (declarations.Any) yield return (ReadTypes(source, problems), declarations);
+            var declarations = image.FindDeclarations(attribute, target, assemblyName);
+            if (declarations.Any) yield return (ReadTypes(image, problems), declarations);
         }
     }
 

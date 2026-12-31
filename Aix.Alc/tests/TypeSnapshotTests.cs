@@ -68,6 +68,31 @@ public class TypeSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void 依赖先按名称解析_再按声明和下标读取仍是同一类型()
+    {
+        var file = typeof(DeclarationTests).Assembly.Location;
+        var assemblies = Assemblies.FromFiles([Samples.A, file, Samples.B]);
+        using var snapshot = assemblies.InspectTypes();
+        var expected = snapshot.Resolve<DeclarationTests.ProbeAttribute>();
+        var before = Assert.Single(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
+        Assert.Same(expected, before.Attribute.AttributeType);
+        Assert.Same(expected, Assert.Single(snapshot, type => type.FullName == expected.FullName));
+        Assert.Same(before.Type, Assert.Single(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>()).Type);
+        Assert.Equal(file, snapshot.SourceFile(expected));
+    }
+
+    [Fact]
+    public void 指定空目标仍可按名称解析_解析不会扩大类型查询范围()
+    {
+        var assemblies = Assemblies.FromFiles([typeof(DeclarationTests).Assembly.Location]);
+        using var snapshot = assemblies.ScanTypes([]);
+        var attribute = snapshot.Resolve<DeclarationTests.ProbeAttribute>();
+        Assert.Equal(typeof(DeclarationTests).Assembly.Location, snapshot.SourceFile(attribute));
+        Assert.Empty(snapshot.TypesWithAttribute<DeclarationTests.ProbeAttribute>());
+        Assert.Empty(snapshot);
+    }
+
+    [Fact]
     public void 省略文件时扫描整个集合_空集合不表示全量()
     {
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
@@ -284,6 +309,30 @@ public class TypeSnapshotTests : IDisposable
         Assert.Throws<FileLoadException>(() => next.ScanTypes([file]));
         using var types = Assemblies.FromFiles([file]).ScanTypes();
         Assert.Equal("SampleB.Beta", Assert.Single(types).FullName);
+    }
+
+    [Fact]
+    public void 保留已释放的快照也能回收已读取的映像和类型()
+    {
+        var (snapshot, image, type) = ReadAndDispose();
+        for (var i = 0; i < 10 && (image.IsAlive || type.IsAlive); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.False(image.IsAlive);
+        Assert.False(type.IsAlive);
+        GC.KeepAlive(snapshot);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (TypeSnapshot, WeakReference, WeakReference) ReadAndDispose()
+    {
+        var assemblies = Assemblies.FromFiles([Samples.B]);
+        using var snapshot = assemblies.InspectTypes();
+        var type = Assert.Single(snapshot);
+        return (snapshot, new WeakReference(assemblies.Find("SampleB")), new WeakReference(type));
     }
 
     [Fact]

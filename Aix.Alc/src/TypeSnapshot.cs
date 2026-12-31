@@ -5,7 +5,7 @@ namespace Aix.Alc;
 
 // 在同一份程序集内容上查询类型及声明，保证本次查询中的类型身份一致。
 // 说明：扫描得到的 Type 只描述元数据，不能用来创建实例。
-// 注意：释放扫描结果后，不要再使用其中的 Type 对象。
+// 注意：所有查询和反射操作结束后再释放快照，释放后不要继续使用其中的 Type 对象。
 public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
 {
     // 读取和解析类型声明所用的元数据上下文。
@@ -14,25 +14,18 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 解析依赖并记录每个程序集的文件来源。
     private readonly Resolver _resolver;
     // 只包含显式扫描的目标。解析基类或特性时读取的其他程序集不会成为查询目标。
-    private Source[]? _sources;
+    private IReadOnlyCollection<AssemblyImage>? _targets;
+    // 只保存已读取的类型。同一映像在不同查询中的类型身份不同，不能跨快照缓存。
+    private readonly Dictionary<AssemblyImage, ArraySegment<Type>> _types = new(ReferenceEqualityComparer.Instance);
     // 保护按需读取和合并时对各程序集类型范围的更新。
     private readonly Lock _gate = new();
     // 首次需要按下标访问或遍历全部类型时才合并，按特性查询不需要这份数组。
     private Type[]? _items;
 
-    // 记录查询目标及已读取的类型范围。解析依赖时不会改变目标范围。
-    private sealed class Source(AssemblyImage image)
+    // 直接使用集合中的映像作为查询目标，打开时不遍历程序集或读取类型。
+    internal TypeSnapshot(Assemblies assemblies)
     {
-        internal AssemblyImage Image { get; } = image;
-        internal ArraySegment<Type> Types { get; set; }
-    }
-
-    // 打开按需查询，不提前读取类型。
-    internal TypeSnapshot(Assemblies assemblies) : this(assemblies, assemblies.Select(image => new Source(image)).ToArray()) { }
-
-    private TypeSnapshot(Assemblies assemblies, Source[] sources)
-    {
-        _sources = sources;
+        _targets = assemblies;
         _resolver = new Resolver(assemblies);
         try { _context = new MetadataLoadContext(_resolver); }
         catch
@@ -45,17 +38,21 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 立即读取指定目标的类型，返回前完成校验。未列出的程序集只用于解析依赖。
     internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems)
     {
-        var snapshot = new TypeSnapshot(assemblies, []);
+        var snapshot = new TypeSnapshot(assemblies);
         try
         {
-            var targets = files is null ? assemblies : SelectTargets(assemblies, files, problems);
-            var loaded = new List<Source>();
-            foreach (var image in targets)
+            if (files is null && problems is null)
             {
-                var source = new Source(image);
-                if (snapshot.ReadTypes(source, problems).Count > 0) loaded.Add(source);
+                snapshot.ReadAll();
             }
-            snapshot._sources = loaded.ToArray();
+            else
+            {
+                var targets = files is null ? assemblies : SelectTargets(assemblies, files, problems);
+                var loaded = new List<AssemblyImage>();
+                foreach (var image in targets)
+                    if (snapshot.ReadTypes(image, problems).Count > 0) loaded.Add(image);
+                snapshot._targets = loaded;
+            }
             return snapshot;
         }
         catch
@@ -78,7 +75,7 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     }
 
     // 本次查询允许枚举的目标文件，释放后不可访问。
-    private Source[] Sources => _sources ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
+    private IReadOnlyCollection<AssemblyImage> Targets => _targets ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
     // 解析类型时共用的元数据上下文，释放后不可访问。
     private MetadataLoadContext Context => _context ?? throw new ObjectDisposedException(nameof(TypeSnapshot));
 
@@ -96,32 +93,41 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
         }
     }
 
-    // 按文件顺序合并全部类型，各文件随后只保留指向同一数组的范围。
+    // 在明确需要全部类型时，按目标数量一次预留缓存空间。
+    private int ReadAll()
+    {
+        var targets = Targets;
+        _types.EnsureCapacity(targets.Count);
+        var count = 0;
+        foreach (var image in targets) count = checked(count + ReadTypes(image).Count);
+        return count;
+    }
+
+    // 只有遍历或按索引访问才需要连续的类型数组，各映像的缓存随后共用这份数组。
     private Type[] CollectTypes()
     {
-        var sources = Sources;
-        var items = new Type[sources.Sum(source => ReadTypes(source).Count)];
+        var count = ReadAll();
+        var items = new Type[count];
         var offset = 0;
-        foreach (var source in sources)
+        foreach (var image in Targets)
         {
-            var types = ReadTypes(source);
+            var types = _types[image];
             types.CopyTo(items, offset);
-            source.Types = new ArraySegment<Type>(items, offset, types.Count);
+            _types[image] = new ArraySegment<Type>(items, offset, types.Count);
             offset += types.Count;
         }
         return items;
     }
 
-    // 多次查询复用同一批类型，只有未读取的目标文件才需要调用 GetTypes。
-    private ArraySegment<Type> ReadTypes(Source source, List<string>? problems = null)
+    // 只缓存读取成功的结果，避免将汇总过的错误误当作空程序集。
+    private ArraySegment<Type> ReadTypes(AssemblyImage image, List<string>? problems = null)
     {
-        if (source.Types.Array is not null) return source.Types;
-        var image = source.Image;
+        if (_types.TryGetValue(image, out var cached)) return cached;
         try
         {
-            var types = _resolver.Load(Context, image).GetTypes();
-            source.Types = new ArraySegment<Type>(types);
-            return source.Types;
+            var types = new ArraySegment<Type>(_resolver.Load(Context, image).GetTypes());
+            _types.Add(image, types);
+            return types;
         }
         catch (Exception e) when (problems is not null && e is not OutOfMemoryException and not ObjectDisposedException)
         {
@@ -192,7 +198,8 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
             context = _context;
             if (context is null) return;
             _context = null;
-            _sources = null;
+            _targets = null;
+            _types.Clear();
             Volatile.Write(ref _items, null);
         }
         try { context.Dispose(); }
