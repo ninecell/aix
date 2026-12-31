@@ -84,7 +84,8 @@ public sealed class BooterOrchestrationTests : IDisposable
     public void 同一类型可编排多种节点_忽略大小写_仅扫描元数据()
     {
         var file = Sample("Game.Boot", ("Start", "game", Shape.Valid), ("Login", "login", Shape.Valid));
-        using var types = TypeScanner.ScanFiles([file, file]);
+        var assemblies = Assemblies.FromFiles([file, typeof(OrchestratorAttribute).Assembly.Location]);
+        using var types = assemblies.ScanTypes([file, file]);
         var game = FindOrchestrator(types, "GAME");
         var login = FindOrchestrator(types, "Login");
         Assert.Equal(Path.GetFileNameWithoutExtension(file), game.AssemblyName);

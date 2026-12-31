@@ -82,7 +82,8 @@ public sealed class DeclarationTests : IDisposable
     [Fact]
     public void 查询只检查指定目标_不把为解析特性加载的依赖当成目标()
     {
-        using var types = TypeScanner.ScanFiles([Samples.A]);
+        var assemblies = Assemblies.FromFiles([Samples.A, typeof(ProbeAttribute).Assembly.Location]);
+        using var types = assemblies.ScanTypes([Samples.A]);
         Assert.Empty(types.MethodsWithAttribute<ProbeAttribute>());
         Assert.Empty(types.TypesWithAttribute<ProbeAttribute>());
         Assert.Single(types);

@@ -19,7 +19,7 @@ public sealed partial class TypeSnapshot
         var assemblyName = attribute.Assembly.GetName().Name;
         foreach (var source in Sources)
         {
-            var declarations = source.Image?.FindDeclarations(attribute, target, assemblyName) ?? AssemblyImage.Declarations.All;
+            var declarations = source.Image.FindDeclarations(attribute, target, assemblyName);
             if (declarations.Any) yield return (ReadTypes(source, problems), declarations);
         }
     }

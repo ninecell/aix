@@ -1,24 +1,74 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Aix.Alc.Tests;
 
 // 验证类型扫描的范围、依赖版本和扫描结果的有效期。
-public class TypeScannerTests : IDisposable
+public class TypeSnapshotTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("aix-types-");
 
-    public TypeScannerTests()
+    public TypeSnapshotTests()
     {
         Samples.RequireAll();
     }
 
     public void Dispose() => _dir.Delete(true);
 
+    private string WritePartial()
+    {
+        // 主模块的元数据有效，直到 GetTypes 读取缺失的第二个模块时才会失败。
+        var file = Path.Combine(_dir.FullName, "Partial.dll");
+        var builder = new PersistedAssemblyBuilder(new AssemblyName("Partial"), typeof(object).Assembly);
+        builder.DefineDynamicModule("Partial").DefineType("First", TypeAttributes.Public).CreateType();
+        var metadata = builder.GenerateMetadata(out var il, out var fields);
+        metadata.AddAssemblyFile(metadata.GetOrAddString("Absent.netmodule"), default, containsMetadata: true);
+        var pe = new ManagedPEBuilder(PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), il, fields);
+        var bytes = new BlobBuilder();
+        pe.Serialize(bytes);
+        File.WriteAllBytes(file, bytes.ToArray());
+        return file;
+    }
+
     [Fact]
-    public void 省略文件时扫描整份名册_空集合不表示全量()
+    public void 打开时不预读类型_立即扫描报告错误_汇总错误时只返回成功的目标()
+    {
+        var file = WritePartial();
+        var assemblies = Assemblies.FromFiles([file, Samples.B]);
+        using var lazy = assemblies.InspectTypes();
+        Assert.Throws<FileNotFoundException>(() => lazy.Count);
+        Assert.Throws<FileNotFoundException>(() => assemblies.ScanTypes());
+        var problems = new List<string>();
+        using var partial = assemblies.ScanTypes([file, Samples.B], problems);
+        Assert.Contains(file, Assert.Single(problems));
+        Assert.Contains("Absent.netmodule", problems[0]);
+        Assert.Equal("SampleB.Beta", Assert.Single(partial).FullName);
+        problems.Clear();
+        using var all = assemblies.ScanTypes(null, problems);
+        Assert.Single(problems);
+        Assert.Equal("SampleB.Beta", Assert.Single(all).FullName);
+    }
+
+    [Fact]
+    public void 候选文件读取失败后仍能查到其他声明_不污染严格查询()
+    {
+        var file = WritePartial();
+        var assemblies = Assemblies.FromFiles([file, typeof(DeclarationTests).Assembly.Location]);
+        using var types = assemblies.InspectTypes();
+        var problems = new List<string>();
+        var candidates = types.CandidateTypes<DeclarationTests.ProbeAttribute>(problems);
+        Assert.Contains("Absent.netmodule", Assert.Single(problems));
+        Assert.Contains(candidates, type => type.Name == "Source");
+        Assert.Throws<FileNotFoundException>(() => types.Count);
+    }
+
+    [Fact]
+    public void 省略文件时扫描整个集合_空集合不表示全量()
     {
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         using var all = assemblies.ScanTypes();
@@ -30,7 +80,8 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 同一快照可重复筛选_修改结果不影响后续查询()
     {
-        using var types = TypeScanner.ScanFiles([Samples.B, Samples.A]);
+        string[] targets = [Samples.B, Samples.A];
+        using var types = Assemblies.FromFiles(targets).ScanTypes(targets);
         var found = types.FindAll(t => t.Name == "Beta");
         var beta = Assert.Single(found);
         Assert.Equal(["Beta", "Alpha"], types.Select(t => t.Name));
@@ -43,7 +94,7 @@ public class TypeScannerTests : IDisposable
     public void 筛选异常不计入文件错误_失败后可继续查询()
     {
         var problems = new List<string>();
-        using var types = TypeScanner.ScanFiles([Samples.B], problems);
+        using var types = Assemblies.FromFiles([Samples.B]).ScanTypes([Samples.B], problems);
         Assert.Throws<ArgumentNullException>(() => types.FindAll(null!));
         Assert.Throws<InvalidOperationException>(() => types.FindAll(_ => throw new InvalidOperationException()));
         Assert.Empty(problems);
@@ -54,8 +105,9 @@ public class TypeScannerTests : IDisposable
     public void 同一快照内类型一致_不同快照之间独立()
     {
         var file = typeof(AssemblyImage).Assembly.Location;
-        using var first = TypeScanner.ScanFiles([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
-        using var second = TypeScanner.ScanFiles([file]);
+        var assemblies = Assemblies.FromFiles([file]);
+        using var first = assemblies.ScanTypes([file, Path.Combine(Path.GetDirectoryName(file)!, ".", Path.GetFileName(file))]);
+        using var second = assemblies.ScanTypes();
         var type = first.Resolve<AssemblyImage>();
         Assert.NotSame(typeof(AssemblyImage), type);
         Assert.Same(type, first.Resolve(typeof(AssemblyImage)));
@@ -77,7 +129,7 @@ public class TypeScannerTests : IDisposable
     [Fact]
     public void 快照释放后_已经取得的枚举器也不能再返回类型()
     {
-        using var types = TypeScanner.ScanFiles([typeof(AssemblyImage).Assembly.Location]);
+        using var types = Assemblies.FromFiles([typeof(AssemblyImage).Assembly.Location]).ScanTypes();
         using var enumerator = types.GetEnumerator();
         Assert.True(enumerator.MoveNext());
         types.Dispose();
@@ -86,21 +138,24 @@ public class TypeScannerTests : IDisposable
     }
 
     [Fact]
-    public void 扫描中途失败_未返回快照也释放先前打开的文件()
+    public void 扫描中途发现未登记目标时立即失败_原文件可独占打开()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
         var missing = Path.Combine(_dir.FullName, "missing.dll");
-        Assert.Throws<FileNotFoundException>(() => TypeScanner.ScanFiles([file, missing]));
+        var assemblies = Assemblies.FromFiles([file]);
+        Assert.Throws<FileLoadException>(() => assemblies.ScanTypes([file, missing]));
+        Assert.Throws<FileNotFoundException>(() => Assemblies.FromFiles([file, missing]));
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     [Fact]
-    public void 提前结束遍历_退出作用域就释放文件()
+    public void 提前结束遍历_退出作用域后快照失效且文件可独占打开()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
-        using (var types = TypeScanner.ScanFiles([file]))
+        var types = Assemblies.FromFiles([file]).ScanTypes();
+        using (types)
         {
             foreach (var type in types)
             {
@@ -108,11 +163,12 @@ public class TypeScannerTests : IDisposable
                 break;
             }
         }
+        Assert.Throws<ObjectDisposedException>(() => types.Count);
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     [Fact]
-    public void 名册中的其他程序集只用来解析依赖()
+    public void 集合中的其他程序集只用来解析依赖()
     {
         var assemblies = Assemblies.Scan([Path.GetDirectoryName(Samples.A)!]);
         // 其他测试留下的环境可能尚未回收，因此只检查这次扫描新增的程序集。
@@ -128,7 +184,7 @@ public class TypeScannerTests : IDisposable
     [Theory]
     [InlineData("Other.dll", false)]
     [InlineData("BaseLibrary.dll", true)]
-    public void 基类文件替换或删除_延迟解析仍按指定名册的内部名称读取(string filename, bool replace)
+    public void 基类文件替换或删除_延迟解析仍按指定集合的内部名称读取(string filename, bool replace)
     {
         var file = Path.Combine(_dir.FullName, filename);
         var target = Path.Combine(_dir.FullName, "Derived.dll");
@@ -166,17 +222,20 @@ public class TypeScannerTests : IDisposable
     }
 
     [Fact]
-    public void 汇总文件错误仍读取后续文件_默认立即抛错()
+    public void 汇总未登记目标后继续读取_缺失或损坏的文件在创建集合时拒绝()
     {
         var missing = Path.Combine(_dir.FullName, "missing.dll");
         var broken = Path.Combine(_dir.FullName, "bad.dll");
         File.WriteAllText(broken, "invalid");
         var problems = new List<string>();
-        using var types = TypeScanner.ScanFiles([missing, broken, Samples.B], problems);
+        var assemblies = Assemblies.FromFiles([Samples.B]);
+        using var types = assemblies.ScanTypes([missing, broken, Samples.B], problems);
         Assert.Contains("SampleB.Beta", types.Select(t => t.FullName));
         Assert.Single(types.FindAll(t => t.Name == "Beta"));
         Assert.Collection(problems, p => Assert.Contains(missing, p), p => Assert.Contains(broken, p));
-        Assert.Throws<FileNotFoundException>(() => TypeScanner.ScanFiles([missing]));
+        Assert.Throws<FileLoadException>(() => assemblies.ScanTypes([missing]));
+        Assert.Throws<FileNotFoundException>(() => Assemblies.FromFiles([missing]));
+        Assert.Throws<BadImageFormatException>(() => Assemblies.FromFiles([broken]));
     }
 
     [Fact]
@@ -184,14 +243,16 @@ public class TypeScannerTests : IDisposable
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
+        var types = Assemblies.FromFiles([file]).ScanTypes();
         void Read()
         {
-            using var types = TypeScanner.ScanFiles([file]);
+            using var snapshot = types;
             Assert.NotEmpty(types);
             throw new InvalidOperationException("consumer failed");
         }
 
         Assert.Throws<InvalidOperationException>(Read);
+        Assert.Throws<ObjectDisposedException>(() => types.Count);
         using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
@@ -215,13 +276,13 @@ public class TypeScannerTests : IDisposable
     }
 
     [Fact]
-    public void 指定快照不从磁盘补回已删除的入口_独立扫描仍可显式指定文件()
+    public void 指定快照不从磁盘补回已删除的入口_重新读取文件建立新集合仍可扫描()
     {
         var file = Path.Combine(_dir.FullName, "SampleB.dll");
         File.Copy(Samples.B, file);
         var next = Assemblies.FromFiles([file]).Update([], ["SampleB"]);
         Assert.Throws<FileLoadException>(() => next.ScanTypes([file]));
-        using var types = TypeScanner.ScanFiles([file]);
+        using var types = Assemblies.FromFiles([file]).ScanTypes();
         Assert.Equal("SampleB.Beta", Assert.Single(types).FullName);
     }
 
@@ -249,7 +310,7 @@ public class TypeScannerTests : IDisposable
     }
 
     [Fact]
-    public void 指定名册全量扫描_原文件删除后仍可读取类型及来源()
+    public void 指定集合全量扫描_原文件删除后仍可读取类型及来源()
     {
         var file = Path.Combine(_dir.FullName, "renamed.dll");
         File.Copy(Samples.B, file);

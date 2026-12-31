@@ -77,7 +77,7 @@ public sealed partial class Assemblies : IReadOnlyCollection<AssemblyImage>
     // 注意：用完后释放查询结果。读取全部类型时仍会扫描整个集合。
     internal TypeSnapshot InspectTypes()
     {
-        return TypeScanner.Open(this);
+        return new TypeSnapshot(this);
     }
 
     // 扫描集合中的所有程序集，返回它们声明的类型。
@@ -85,14 +85,14 @@ public sealed partial class Assemblies : IReadOnlyCollection<AssemblyImage>
     // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
     public TypeSnapshot ScanTypes()
     {
-        return TypeScanner.Scan(this, null);
+        return ScanTypes(null);
     }
 
     // 扫描集合中指定文件的类型声明。files 为 null 时扫描全部程序集，传空列表时不扫描。
     // 说明：传入 problems 后，遇到读取错误会记录原因并继续扫描。
     internal TypeSnapshot ScanTypes(IEnumerable<string>? files, List<string>? problems = null)
     {
-        return TypeScanner.Scan(this, files, problems);
+        return TypeSnapshot.Scan(this, files, problems);
     }
 
     /// <summary>为入口程序集和它的依赖创建独立的装载环境。用完后请释放该环境。</summary>

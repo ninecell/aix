@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace Aix.Alc;
 
-// 一次类型扫描的结果，用于检查类型声明、判断继承关系和查找类型所在的文件。
+// 在同一份程序集内容上查询类型及声明，保证本次查询中的类型身份一致。
 // 说明：扫描得到的 Type 只描述元数据，不能用来创建实例。
 // 注意：释放扫描结果后，不要再使用其中的 Type 对象。
 public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
@@ -12,7 +12,7 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     private MetadataLoadContext? _context;
 
     // 解析依赖并记录每个程序集的文件来源。
-    private readonly TypeScanner.AssemblyResolver _resolver;
+    private readonly Resolver _resolver;
     // 只包含显式扫描的目标。解析基类或特性时读取的其他程序集不会成为查询目标。
     private Source[]? _sources;
     // 保护按需读取和合并时对各程序集类型范围的更新。
@@ -20,19 +20,61 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     // 首次需要按下标访问或遍历全部类型时才合并，按特性查询不需要这份数组。
     private Type[]? _items;
 
-    // 一个扫描目标及其类型范围。独立路径扫描没有预先读取的程序集映像。
-    internal sealed class Source(AssemblyImage? image, Type[]? types = null)
+    // 记录查询目标及已读取的类型范围。解析依赖时不会改变目标范围。
+    private sealed class Source(AssemblyImage image)
     {
-        internal AssemblyImage? Image { get; } = image;
-        internal ArraySegment<Type> Types { get; set; } = types is null ? default : new ArraySegment<Type>(types);
+        internal AssemblyImage Image { get; } = image;
+        internal ArraySegment<Type> Types { get; set; }
     }
 
-    // 接管扫描上下文及目标文件，保留每个文件对应的类型范围。
-    internal TypeSnapshot(MetadataLoadContext context, TypeScanner.AssemblyResolver resolver, Source[] sources)
+    // 打开按需查询，不提前读取类型。
+    internal TypeSnapshot(Assemblies assemblies) : this(assemblies, assemblies.Select(image => new Source(image)).ToArray()) { }
+
+    private TypeSnapshot(Assemblies assemblies, Source[] sources)
     {
-        _context = context;
-        _resolver = resolver;
         _sources = sources;
+        _resolver = new Resolver(assemblies);
+        try { _context = new MetadataLoadContext(_resolver); }
+        catch
+        {
+            _resolver.Dispose();
+            throw;
+        }
+    }
+
+    // 立即读取指定目标的类型，返回前完成校验。未列出的程序集只用于解析依赖。
+    internal static TypeSnapshot Scan(Assemblies assemblies, IEnumerable<string>? files, List<string>? problems)
+    {
+        var snapshot = new TypeSnapshot(assemblies, []);
+        try
+        {
+            var targets = files is null ? assemblies : SelectTargets(assemblies, files, problems);
+            var loaded = new List<Source>();
+            foreach (var image in targets)
+            {
+                var source = new Source(image);
+                if (snapshot.ReadTypes(source, problems).Count > 0) loaded.Add(source);
+            }
+            snapshot._sources = loaded.ToArray();
+            return snapshot;
+        }
+        catch
+        {
+            snapshot.Dispose();
+            throw;
+        }
+    }
+
+    // 按输入顺序选择目标，缺失的路径不能从磁盘补回。
+    private static IEnumerable<AssemblyImage> SelectTargets(Assemblies assemblies, IEnumerable<string> files,
+        List<string>? problems)
+    {
+        foreach (var file in files.Select(Path.GetFullPath).Distinct(Assemblies.PathsComparer))
+        {
+            if (assemblies.GetByFile(file) is { } image) yield return image;
+            else if (problems is null) throw new FileLoadException($"Assembly not registered: {file}");
+            else problems.Add($"cannot load types of '{file}': Assembly not registered: {file}");
+        }
     }
 
     // 本次查询允许枚举的目标文件，释放后不可访问。
@@ -74,12 +116,21 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     private ArraySegment<Type> ReadTypes(Source source, List<string>? problems = null)
     {
         if (source.Types.Array is not null) return source.Types;
-        // 独立路径扫描已在打开快照时读取类型，只有登记过文件内容的来源才支持延迟读取。
-        var image = source.Image!;
-        var loaded = _resolver.ReadTypes(Context, image, image.Dll, problems);
-        if (loaded is null) return ArraySegment<Type>.Empty;
-        source.Types = new ArraySegment<Type>(loaded);
-        return source.Types;
+        var image = source.Image;
+        try
+        {
+            var types = _resolver.Load(Context, image).GetTypes();
+            source.Types = new ArraySegment<Type>(types);
+            return source.Types;
+        }
+        catch (Exception e) when (problems is not null && e is not OutOfMemoryException and not ObjectDisposedException)
+        {
+            var reason = e is ReflectionTypeLoadException load
+                ? string.Join("; ", load.LoaderExceptions.OfType<Exception>().Select(x => x.Message).Distinct())
+                : (e.InnerException ?? e).Message;
+            problems.Add($"cannot load types of '{image.Dll}': {reason}");
+            return ArraySegment<Type>.Empty;
+        }
     }
 
     // 本次扫描找到的类型数量。
@@ -93,9 +144,8 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
     {
         ObjectDisposedException.ThrowIf(_context is null, this);
         ArgumentNullException.ThrowIfNull(type);
-        return _resolver.Sources.TryGetValue(type.Assembly, out var file)
-            ? file
-            : throw new ArgumentException("Type does not belong to this snapshot.", nameof(type));
+        return _resolver.SourceFile(type.Assembly)
+            ?? throw new ArgumentException("Type does not belong to this snapshot.", nameof(type));
     }
 
     // 查找类型 T 在本次扫描中的对应类型，用于判断继承关系或匹配注解。
@@ -145,8 +195,8 @@ public sealed partial class TypeSnapshot : IReadOnlyList<Type>, IDisposable
             _sources = null;
             Volatile.Write(ref _items, null);
         }
-        context.Dispose();
-        _resolver.Dispose();
+        try { context.Dispose(); }
+        finally { _resolver.Dispose(); }
     }
 
     // 按索引遍历扫描结果，避免释放扫描结果后枚举器仍持有整个类型数组。

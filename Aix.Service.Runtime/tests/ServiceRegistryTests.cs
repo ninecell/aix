@@ -17,7 +17,9 @@ public sealed class ServiceRegistryTests : IDisposable
     // 从指定程序集文件读取服务描述，返回前释放扫描上下文。
     private static IDictionary<string, ServiceDescriptor> Discover(string[] files)
     {
-        using var types = Aix.Alc.TypeScanner.ScanFiles(files);
+        var assemblies = Aix.Alc.Assemblies.FromFiles([.. files, typeof(Service).Assembly.Location,
+            typeof(IService).Assembly.Location, typeof(Section).Assembly.Location, typeof(Config).Assembly.Location]);
+        using var types = assemblies.ScanTypes(files);
         return ServiceDiscovery.Discover(types);
     }
 
